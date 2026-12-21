@@ -19,7 +19,7 @@ const ACCENTS: { id: Accent; name: string; swatch: string }[] = [
 
 /**
  * Preferences as a sheet that rises over the canvas. Every control here
- * changes something real and persists immediately — there are no decorative
+ * changes something real and persists immediately - there are no decorative
  * toggles in Velora.
  */
 export function SettingsSheet({
@@ -140,7 +140,7 @@ export function SettingsSheet({
               <Row label="Line numbers" hint="Quiet, in the margin">
                 <Switch on={settings.lineNumbers} onClick={() => set("lineNumbers", !settings.lineNumbers)} label="Line numbers" />
               </Row>
-              <Row label="Minimap" hint="Off by default — Velora prefers the outline">
+              <Row label="Minimap" hint="Off by default - Velora prefers the outline">
                 <Switch on={settings.minimap} onClick={() => set("minimap", !settings.minimap)} label="Minimap" />
               </Row>
               <Row label="Context card" hint="File facts and outline on the right" last>
@@ -149,16 +149,62 @@ export function SettingsSheet({
             </div>
           </section>
 
+          <section className="mt-7">
+            <p className="eyebrow">Saving</p>
+            <div className="mt-3 overflow-hidden rounded-3xl border border-line bg-glass-soft">
+              <Row label="Autosave" hint="Recovery copies are always kept separately">
+                <select className="rounded-full border border-line bg-glass-soft px-3 py-2 text-[11px] text-ink" value={settings.autoSave} onChange={(event) => set("autoSave", event.target.value as Settings["autoSave"])} aria-label="Autosave mode">
+                  <option value="off">Off</option><option value="afterDelay">After a pause</option><option value="onFocusChange">When leaving a document</option><option value="onWindowChange">When leaving Velora</option>
+                </select>
+              </Row>
+              <Row label="Autosave delay" hint="Used after a pause; 200 to 10,000 ms">
+                <input className="w-24 rounded-full border border-line bg-glass-soft px-3 py-2 text-right text-[11px] text-ink disabled:opacity-40" type="number" min={200} max={10000} step={100} value={settings.autoSaveDelayMs} disabled={settings.autoSave !== "afterDelay"} onChange={(event) => set("autoSaveDelayMs", Math.min(10000, Math.max(200, Number(event.target.value))))} aria-label="Autosave delay in milliseconds" />
+              </Row>
+              <Row label="Ask before closing" hint="Otherwise Velora writes recovery copies and closes">
+                <Switch on={settings.hotExit === "ask"} onClick={() => set("hotExit", settings.hotExit === "ask" ? "restore" : "ask")} label="Ask before closing" />
+              </Row>
+              <Row label="Format on manual save" hint="Uses the language formatter installed in Monaco; autosave skips formatting">
+                <Switch on={settings.formatOnSave} onClick={() => set("formatOnSave", !settings.formatOnSave)} label="Format on manual save" />
+              </Row>
+              <Row label="Trim trailing spaces" hint="Remove spaces at the ends of lines when saving">
+                <Switch on={settings.trimTrailingWhitespace} onClick={() => set("trimTrailingWhitespace", !settings.trimTrailingWhitespace)} label="Trim trailing spaces" />
+              </Row>
+              <Row label="Final newline" hint="Add one newline at the end of saved files">
+                <Switch on={settings.insertFinalNewline} onClick={() => set("insertFinalNewline", !settings.insertFinalNewline)} label="Final newline" />
+              </Row>
+              <Row label="Remove extra final newlines" hint="Keep at most one newline at the end" last>
+                <Switch on={settings.trimFinalNewlines} onClick={() => set("trimFinalNewlines", !settings.trimFinalNewlines)} label="Remove extra final newlines" />
+              </Row>
+            </div>
+            <div className="mt-3 overflow-hidden rounded-3xl border border-line bg-glass-soft">
+              <Row label="Editor to preview sync" hint="Moving through source moves the preview">
+                <Switch on={settings.markdownSyncEditorToPreview} onClick={() => set("markdownSyncEditorToPreview", !settings.markdownSyncEditorToPreview)} label="Editor to preview sync" />
+              </Row>
+              <Row label="Preview to editor sync" hint="Moving through preview moves the source">
+                <Switch on={settings.markdownSyncPreviewToEditor} onClick={() => set("markdownSyncPreviewToEditor", !settings.markdownSyncPreviewToEditor)} label="Preview to editor sync" />
+              </Row>
+              <Row label="Markdown cursor marker" hint="Mark the preview block at the editor cursor">
+                <Switch on={settings.markdownCursorMarker} onClick={() => set("markdownCursorMarker", !settings.markdownCursorMarker)} label="Markdown cursor marker" />
+              </Row>
+              <Row label="HTML preview refresh" hint="Reload local previews after saving files">
+                <select className="rounded-full border border-line bg-glass-soft px-3 py-2 text-[11px] text-ink" value={settings.previewRefresh} onChange={(event) => set("previewRefresh", event.target.value as Settings["previewRefresh"])} aria-label="HTML preview refresh policy"><option value="onSave">On save</option><option value="never">Never</option></select>
+              </Row>
+              <Row label="HTML reload client" hint="Reloads local HTML previews and restores scroll position" last>
+                <span className="text-[11px] text-ink3">On save</span>
+              </Row>
+            </div>
+          </section>
+
           <section className="mt-7 flex items-center gap-4 rounded-3xl border border-line bg-glass-soft p-5">
             <VeloraMark size={46} />
             <div className="min-w-0 text-[12.5px] leading-relaxed text-ink2">
               <p className="text-[13.5px] font-[620] text-ink">
-                Velora {core?.version ?? "0.2.0"} · by ARQYON Tech
+                Velora {core?.version ?? "0.3.0"} · by ARQYON Tech
               </p>
               <p className="mt-0.5">
                 {desktop && core
                   ? `Rust core running natively on ${core.platform} (${core.arch}). No network, no telemetry, no account.`
-                  : "Browser preview — the Rust core joins when you run the desktop app. No network, no telemetry, no account."}
+                  : "Browser preview - the Rust core joins when you run the desktop app. No network, no telemetry, no account."}
               </p>
             </div>
           </section>

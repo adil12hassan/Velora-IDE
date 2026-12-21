@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
  * The text of every open document, kept outside React state on purpose.
  *
  * In 0.1.0 a keystroke replaced the documents array in App, which
- * re-rendered the whole studio — tree, dock, islands, all of it — and a
+ * re-rendered the whole studio - tree, dock, islands, all of it - and a
  * cursor move did the same. Typing felt like typing through the entire
  * interface. Now Monaco owns the model, this store mirrors the text for
  * saving and inspection, and only the surfaces that actually read text
@@ -61,6 +61,15 @@ export function markDocumentSaved(path: string, content: string): void {
   const entry = texts.get(path);
   if (!entry) return;
   entry.savedContent = content;
+  entry.version += 1;
+  emit();
+}
+
+/** Applies a save participant to the shared buffer without changing its saved baseline. */
+export function replaceDocumentContent(path: string, content: string): void {
+  const entry = texts.get(path);
+  if (!entry || entry.content === content) return;
+  entry.content = content;
   entry.version += 1;
   emit();
 }

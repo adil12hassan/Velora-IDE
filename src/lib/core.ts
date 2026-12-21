@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import type { z } from "zod";
+import { z } from "zod";
 import {
   CoreInfoSchema,
   FileContentSchema,
@@ -12,6 +12,9 @@ import {
   SavedFileSchema,
   SearchResultSchema,
   TerminalSessionSchema,
+  WriteOutcomeSchema,
+  FileBaselineSchema,
+  BackupEntrySchema,
   WorkspaceSchema,
   type CoreInfo,
   type FileContent,
@@ -24,13 +27,14 @@ import {
   type SearchResult,
   type TerminalSessionInfo,
   type Workspace,
+  type WriteOutcome,
 } from "./types";
 
 /**
  * The bridge to Velora's Rust core.
  *
- * Anything that touches the disk — scanning a project, reading and writing
- * files, searching across a workspace, asking git where things stand — runs
+ * Anything that touches the disk - scanning a project, reading and writing
+ * files, searching across a workspace, asking git where things stand - runs
  * natively in Rust, where it is fast and bounded. React never touches the
  * filesystem directly, and every response is Zod-parsed on arrival.
  */
@@ -87,9 +91,19 @@ export function writeFile(
   root: string,
   path: string,
   content: string,
-): Promise<SavedFile> {
-  return call("write_file", { root, path, content }, SavedFileSchema);
+  expectedModifiedMs: number | null,
+  expectedSize: number,
+  force = false,
+): Promise<WriteOutcome> {
+  return call("write_file", { root, path, content, expectedModifiedMs, expectedSize, force }, WriteOutcomeSchema);
 }
+
+export function statFiles(root: string, paths: string[]) { return call("stat_files", { root, paths }, z.array(FileBaselineSchema)); }
+export function backupList(root: string) { return call("backup_list", { root }, z.array(BackupEntrySchema)); }
+export function backupRead(root: string, path: string) { return call("backup_read", { root, path }, z.string()); }
+export function backupWrite(root: string, path: string, content: string, modifiedMs: number | null, size: number) { return callVoid("backup_write", { root, path, content, modifiedMs, size }); }
+export function backupDiscard(root: string, path: string) { return callVoid("backup_discard", { root, path }); }
+export function backupClear(root: string) { return callVoid("backup_clear", { root }); }
 
 export function createEntry(
   root: string,
@@ -145,7 +159,7 @@ export function deleteEntry(root: string, path: string): Promise<SavedFile> {
 }
 
 // --- Terminal ------------------------------------------------------------
-// Output doesn't come back through these calls — it streams as
+// Output doesn't come back through these calls - it streams as
 // `terminal-data` / `terminal-exit` events, which TerminalCard listens to.
 
 async function callVoid(
@@ -256,6 +270,8 @@ export function previewServerStart(root: string): Promise<PreviewServer> {
 export function previewServerStop(): Promise<void> {
   return callVoid("preview_server_stop", {});
 }
+
+export function previewServerReload(): Promise<void> { return callVoid("preview_server_reload", {}); }
 
 export function openExternalUrl(url: string): Promise<void> {
   return callVoid("open_external_url", { url });

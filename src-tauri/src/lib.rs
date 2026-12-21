@@ -1,7 +1,7 @@
 //! Velora's desktop shell.
 //!
 //! This file is intentionally thin. It names the commands the interface
-//! may call and hands each one to the module that owns the work —
+//! may call and hands each one to the module that owns the work -
 //! [`core`] for the filesystem, [`git`], [`runner`] for running files,
 //! [`terminal`] for real shells and [`preview`] for the localhost
 //! preview server. If you are looking for behaviour, look there. What
@@ -9,13 +9,14 @@
 //! terminal's events, and making sure shells and the server die with
 //! the application.
 
+mod backup;
 mod core;
 mod git;
 mod preview;
 mod runner;
 mod terminal;
 
-use core::{CoreInfo, FileContent, SavedFile, SearchResult, Workspace};
+use core::{CoreInfo, FileBaseline, FileContent, SavedFile, SearchResult, Workspace, WriteOutcome};
 use git::{GitDiff, GitOutput, GitStatus};
 use preview::{Preview, PreviewServer};
 use runner::RunPlan;
@@ -44,8 +45,97 @@ async fn read_file(root: String, path: String) -> Result<FileContent, String> {
 }
 
 #[tauri::command]
-async fn write_file(root: String, path: String, content: String) -> Result<SavedFile, String> {
-    core::write_file(&root, &path, &content)
+async fn write_file(
+    root: String,
+    path: String,
+    content: String,
+    expected_modified_ms: Option<u64>,
+    expected_size: Option<u64>,
+    force: bool,
+) -> Result<WriteOutcome, String> {
+    core::write_file(
+        &root,
+        &path,
+        &content,
+        expected_modified_ms,
+        expected_size,
+        force,
+    )
+}
+
+#[tauri::command]
+async fn stat_files(root: String, paths: Vec<String>) -> Result<Vec<FileBaseline>, String> {
+    core::stat_files(&root, &paths)
+}
+
+fn backup_root(root: &str) -> Result<String, String> {
+    if root.starts_with("velora://") {
+        return Ok(root.to_string());
+    }
+    Ok(core::canonical_root(root)?.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn backup_list(app: AppHandle, root: String) -> Result<Vec<backup::BackupEntry>, String> {
+    backup::list(
+        &app.path()
+            .app_data_dir()
+            .map_err(|error| format!("Velora could not find its recovery folder: {error}"))?,
+        &backup_root(&root)?,
+    )
+}
+
+#[tauri::command]
+fn backup_read(app: AppHandle, root: String, path: String) -> Result<String, String> {
+    backup::read(
+        &app.path()
+            .app_data_dir()
+            .map_err(|error| format!("Velora could not find its recovery folder: {error}"))?,
+        &backup_root(&root)?,
+        &path,
+    )
+}
+
+#[tauri::command]
+fn backup_write(
+    app: AppHandle,
+    root: String,
+    path: String,
+    content: String,
+    modified_ms: Option<u64>,
+    size: u64,
+) -> Result<(), String> {
+    backup::write(
+        &app.path()
+            .app_data_dir()
+            .map_err(|error| format!("Velora could not find its recovery folder: {error}"))?,
+        &backup_root(&root)?,
+        &path,
+        &content,
+        modified_ms,
+        size,
+    )
+}
+
+#[tauri::command]
+fn backup_discard(app: AppHandle, root: String, path: String) -> Result<(), String> {
+    backup::discard(
+        &app.path()
+            .app_data_dir()
+            .map_err(|error| format!("Velora could not find its recovery folder: {error}"))?,
+        &backup_root(&root)?,
+        &path,
+    )
+}
+
+#[tauri::command]
+fn backup_clear(app: AppHandle, root: String) -> Result<(), String> {
+    backup::clear(
+        &app.path()
+            .app_data_dir()
+            .map_err(|error| format!("Velora could not find its recovery folder: {error}"))?,
+        &backup_root(&root)?,
+    )
 }
 
 #[tauri::command]
@@ -167,6 +257,11 @@ fn preview_server_stop(preview: State<'_, Preview>) {
     preview.stop();
 }
 
+#[tauri::command]
+fn preview_server_reload(preview: State<'_, Preview>) {
+    preview.reload();
+}
+
 // ---------------------------------------------------------------------------
 // Terminal
 // ---------------------------------------------------------------------------
@@ -246,6 +341,12 @@ pub fn run() {
             open_workspace,
             read_file,
             write_file,
+            stat_files,
+            backup_list,
+            backup_read,
+            backup_write,
+            backup_discard,
+            backup_clear,
             create_entry,
             rename_entry,
             delete_entry,
@@ -266,6 +367,7 @@ pub fn run() {
             open_external_url,
             preview_server_start,
             preview_server_stop,
+            preview_server_reload,
             terminal_create,
             terminal_write,
             terminal_resize,

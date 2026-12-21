@@ -22,7 +22,7 @@ const KIND_ICON: Record<OutlineItem["kind"], typeof Hash> = {
 
 /**
  * The context card. It answers "what am I looking at, and where can I go
- * inside it?" — real facts about the open document, and an outline read
+ * inside it?" - real facts about the open document, and an outline read
  * from the text itself. No invented metrics.
  */
 export function Inspector({ document: doc, root, onJump }: InspectorProps) {
@@ -99,6 +99,7 @@ export function Inspector({ document: doc, root, onJump }: InspectorProps) {
           <Chip>{languageLabel(doc.language, doc.name)}</Chip>
           <Chip>{formatBytes(new Blob([content]).size)}</Chip>
           <Chip tone={dirty ? "amber" : "jade"}>{dirty ? "Unsaved" : "Saved"}</Chip>
+          {doc.saveState && <Chip tone="rose">{doc.saveState === "conflict" ? "Disk conflict" : "Missing on disk"}</Chip>}
         </div>
 
         <dl className="mt-5 grid grid-cols-3 gap-2">
@@ -133,7 +134,7 @@ export function Inspector({ document: doc, root, onJump }: InspectorProps) {
         {outline.length === 0 ? (
           <p className="px-3 py-4 text-[12px] leading-relaxed text-ink3">
             No declarations or headings to list in this file. The outline
-            reads the text directly — real symbol services arrive with
+            reads the text directly - real symbol services arrive with
             language servers.
           </p>
         ) : (
@@ -183,14 +184,14 @@ function Chip({
   tone,
 }: {
   children: string;
-  tone?: "amber" | "jade";
+  tone?: "amber" | "jade" | "rose";
 }) {
   return (
     <span
       className="rounded-full border border-line bg-glass-soft px-2.5 py-1 text-[10.5px] font-semibold"
       style={{
         color:
-          tone === "amber" ? "var(--amber)" : tone === "jade" ? "var(--jade)" : "var(--ink-2)",
+          tone === "amber" ? "var(--amber)" : tone === "jade" ? "var(--jade)" : tone === "rose" ? "var(--rose)" : "var(--ink-2)",
       }}
     >
       {children}

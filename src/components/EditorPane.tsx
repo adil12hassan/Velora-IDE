@@ -14,6 +14,7 @@ interface EditorPaneProps {
   /** Bump to pull focus into the code (palette, search, new file). */
   focusNonce: number;
   onEdit: (path: string, content: string) => void;
+  onBlur: (path: string) => void;
   onEditor: (editor: MonacoEditor | null) => void;
 }
 
@@ -72,8 +73,8 @@ export function editorOptions(
  * The editor engine is by far the heaviest thing Velora ships, and the
  * welcome screen has no use for it, so this component is a lazy chunk:
  * startup paints glass and type, and Monaco arrives with the first
- * document. Models are managed here directly — one per open document,
- * disposed on close — which also means a reopened or renamed file can
+ * document. Models are managed here directly - one per open document,
+ * disposed on close - which also means a reopened or renamed file can
  * never resurrect a stale buffer from somebody's cache.
  */
 export default function EditorPane({
@@ -82,6 +83,7 @@ export default function EditorPane({
   settings,
   focusNonce,
   onEdit,
+  onBlur,
   onEditor,
 }: EditorPaneProps) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -91,8 +93,8 @@ export default function EditorPane({
   );
   const currentPathRef = useRef<string | null>(null);
   const applyingRef = useRef(false);
-  const callbacksRef = useRef({ onEdit, onEditor });
-  callbacksRef.current = { onEdit, onEditor };
+  const callbacksRef = useRef({ onEdit, onEditor, onBlur });
+  callbacksRef.current = { onEdit, onEditor, onBlur };
   const openPathsRef = useRef(openPaths);
   openPathsRef.current = openPaths;
   const settingsRef = useRef(settings);
@@ -115,10 +117,15 @@ export default function EditorPane({
     const cursor = editor.onDidChangeCursorPosition((event) =>
       setCursorPosition(event.position.lineNumber, event.position.column),
     );
+    const blur = editor.onDidBlurEditorText(() => {
+      const path = currentPathRef.current;
+      if (path) callbacksRef.current.onBlur(path);
+    });
 
     return () => {
       changed.dispose();
       cursor.dispose();
+      blur.dispose();
       callbacksRef.current.onEditor(null);
       editor.dispose();
       for (const { model } of modelsRef.current.values()) model.dispose();
@@ -161,7 +168,7 @@ export default function EditorPane({
         monaco.editor.setModelLanguage(entry.model, doc.language);
       }
       // The store mirrors every edit, so a mismatch means the text
-      // changed behind the model — a reopen after disk changed, say.
+      // changed behind the model - a reopen after disk changed, say.
       if (entry.model.getValue() !== text) {
         applyingRef.current = true;
         entry.model.setValue(text);

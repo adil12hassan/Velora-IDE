@@ -85,6 +85,7 @@ pub struct FileContent {
     pub content: String,
     pub size: u64,
     pub modified_ms: Option<u64>,
+    pub line_ending: String,
 }
 
 #[derive(Serialize, Debug)]
@@ -92,6 +93,33 @@ pub struct FileContent {
 pub struct SavedFile {
     pub path: String,
     pub size: u64,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum WriteOutcome {
+    Saved {
+        path: String,
+        size: u64,
+        modified_ms: Option<u64>,
+    },
+    Conflict {
+        path: String,
+        size: u64,
+        modified_ms: Option<u64>,
+    },
+    Missing {
+        path: String,
+    },
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct FileBaseline {
+    pub path: String,
+    pub exists: bool,
+    pub size: Option<u64>,
+    pub modified_ms: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -186,7 +214,7 @@ pub(crate) fn hide_console(command: &mut Command) {
 /// Windows needs `PATHEXT` here: `node` is really `node.exe` and `npm`
 /// is really `npm.cmd`, so a plain existence check would miss both.
 /// Returns the full path, because callers sometimes need to know *which*
-/// python they found — the Microsoft Store stub, for one, is not a python.
+/// python they found - the Microsoft Store stub, for one, is not a python.
 pub(crate) fn find_on_path(program: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     let extensions: Vec<String> = if cfg!(windows) {
@@ -250,13 +278,13 @@ fn is_executable_file(path: &Path) -> bool {
 /// actually checks.
 ///
 /// This classification is where the scan's speed comes from. The first
-/// version ran a dynamic-programming wildcard match — a fresh table of
-/// allocations — for every pattern against every entry, which measured
+/// version ran a dynamic-programming wildcard match - a fresh table of
+/// allocations - for every pattern against every entry, which measured
 /// about 470 ms on a synthetic 12,000-file project. Most patterns in a
 /// real `.gitignore` are plain names, though, and a hash lookup settles
 /// those; only patterns that really contain `*` or `?` pay for matching.
 ///
-/// The patterns covered are the ones projects actually rely on — plain
+/// The patterns covered are the ones projects actually rely on - plain
 /// names, folder names with a trailing slash, anchored paths, and
 /// `*`/`?` wildcards. Negations (`!keep.log`) and nested `.gitignore`
 /// files are not honoured yet; the README says so rather than quietly
@@ -517,9 +545,16 @@ pub fn read_file(root: &str, path: &str) -> Result<FileContent, String> {
         );
     }
     let size = bytes.len() as u64;
-    let content = String::from_utf8(bytes).map_err(|_| {
+    let raw_content = String::from_utf8(bytes).map_err(|_| {
         "That file is not valid UTF-8, so Velora cannot edit it safely yet.".to_string()
     })?;
+    let line_ending = if raw_content.contains("\r\n") {
+        "crlf"
+    } else {
+        "lf"
+    }
+    .to_string();
+    let content = raw_content.replace("\r\n", "\n").replace('\r', "\n");
     let modified_ms = metadata
         .modified()
         .ok()
@@ -531,25 +566,200 @@ pub fn read_file(root: &str, path: &str) -> Result<FileContent, String> {
         content,
         size,
         modified_ms,
+        line_ending,
     })
 }
 
-pub fn write_file(root: &str, path: &str, content: &str) -> Result<SavedFile, String> {
+fn metadata_modified_ms(metadata: &fs::Metadata) -> Option<u64> {
+    metadata
+        .modified()
+        .ok()?
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .map(|time| time.as_millis() as u64)
+}
+
+pub fn stat_files(root: &str, paths: &[String]) -> Result<Vec<FileBaseline>, String> {
+    let canonical = canonical_root(root)?;
+    if paths.len() > 256 {
+        return Err("Velora can check up to 256 open files at once.".to_string());
+    }
+    paths
+        .iter()
+        .map(|path| {
+            let target = PathBuf::from(path);
+            let resolved = match fs::canonicalize(&target) {
+                Ok(value) if value.starts_with(&canonical) => value,
+                _ => {
+                    return Ok(FileBaseline {
+                        path: path.clone(),
+                        exists: false,
+                        size: None,
+                        modified_ms: None,
+                    });
+                }
+            };
+            let metadata = fs::metadata(resolved)
+                .map_err(|error| format!("Velora could not inspect a project file: {error}"))?;
+            Ok(FileBaseline {
+                path: path.clone(),
+                exists: metadata.is_file(),
+                size: Some(metadata.len()),
+                modified_ms: metadata_modified_ms(&metadata),
+            })
+        })
+        .collect()
+}
+
+static TEMP_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn atomic_write(
+    target: &Path,
+    bytes: &[u8],
+    expected: Option<(u64, Option<u64>)>,
+) -> Result<(), String> {
+    use std::io::Write;
+    let parent = target
+        .parent()
+        .ok_or_else(|| "Velora could not find the folder for that file.".to_string())?;
+    let permissions = fs::metadata(target)
+        .ok()
+        .map(|metadata| metadata.permissions());
+    let mut temp = None;
+    for _ in 0..16 {
+        let id = TEMP_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let candidate = parent.join(format!(".velora-{}-{id}.tmp", std::process::id()));
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => {
+                temp = Some((candidate, file));
+                break;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(format!("Velora could not prepare a safe save: {error}")),
+        }
+    }
+    let (temp_path, mut file) =
+        temp.ok_or_else(|| "Velora could not create a temporary save file.".to_string())?;
+    let result = (|| -> Result<(), String> {
+        file.write_all(bytes)
+            .map_err(|error| format!("Velora could not write the temporary file: {error}"))?;
+        file.sync_all().map_err(|error| {
+            format!("Velora could not finish writing the temporary file: {error}")
+        })?;
+        drop(file);
+        if let Some((expected_size, expected_modified_ms)) = expected {
+            let current = fs::metadata(target)
+                .map_err(|_| "That file was removed while Velora was saving it.".to_string())?;
+            if current.len() != expected_size
+                || metadata_modified_ms(&current) != expected_modified_ms
+            {
+                return Err(
+                    "Velora noticed the file changed while it was preparing the save.".to_string(),
+                );
+            }
+        }
+        if let Some(permissions) = permissions {
+            fs::set_permissions(&temp_path, permissions)
+                .map_err(|error| format!("Velora could not preserve file permissions: {error}"))?;
+        }
+        fs::rename(&temp_path, target)
+            .map_err(|error| format!("Velora could not replace the file safely: {error}"))?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temp_path);
+    }
+    result
+}
+
+pub fn write_file(
+    root: &str,
+    path: &str,
+    content: &str,
+    expected_modified_ms: Option<u64>,
+    expected_size: Option<u64>,
+    force: bool,
+) -> Result<WriteOutcome, String> {
     if content.len() as u64 > MAX_FILE_BYTES {
         return Err(
             "That document grew past Velora's 5 MB editing limit, so it was not written."
                 .to_string(),
         );
     }
-    let target = resolve_inside(root, path)?;
+    let root_path = canonical_root(root)?;
+    let target = match fs::canonicalize(path) {
+        Ok(target) if target.starts_with(&root_path) => target,
+        Ok(_) => {
+            return Err(
+                "That path is outside the open project, so Velora will not touch it.".to_string(),
+            );
+        }
+        Err(_) => {
+            return Ok(WriteOutcome::Missing {
+                path: path.to_string(),
+            });
+        }
+    };
     if !target.is_file() {
         return Err("That is a folder, not a file.".to_string());
     }
-    fs::write(&target, content.as_bytes())
-        .map_err(|error| format!("Velora could not save that file: {error}"))?;
-    Ok(SavedFile {
+    let before = fs::metadata(&target)
+        .map_err(|error| format!("Velora could not inspect that file: {error}"))?;
+    if before.permissions().readonly() {
+        return Err("This file is read-only, so Velora cannot save it. Change its permissions before trying again.".to_string());
+    }
+    if !force
+        && (Some(before.len()) != expected_size
+            || metadata_modified_ms(&before) != expected_modified_ms)
+    {
+        return Ok(WriteOutcome::Conflict {
+            path: path.to_string(),
+            size: before.len(),
+            modified_ms: metadata_modified_ms(&before),
+        });
+    }
+    let line_ending = fs::read(&target)
+        .map(|bytes| String::from_utf8_lossy(&bytes).contains("\r\n"))
+        .unwrap_or(false);
+    let disk_content = if line_ending {
+        content.replace("\n", "\r\n")
+    } else {
+        content.to_string()
+    };
+    if disk_content.len() as u64 > MAX_FILE_BYTES {
+        return Err("That document grew past Velora's 5 MB editing limit after preserving its line endings, so it was not written.".to_string());
+    }
+    let expected = (!force).then_some((before.len(), metadata_modified_ms(&before)));
+    if let Err(error) = atomic_write(&target, disk_content.as_bytes(), expected) {
+        if fs::metadata(&target).is_err() {
+            return Ok(WriteOutcome::Missing {
+                path: path.to_string(),
+            });
+        }
+        if !force
+            && let Ok(current) = fs::metadata(&target)
+            && (current.len() != before.len()
+                || metadata_modified_ms(&current) != metadata_modified_ms(&before))
+        {
+            return Ok(WriteOutcome::Conflict {
+                path: path.to_string(),
+                size: current.len(),
+                modified_ms: metadata_modified_ms(&current),
+            });
+        }
+        return Err(error);
+    }
+    let after = fs::metadata(&target).map_err(|error| {
+        format!("Velora saved the file but could not read its new timestamp: {error}")
+    })?;
+    Ok(WriteOutcome::Saved {
         path: path.to_string(),
-        size: content.len() as u64,
+        size: after.len(),
+        modified_ms: metadata_modified_ms(&after),
     })
 }
 
@@ -583,7 +793,7 @@ pub(crate) fn validate_plain_name(name: &str) -> Result<(), String> {
     }
     if name.ends_with('.') || name.ends_with(' ') {
         return Err(
-            "Names cannot end with a dot or a space — Windows would quietly strip it off."
+            "Names cannot end with a dot or a space - Windows would quietly strip it off."
                 .to_string(),
         );
     }
@@ -636,7 +846,7 @@ pub fn create_entry(root: &str, relative_path: &str, kind: &str) -> Result<Saved
             Component::CurDir => {}
             _ => {
                 return Err(
-                    "Paths stay inside the project — no leading slash, drive letter or “..”."
+                    "Paths stay inside the project - no leading slash, drive letter or “..”."
                         .to_string(),
                 );
             }
@@ -782,7 +992,7 @@ pub fn delete_entry(root: &str, path: &str) -> Result<SavedFile, String> {
     let target = resolve_entry(root, path)?;
     let display = PathBuf::from(path);
     // A symlink is deleted as a link, never followed into whatever it
-    // points at — the scan skips links, but a stale tree might offer one.
+    // points at - the scan skips links, but a stale tree might offer one.
     let is_link = fs::symlink_metadata(&display)
         .map(|m| m.file_type().is_symlink())
         .unwrap_or(false);
@@ -1040,9 +1250,76 @@ pub(crate) mod tests {
         let read = read_file(&project.root(), &path).expect("read");
         assert_eq!(read.content, "héllo\n");
 
-        let saved = write_file(&project.root(), &path, "changed\n").expect("write");
-        assert_eq!(saved.size, 8);
+        let saved = write_file(
+            &project.root(),
+            &path,
+            "changed\n",
+            read.modified_ms,
+            Some(read.size),
+            false,
+        )
+        .expect("write");
+        assert!(matches!(saved, WriteOutcome::Saved { size: 8, .. }));
         assert_eq!(fs::read_to_string(&path).expect("on disk"), "changed\n");
+    }
+
+    #[test]
+    fn stale_baselines_conflict_and_deleted_targets_are_missing() {
+        let project = TempProject::new();
+        let path = project.write("notes.md", b"one");
+        let path = path.to_string_lossy().into_owned();
+        let baseline = read_file(&project.root(), &path).unwrap();
+        fs::write(&path, b"external change").unwrap();
+        let outcome = write_file(
+            &project.root(),
+            &path,
+            "mine",
+            baseline.modified_ms,
+            Some(baseline.size),
+            false,
+        )
+        .unwrap();
+        assert!(matches!(outcome, WriteOutcome::Conflict { .. }));
+        fs::remove_file(&path).unwrap();
+        assert!(matches!(
+            write_file(&project.root(), &path, "mine", None, None, false).unwrap(),
+            WriteOutcome::Missing { .. }
+        ));
+    }
+
+    #[test]
+    fn failed_atomic_replacement_cleans_up_its_temporary_file() {
+        let project = TempProject::new();
+        let directory = project.0.join("folder");
+        fs::create_dir(&directory).unwrap();
+        assert!(atomic_write(&directory, b"cannot replace a directory", None).is_err());
+        let leftovers = fs::read_dir(&project.0)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+            .count();
+        assert_eq!(leftovers, 0);
+    }
+
+    #[test]
+    fn editor_normalizes_crlf_but_saves_the_original_line_ending() {
+        let project = TempProject::new();
+        let path = project.write("windows.txt", b"first\r\nsecond\r\n");
+        let path = path.to_string_lossy().into_owned();
+        let read = read_file(&project.root(), &path).unwrap();
+        assert_eq!(read.content, "first\nsecond\n");
+        assert_eq!(read.line_ending, "crlf");
+        let saved = write_file(
+            &project.root(),
+            &path,
+            "first\nchanged",
+            read.modified_ms,
+            Some(read.size),
+            false,
+        )
+        .unwrap();
+        assert!(matches!(saved, WriteOutcome::Saved { .. }));
+        assert_eq!(fs::read(&path).unwrap(), b"first\r\nchanged");
     }
 
     #[test]
@@ -1053,7 +1330,7 @@ pub(crate) mod tests {
         let secret = secret.to_string_lossy().into_owned();
 
         assert!(read_file(&project.root(), &secret).is_err());
-        assert!(write_file(&project.root(), &secret, "overwritten").is_err());
+        assert!(write_file(&project.root(), &secret, "overwritten", None, None, false).is_err());
         assert_eq!(fs::read_to_string(&secret).expect("untouched"), "private");
     }
 

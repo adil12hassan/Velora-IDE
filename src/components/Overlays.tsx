@@ -8,6 +8,8 @@ export interface ConfirmState {
   onPrimary: () => void | Promise<void>;
   secondaryLabel?: string;
   onSecondary?: () => void | Promise<void>;
+  tertiaryLabel?: string;
+  onTertiary?: () => void | Promise<void>;
   /** Destructive decisions wear rose, not the accent. */
   danger?: boolean;
   onCancel?: () => void;
@@ -82,6 +84,11 @@ export function ConfirmSheet({
               onClick={() => void run(confirm.onSecondary)}
             >
               {confirm.secondaryLabel}
+            </button>
+          )}
+          {confirm.tertiaryLabel && (
+            <button type="button" className="btn-quiet" disabled={busy} onClick={() => void run(confirm.onTertiary)}>
+              {confirm.tertiaryLabel}
             </button>
           )}
           <button

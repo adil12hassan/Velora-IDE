@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 /**
- * Every value that crosses a boundary — Rust IPC responses, persisted
- * settings, recent projects — is parsed with Zod before the UI trusts it.
+ * Every value that crosses a boundary - Rust IPC responses, persisted
+ * settings, recent projects - is parsed with Zod before the UI trusts it.
  * If the shape is wrong we would rather know loudly than render nonsense.
  */
 
@@ -38,6 +38,7 @@ export const FileContentSchema = z.object({
   content: z.string(),
   size: z.number().nonnegative(),
   modifiedMs: z.number().nullable(),
+  lineEnding: z.enum(["lf", "crlf"]),
 });
 export type FileContent = z.infer<typeof FileContentSchema>;
 
@@ -46,6 +47,17 @@ export const SavedFileSchema = z.object({
   size: z.number().nonnegative(),
 });
 export type SavedFile = z.infer<typeof SavedFileSchema>;
+
+export const WriteOutcomeSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("saved"), path: z.string(), size: z.number().nonnegative(), modifiedMs: z.number().nullable() }),
+  z.object({ kind: z.literal("conflict"), path: z.string(), size: z.number().nonnegative(), modifiedMs: z.number().nullable() }),
+  z.object({ kind: z.literal("missing"), path: z.string() }),
+]);
+export type WriteOutcome = z.infer<typeof WriteOutcomeSchema>;
+
+export const FileBaselineSchema = z.object({ path: z.string(), exists: z.boolean(), size: z.number().nullable(), modifiedMs: z.number().nullable() });
+export const BackupEntrySchema = z.object({ path: z.string(), modifiedMs: z.number().nullable(), size: z.number(), backupMs: z.number() });
+export type BackupEntry = z.infer<typeof BackupEntrySchema>;
 
 export const SearchHitSchema = z.object({
   path: z.string(),
@@ -68,7 +80,7 @@ export const GitEntrySchema = z.object({
   status: z.string(),
   indexStatus: z.string(),
   worktreeStatus: z.string(),
-  /** Repo-relative, forward slashes — a display name and a pathspec,
+  /** Repo-relative, forward slashes - a display name and a pathspec,
    *  never a disk path the frontend should assemble itself. */
   path: z.string(),
   originalPath: z.string().nullable(),
@@ -148,6 +160,17 @@ export const SettingsSchema = z.object({
   minimap: z.boolean().default(false),
   lineNumbers: z.boolean().default(true),
   inspector: z.boolean().default(true),
+  autoSave: z.enum(["off", "afterDelay", "onFocusChange", "onWindowChange"]).default("off"),
+  autoSaveDelayMs: z.number().int().min(200).max(10000).default(1000),
+  formatOnSave: z.boolean().default(false),
+  trimTrailingWhitespace: z.boolean().default(false),
+  insertFinalNewline: z.boolean().default(false),
+  trimFinalNewlines: z.boolean().default(false),
+  hotExit: z.enum(["restore", "ask"]).default("restore"),
+  markdownSyncEditorToPreview: z.boolean().default(true),
+  markdownSyncPreviewToEditor: z.boolean().default(true),
+  markdownCursorMarker: z.boolean().default(true),
+  previewRefresh: z.enum(["onSave", "never"]).default("onSave"),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 
@@ -161,6 +184,7 @@ export const RecentProjectSchema = z.object({
 export type RecentProject = z.infer<typeof RecentProjectSchema>;
 
 export const RecentProjectsSchema = z.array(RecentProjectSchema);
+export const DevAddressSchema = z.string().max(2048).url().refine((value) => /^https?:\/\//i.test(value), "Address must use HTTP or HTTPS.");
 
 // --- In-memory UI shapes ---------------------------------------------
 
@@ -168,7 +192,7 @@ export const RecentProjectsSchema = z.array(RecentProjectSchema);
  * Document metadata only. The text itself lives in the document store
  * (lib/documents.ts), outside React state, so a keystroke in the editor
  * never re-renders the tree, the dock, or anything else that did not change.
- * `dirty` flips rarely — first unsaved keystroke, then back on save — which
+ * `dirty` flips rarely - first unsaved keystroke, then back on save - which
  * is exactly the pace React state should move at.
  */
 export interface OpenDocument {
@@ -180,6 +204,9 @@ export interface OpenDocument {
   language: string;
   size: number;
   modifiedMs: number | null;
+  lineEnding?: "lf" | "crlf";
+  saveState?: "conflict" | "missing";
+  recoveryPath?: string;
 }
 
 export type LogKind = "info" | "success" | "warn" | "error";

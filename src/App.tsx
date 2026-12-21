@@ -38,9 +38,15 @@ import {
   WrapText,
   X,
 } from "lucide-react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   coreInfo as fetchCoreInfo,
   createEntry,
+  backupDiscard,
+  backupClear,
+  backupList,
+  backupRead,
+  backupWrite,
   deleteEntry,
   describeError,
   gitDiff as fetchGitDiff,
@@ -52,8 +58,10 @@ import {
   pickFolder,
   planRun,
   previewServerStart,
+  previewServerReload,
   readFile,
   renameEntry,
+  statFiles,
   writeFile,
 } from "./lib/core";
 import {
@@ -62,6 +70,7 @@ import {
   forgetDocument,
   isDocumentDirty,
   markDocumentSaved,
+  replaceDocumentContent,
   moveDocumentText,
   setDocumentText,
   useCursor,
@@ -101,6 +110,7 @@ import type {
   SideView,
   Workspace,
 } from "./lib/types";
+import { runSaveParticipants } from "./lib/save-participants";
 import { FileTree } from "./components/FileTree";
 import { GitPanel } from "./components/GitPanel";
 import { Inspector } from "./components/Inspector";
@@ -142,6 +152,10 @@ type MarkdownMode = "source" | "split" | "preview";
 
 const SCRATCH_PATH = "velora://scratch";
 
+function canAffectPreview(name: string): boolean {
+  return ["html", "htm", "css", "js", "mjs", "cjs", "json", "svg", "png", "jpg", "jpeg", "gif", "webp", "avif", "ico", "woff", "woff2", "ttf", "otf"].includes(extensionOf(name));
+}
+
 /**
  * Velora's studio.
  *
@@ -173,7 +187,6 @@ export default function App() {
   const [browserMounted, setBrowserMounted] = useState(false);
   const [browserMaximized, setBrowserMaximized] = useState(false);
   const [browserRequest, setBrowserRequest] = useState<BrowserRequest | null>(null);
-  const [previewReload, setPreviewReload] = useState(0);
   const [previewServer, setPreviewServer] = useState<{
     root: string;
     baseUrl: string;
@@ -183,6 +196,7 @@ export default function App() {
     staged: boolean;
     deleted: boolean;
     diff: GitDiff;
+    conflict?: boolean;
   } | null>(null);
   const [markdownModes, setMarkdownModes] = useState<Record<string, MarkdownMode>>({});
   const [focusNonce, setFocusNonce] = useState(0);
@@ -199,6 +213,18 @@ export default function App() {
     line: number;
     column: number;
   } | null>(null);
+  const [, setEditorRevision] = useState(0);
+  const [recovery, setRecovery] = useState<{ root: string; entries: import("./lib/types").BackupEntry[] } | null>(null);
+  const backupTimers = useRef(new Map<string, number>());
+  const autoTimers = useRef(new Map<string, number>());
+  const saveInFlight = useRef(new Map<string, Promise<boolean>>());
+  const saveQueued = useRef(new Set<string>());
+  const autoFailures = useRef(new Map<string, string>());
+  const previewReloadTimer = useRef<number | undefined>(undefined);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const workspaceRef = useRef(workspace);
+  workspaceRef.current = workspace;
 
   const editorRef = useRef<MonacoEditor | null>(null);
   const nonce = useRef(0);
@@ -207,6 +233,7 @@ export default function App() {
   const logId = useRef(0);
   const noticeTimer = useRef<number | undefined>(undefined);
   const booted = useRef(false);
+  const closingRef = useRef(false);
 
   const active = documents.find((doc) => doc.path === activePath) ?? null;
   const dirtyDocuments = documents.filter((doc) => doc.dirty);
@@ -260,6 +287,9 @@ export default function App() {
       log("warn", "Browser preview: the interface is live, the Rust core is not. Run `npm run tauri dev` for the desktop app.");
       return;
     }
+    void backupList(SCRATCH_PATH).then((entries) => {
+      if (entries.length) setRecovery({ root: SCRATCH_PATH, entries });
+    }).catch((cause: unknown) => log("warn", `Scratch recovery copies could not be listed: ${describeError(cause)}`));
     // The shell paints first; the editor engine arrives during idle
     // time afterwards, so the first file usually opens without a wait.
     window.setTimeout(() => {
@@ -269,7 +299,7 @@ export default function App() {
     fetchCoreInfo()
       .then((info) => {
         setCore(info);
-        log("success", `Velora ${info.version} ready — Rust core on ${info.platform} (${info.arch}).`);
+        log("success", `Velora ${info.version} ready - Rust core on ${info.platform} (${info.arch}).`);
       })
       .catch((cause: unknown) => log("error", `Rust core did not answer: ${describeError(cause)}`));
   }, [log]);
@@ -316,6 +346,16 @@ export default function App() {
         }
         setDocuments((current) => current.filter((doc) => doc.source === "scratch"));
         setActivePath((current) => (current === SCRATCH_PATH ? current : null));
+        try {
+          const entries = await backupList(opened.path);
+          if (entries.length) setRecovery({ root: opened.path, entries });
+          else {
+            const scratchEntries = await backupList(SCRATCH_PATH);
+            setRecovery(scratchEntries.length ? { root: SCRATCH_PATH, entries: scratchEntries } : null);
+          }
+        } catch (cause) {
+          log("warn", `Recovery copies could not be listed: ${describeError(cause)}`);
+        }
         setDiffView(null);
         setSideView("project");
         setShowProject(true);
@@ -325,7 +365,7 @@ export default function App() {
         );
         log(
           "success",
-          `Opened ${opened.name} — ${opened.fileCount.toLocaleString()} files scanned by the Rust core in ${elapsed} ms.`,
+          `Opened ${opened.name} - ${opened.fileCount.toLocaleString()} files scanned by the Rust core in ${elapsed} ms.`,
         );
         if (opened.truncated) {
           log("warn", "This project is large, so Velora stopped scanning at its safety limit. Ignored folders such as node_modules and target never count toward it.");
@@ -341,13 +381,34 @@ export default function App() {
     [fail, log, notify, refreshGit],
   );
 
-  const saveDocument = useCallback(
-    async (doc: OpenDocument): Promise<boolean> => {
-      const content = documentContent(doc.path);
+  const performSaveDocument = useCallback(
+    async (doc: OpenDocument, reason: "manual" | "auto" | "unformatted" = "manual"): Promise<boolean> => {
+      let content = documentContent(doc.path);
       try {
+        if (reason === "manual" && settings.formatOnSave && activePath === doc.path) {
+          const editor = editorRef.current;
+          const view = editor?.saveViewState();
+          await editor?.getAction("editor.action.formatDocument")?.run();
+          if (view) editor?.restoreViewState(view);
+        }
+        const options = settings;
+        const prepared = runSaveParticipants(documentContent(doc.path), options);
+        if (prepared !== documentContent(doc.path) && activePath === doc.path && editorRef.current?.getModel()) {
+          const editor = editorRef.current;
+          const model = editor.getModel();
+          if (model) {
+            const selections = editor.getSelections();
+            const scrollTop = editor.getScrollTop();
+            editor.executeEdits("velora-save-participants", [{ range: model.getFullModelRange(), text: prepared }]);
+            if (selections) editor.setSelections(selections);
+            editor.setScrollTop(scrollTop);
+          }
+        } else if (prepared !== documentContent(doc.path)) replaceDocumentContent(doc.path, prepared);
+        content = prepared;
         if (doc.source === "scratch") {
           saveScratch(content);
           markDocumentSaved(doc.path, content);
+          await backupDiscard(SCRATCH_PATH, doc.path).catch(() => undefined);
           setDocuments((current) =>
             current.map((item) =>
               item.path === doc.path ? { ...item, dirty: false } : item,
@@ -357,28 +418,212 @@ export default function App() {
           return true;
         }
         if (!workspace) throw new Error("No project is open, so there is nowhere to save this.");
-        const saved = await writeFile(workspace.path, doc.path, content);
+        const outcome = await writeFile(workspace.path, doc.path, content, doc.modifiedMs, doc.size, false);
+        if (outcome.kind === "missing") {
+          setDocuments((current) => current.map((item) => item.path === doc.path ? { ...item, saveState: "missing" } : item));
+          setConfirm({
+            title: `${doc.name} was removed`,
+            body: "The buffer is still here. Restore it to the same project path or discard the open copy.",
+            primaryLabel: "Restore file to disk",
+            onPrimary: async () => {
+              const created = await createEntry(workspace.path, relativePath(workspace.path, doc.path), "file");
+              const baseline = await readFile(workspace.path, created.path);
+              const saved = await writeFile(workspace.path, created.path, documentContent(doc.path), baseline.modifiedMs, baseline.size, true);
+              if (saved.kind === "saved") {
+                markDocumentSaved(doc.path, documentContent(doc.path));
+                setDocuments((items) => items.map((item) => item.path === doc.path ? { ...item, saveState: undefined, dirty: false, size: saved.size, modifiedMs: saved.modifiedMs } : item));
+                await backupDiscard(workspace.path, doc.path).catch(() => undefined);
+                setConfirm(null);
+              }
+            },
+            secondaryLabel: "Discard buffer",
+            onSecondary: async () => {
+              forgetDocument(doc.path);
+              setDocuments((items) => items.filter((item) => item.path !== doc.path));
+              await backupDiscard(workspace.path, doc.path).catch(() => undefined);
+              setConfirm(null);
+            },
+          });
+          return false;
+        }
+        if (outcome.kind === "conflict") {
+          setDocuments((current) => current.map((item) => item.path === doc.path ? { ...item, saveState: "conflict" } : item));
+          setConfirm({
+            title: `${doc.name} changed on disk`,
+            body: "The file changed since Velora opened it. Compare the versions, overwrite the disk copy, or revert to the disk copy.",
+            primaryLabel: "Compare",
+            onPrimary: async () => {
+              const disk = await readFile(workspace.path, doc.path);
+              setDiffView({ path: doc.path, staged: false, deleted: false, conflict: true, diff: { path: doc.path, original: disk.content, modified: documentContent(doc.path), language: doc.language } });
+              setConfirm(null);
+            },
+            secondaryLabel: "Overwrite",
+            onSecondary: async () => {
+              const snapshot = documentContent(doc.path);
+              const saved = await writeFile(workspace.path, doc.path, snapshot, outcome.modifiedMs, outcome.size, true);
+              if (saved.kind !== "saved") { notify("error", "Velora could not overwrite the changed file."); return; }
+              markDocumentSaved(doc.path, snapshot);
+              const remainsDirty = isDocumentDirty(doc.path);
+              setDocuments((items) => items.map((item) => item.path === doc.path ? { ...item, dirty: remainsDirty, saveState: undefined, size: saved.size, modifiedMs: saved.modifiedMs } : item));
+              if (!remainsDirty) {
+                await backupDiscard(workspace.path, doc.path).catch(() => undefined);
+                if (doc.recoveryPath && doc.recoveryPath !== doc.path) await backupDiscard(workspace.path, doc.recoveryPath).catch(() => undefined);
+              }
+              setConfirm(null);
+            },
+            tertiaryLabel: "Revert",
+            onTertiary: async () => {
+              const disk = await readFile(workspace.path, doc.path);
+              setDocumentText(doc.path, disk.content);
+              if (editorRef.current && activePath === doc.path) editorRef.current.getModel()?.setValue(disk.content);
+              setDocuments((items) => items.map((item) => item.path === doc.path ? { ...item, dirty: false, saveState: undefined, size: disk.size, modifiedMs: disk.modifiedMs, lineEnding: disk.lineEnding } : item));
+              await backupDiscard(workspace.path, doc.path).catch(() => undefined);
+              setConfirm(null);
+            },
+          });
+          log("warn", `${doc.name} changed on disk; save paused to prevent overwriting it.`);
+          return false;
+        }
+        const saved = outcome;
         markDocumentSaved(doc.path, content);
         setDocuments((current) =>
           current.map((item) =>
             item.path === doc.path
-              ? { ...item, dirty: false, size: saved.size, modifiedMs: Date.now() }
+              ? { ...item, dirty: isDocumentDirty(doc.path), saveState: undefined, size: saved.size, modifiedMs: saved.modifiedMs }
               : item,
           ),
         );
+        const remainsDirty = isDocumentDirty(doc.path);
+        if (!remainsDirty) {
+          await backupDiscard(workspace.path, doc.path).catch(() => undefined);
+          if (doc.recoveryPath && doc.recoveryPath !== doc.path) await backupDiscard(workspace.path, doc.recoveryPath).catch(() => undefined);
+        }
         log("success", `Saved ${doc.name} (${saved.size.toLocaleString()} bytes).`);
-        // An HTML preview reloads on any save — the CSS you just fixed is
+        // An HTML preview reloads on any save - the CSS you just fixed is
         // usually the whole reason you saved.
-        setPreviewReload((value) => value + 1);
+        if (settings.previewRefresh === "onSave" && browserRequest?.kind === "preview" && previewServer?.root === workspace.path && canAffectPreview(doc.name)) {
+          window.clearTimeout(previewReloadTimer.current);
+          previewReloadTimer.current = window.setTimeout(() => { void previewServerReload().catch((cause: unknown) => log("warn", `Preview reload signal failed: ${describeError(cause)}`)); }, 160);
+        }
         void refreshGit(workspace.path, true);
-        return true;
+        return !remainsDirty;
       } catch (cause) {
-        fail(cause, `Could not save ${doc.name}`);
+        if (reason === "auto") {
+          const message = describeError(cause);
+          if (autoFailures.current.get(doc.path) !== message) {
+            autoFailures.current.set(doc.path, message);
+            log("error", `Could not autosave ${doc.name}: ${message}`);
+            notify("error", message);
+          }
+        } else {
+          autoFailures.current.delete(doc.path);
+          fail(cause, `Could not save ${doc.name}`);
+        }
         return false;
       }
     },
-    [workspace, fail, log, refreshGit],
+    [workspace, fail, log, notify, refreshGit, settings, activePath, previewServer, browserRequest],
   );
+
+  const saveDocument = useCallback(function save(doc: OpenDocument, reason: "manual" | "auto" | "unformatted" = "manual"): Promise<boolean> {
+    const existing = saveInFlight.current.get(doc.path);
+    if (existing) { saveQueued.current.add(doc.path); return existing; }
+    const pending = performSaveDocument(doc, reason);
+    saveInFlight.current.set(doc.path, pending);
+    void pending.finally(() => {
+      saveInFlight.current.delete(doc.path);
+      if (!saveQueued.current.delete(doc.path)) return;
+      const latest = documentsRef.current.find((item) => item.path === doc.path);
+      if (latest?.dirty && !latest.saveState) window.setTimeout(() => { void save(latest, "auto"); }, 0);
+    });
+    return pending;
+  }, [performSaveDocument]);
+
+  const checkOpenFiles = useCallback(async () => {
+    const currentWorkspace = workspaceRef.current;
+    if (!currentWorkspace) return;
+    const diskDocs = documentsRef.current.filter((doc) => doc.source === "disk");
+    if (diskDocs.length === 0) return;
+    try {
+      const baselines = await statFiles(currentWorkspace.path, diskDocs.map((doc) => doc.path));
+      for (const baseline of baselines) {
+        const doc = documentsRef.current.find((item) => item.path === baseline.path);
+        if (!doc) continue;
+        if (!baseline.exists) {
+          if (doc.dirty) {
+            setDocuments((items) => items.map((item) => item.path === doc.path ? { ...item, saveState: "missing" } : item));
+            if (doc.saveState !== "missing") notify("info", `${doc.name} was removed from disk; its open buffer is safe.`);
+          }
+          else {
+            forgetDocument(doc.path);
+            setDocuments((items) => items.filter((item) => item.path !== doc.path));
+            setActivePath((path) => path === doc.path ? null : path);
+            void backupDiscard(currentWorkspace.path, doc.path).catch(() => undefined);
+            notify("info", `${doc.name} was removed from disk and closed.`);
+          }
+          continue;
+        }
+        if (baseline.modifiedMs === doc.modifiedMs && baseline.size === doc.size) continue;
+        if (doc.dirty) {
+          setDocuments((items) => items.map((item) => item.path === doc.path ? { ...item, saveState: "conflict" } : item));
+          if (doc.saveState !== "conflict") notify("info", `${doc.name} changed on disk. Save it to compare before overwriting.`);
+          continue;
+        }
+        const fresh = await readFile(currentWorkspace.path, doc.path);
+        setDocumentText(doc.path, fresh.content);
+        if (editorRef.current && activePath === doc.path) {
+          const view = editorRef.current.saveViewState();
+          editorRef.current.getModel()?.setValue(fresh.content);
+          if (view) editorRef.current.restoreViewState(view);
+        }
+        setDocuments((items) => items.map((item) => item.path === doc.path ? { ...item, size: fresh.size, modifiedMs: fresh.modifiedMs, lineEnding: fresh.lineEnding, saveState: undefined } : item));
+      }
+    } catch (cause) { log("warn", `Open files could not be checked against disk: ${describeError(cause)}`); }
+  }, [activePath, log, notify]);
+
+  useEffect(() => { void checkOpenFiles(); }, [workspace, activePath, checkOpenFiles]);
+  useEffect(() => {
+    const onFocus = () => { void checkOpenFiles(); };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [checkOpenFiles]);
+
+  const overwriteConflict = useCallback(async () => {
+    if (!workspace || !diffView?.conflict) return;
+    const doc = documentsRef.current.find((item) => item.path === diffView.path);
+    if (!doc) return;
+    try {
+      const disk = await readFile(workspace.path, doc.path);
+      const snapshot = documentContent(doc.path);
+      const saved = await writeFile(workspace.path, doc.path, snapshot, disk.modifiedMs, disk.size, true);
+      if (saved.kind !== "saved") { notify("error", "Velora could not overwrite the changed file."); return; }
+      markDocumentSaved(doc.path, snapshot);
+      const remainsDirty = isDocumentDirty(doc.path);
+      setDocuments((items) => items.map((item) => item.path === doc.path ? { ...item, dirty: remainsDirty, saveState: undefined, size: saved.size, modifiedMs: saved.modifiedMs, lineEnding: disk.lineEnding } : item));
+      if (!remainsDirty) {
+        await backupDiscard(workspace.path, doc.path).catch(() => undefined);
+        if (doc.recoveryPath && doc.recoveryPath !== doc.path) await backupDiscard(workspace.path, doc.recoveryPath).catch(() => undefined);
+      }
+      setDiffView(null);
+      notify("info", `Overwrote the disk copy of ${doc.name}.`);
+    } catch (cause) { fail(cause, `Could not overwrite ${doc.name}`); }
+  }, [workspace, diffView, notify, fail]);
+
+  const revertConflict = useCallback(async () => {
+    if (!workspace || !diffView?.conflict) return;
+    const doc = documentsRef.current.find((item) => item.path === diffView.path);
+    if (!doc) return;
+    try {
+      const disk = await readFile(workspace.path, doc.path);
+      setDocumentText(doc.path, disk.content);
+      if (editorRef.current && activePath === doc.path) editorRef.current.getModel()?.setValue(disk.content);
+      setDocuments((items) => items.map((item) => item.path === doc.path ? { ...item, dirty: false, saveState: undefined, size: disk.size, modifiedMs: disk.modifiedMs, lineEnding: disk.lineEnding } : item));
+      await backupDiscard(workspace.path, doc.path).catch(() => undefined);
+      if (doc.recoveryPath && doc.recoveryPath !== doc.path) await backupDiscard(workspace.path, doc.recoveryPath).catch(() => undefined);
+      setDiffView(null);
+      notify("info", `Reverted ${doc.name} to the disk copy.`);
+    } catch (cause) { fail(cause, `Could not revert ${doc.name}`); }
+  }, [workspace, diffView, activePath, notify, fail]);
 
   const guardUnsaved = useCallback(
     (action: () => void | Promise<void>, verb: string) => {
@@ -401,6 +646,11 @@ export default function App() {
         },
         secondaryLabel: "Discard changes",
         onSecondary: async () => {
+          const root = workspaceRef.current?.path;
+          if (root) for (const doc of dirty) {
+            await backupDiscard(root, doc.path).catch(() => undefined);
+            if (doc.recoveryPath && doc.recoveryPath !== doc.path) await backupDiscard(root, doc.recoveryPath).catch(() => undefined);
+          }
           log("warn", `Discarded unsaved changes in ${dirty.map((doc) => doc.name).join(", ")}.`);
           setConfirm(null);
           await action();
@@ -471,6 +721,7 @@ export default function App() {
                   language: languageFor(name),
                   size: file.size,
                   modifiedMs: file.modifiedMs,
+                  lineEnding: file.lineEnding,
                 },
               ],
         );
@@ -508,6 +759,17 @@ export default function App() {
   const closeDocument = useCallback(
     (doc: OpenDocument) => {
       const reallyClose = () => {
+        const backupRoot = doc.source === "scratch" ? SCRATCH_PATH : workspaceRef.current?.path;
+        const pendingBackup = backupTimers.current.get(doc.path);
+        if (pendingBackup !== undefined) window.clearTimeout(pendingBackup);
+        backupTimers.current.delete(doc.path);
+        const pendingAuto = autoTimers.current.get(doc.path);
+        if (pendingAuto !== undefined) window.clearTimeout(pendingAuto);
+        autoTimers.current.delete(doc.path);
+        if (backupRoot) {
+          void backupDiscard(backupRoot, doc.path).catch(() => undefined);
+          if (doc.recoveryPath && doc.recoveryPath !== doc.path) void backupDiscard(backupRoot, doc.recoveryPath).catch(() => undefined);
+        }
         forgetDocument(doc.path);
         setDocuments((current) => {
           const index = current.findIndex((item) => item.path === doc.path);
@@ -584,7 +846,16 @@ export default function App() {
         const moves = documentsRef.current
           .filter((doc) => doc.source === "disk" && isInside(node.path, doc.path))
           .map((doc) => ({ from: doc.path, to: rerootPath(doc.path, node.path, renamed.path) }));
-        for (const move of moves) moveDocumentText(move.from, move.to);
+        for (const move of moves) {
+          const timer = backupTimers.current.get(move.from);
+          if (timer !== undefined) window.clearTimeout(timer);
+          backupTimers.current.delete(move.from);
+          const sourceDoc = documentsRef.current.find((doc) => doc.path === move.from);
+          moveDocumentText(move.from, move.to);
+          if (sourceDoc?.dirty) await backupWrite(workspace.path, move.to, documentContent(move.to), sourceDoc.modifiedMs, sourceDoc.size).catch(() => undefined);
+          await backupDiscard(workspace.path, move.from).catch(() => undefined);
+          if (sourceDoc?.recoveryPath) await backupDiscard(workspace.path, sourceDoc.recoveryPath).catch(() => undefined);
+        }
         if (moves.length > 0) {
           const byFrom = new Map(moves.map((move) => [move.from, move.to]));
           setDocuments((current) =>
@@ -592,7 +863,7 @@ export default function App() {
               const to = byFrom.get(doc.path);
               if (!to) return doc;
               const name = baseName(to);
-              return { ...doc, path: to, name, language: languageFor(name) };
+              return { ...doc, path: to, name, language: languageFor(name), recoveryPath: undefined };
             }),
           );
           setActivePath((current) =>
@@ -601,7 +872,7 @@ export default function App() {
         }
         log(
           "success",
-          `Renamed ${node.name} to ${newName}${moves.length ? ` — ${moves.length} open document${moves.length === 1 ? "" : "s"} followed` : ""}.`,
+          `Renamed ${node.name} to ${newName}${moves.length ? ` - ${moves.length} open document${moves.length === 1 ? "" : "s"} followed` : ""}.`,
         );
         await refreshProject(true);
         return { path: renamed.path };
@@ -630,7 +901,7 @@ export default function App() {
               : `Delete ${node.name}?`,
           body: [
             node.kind === "directory"
-              ? `Everything inside it goes too — ${fileCount.toLocaleString()} file${fileCount === 1 ? "" : "s"} that Velora can see, plus anything ignored.`
+              ? `Everything inside it goes too - ${fileCount.toLocaleString()} file${fileCount === 1 ? "" : "s"} that Velora can see, plus anything ignored.`
               : "The file leaves the disk, not just the tree.",
             affected.length
               ? `${affected.length} open document${affected.length === 1 ? "" : "s"} will close${unsaved.length ? `, and the unsaved changes in ${unsaved.map((doc) => doc.name).join(", ")} will be lost` : ""}.`
@@ -645,7 +916,14 @@ export default function App() {
           onPrimary: async () => {
             try {
               await deleteEntry(workspace.path, node.path);
-              for (const doc of affected) forgetDocument(doc.path);
+              for (const doc of affected) {
+                forgetDocument(doc.path);
+                const timer = backupTimers.current.get(doc.path);
+                if (timer !== undefined) window.clearTimeout(timer);
+                backupTimers.current.delete(doc.path);
+                await backupDiscard(workspace.path, doc.path).catch(() => undefined);
+                if (doc.recoveryPath && doc.recoveryPath !== doc.path) await backupDiscard(workspace.path, doc.recoveryPath).catch(() => undefined);
+              }
               setDocuments((current) => {
                 const next = current.filter(
                   (doc) => !(doc.source === "disk" && isInside(node.path, doc.path)),
@@ -704,7 +982,7 @@ export default function App() {
       setPreviewServer({ root: workspace.path, baseUrl: server.baseUrl });
       log(
         "info",
-        `Preview server up for ${workspace.name} on 127.0.0.1:${server.port} — local only, nothing leaves this machine.`,
+        `Preview server up for ${workspace.name} on 127.0.0.1:${server.port} - local only, nothing leaves this machine.`,
       );
       return server.baseUrl;
     } catch (cause) {
@@ -726,7 +1004,7 @@ export default function App() {
 
   const previewHtml = useCallback(
     async (doc: OpenDocument) => {
-      if (doc.dirty && !(await saveDocument(doc))) return;
+      if (doc.dirty && !(await saveDocument(doc, "unformatted"))) return;
       const baseUrl = await ensurePreviewServer();
       if (!baseUrl) return;
       openBrowser({
@@ -734,12 +1012,13 @@ export default function App() {
         kind: "preview",
         label: doc.name,
       });
-      log("info", `Previewing ${doc.name} in Velora — saving any file reloads it.`);
+      log("info", `Previewing ${doc.name} in Velora - relevant saves reload in place.`);
     },
     [ensurePreviewServer, openBrowser, previewUrlFor, saveDocument, log],
   );
 
   const runActive = useCallback(async () => {
+    await checkOpenFiles();
     const doc = documentsRef.current.find((item) => item.path === activePath);
     if (!workspace || !doc || doc.source !== "disk") {
       notify(
@@ -756,12 +1035,12 @@ export default function App() {
       await previewHtml(doc);
       return;
     }
-    if (doc.dirty && !(await saveDocument(doc))) return;
+    if (doc.dirty && !(await saveDocument(doc, "unformatted"))) return;
     setRunBusy(true);
     try {
       const plan = await planRun(workspace.path, doc.path);
       if (plan.kind === "terminal" && plan.command) {
-        log("info", `Run: ${plan.label} — ${plan.command}`);
+        log("info", `Run: ${plan.label} - ${plan.command}`);
         setTerminalMounted(true);
         setShowTerminal(true);
         setRunRequest({
@@ -784,7 +1063,7 @@ export default function App() {
     } finally {
       setRunBusy(false);
     }
-  }, [workspace, activePath, notify, previewHtml, saveDocument, log, fail]);
+  }, [workspace, activePath, notify, previewHtml, saveDocument, log, fail, checkOpenFiles]);
 
   const openDiff = useCallback(
     async (path: string, staged: boolean, deleted: boolean) => {
@@ -809,7 +1088,7 @@ export default function App() {
         (file) => file.path.toLowerCase() === target.toLowerCase(),
       );
       if (!exists) {
-        notify("info", `That link points at ${relative}, which isn't in ${workspace.name} — or Velora's scan ignored it.`);
+        notify("info", `That link points at ${relative}, which isn't in ${workspace.name} - or Velora's scan ignored it.`);
         return;
       }
       void openFile(
@@ -881,7 +1160,7 @@ export default function App() {
       return;
     }
 
-    // Inside the terminal the shell owns the keyboard — Ctrl+W deletes a
+    // Inside the terminal the shell owns the keyboard - Ctrl+W deletes a
     // word there, it doesn't close your document. Velora only borrows
     // the toggle that brings you back out, and F5.
     const inTerminal = Boolean(
@@ -893,6 +1172,10 @@ export default function App() {
     }
     if (event.key === "F5") {
       if (!palette && !confirm) take(() => void runActive());
+      return;
+    }
+    if (mod && event.shiftKey && key === "v" && active && ["md", "markdown", "mdx"].includes(extensionOf(active.name))) {
+      take(() => setMarkdownModes((current) => ({ ...current, [active.path]: (current[active.path] ?? "source") === "source" ? "preview" : "source" })));
       return;
     }
     if (inTerminal) return;
@@ -967,6 +1250,22 @@ export default function App() {
       },
     },
     {
+      id: "save-unformatted",
+      label: "Save without formatting",
+      hint: "Apply trim and newline settings, skip Monaco formatting",
+      icon: <Save size={15} />,
+      disabled: !active,
+      run: () => active && void saveDocument(active, "unformatted"),
+    },
+    {
+      id: "markdown-split",
+      label: "Split Markdown preview",
+      hint: active && ["md", "markdown", "mdx"].includes(extensionOf(active.name)) ? "Show source and preview together" : "Open a Markdown file first",
+      icon: <Columns2 size={15} />,
+      disabled: !active || !["md", "markdown", "mdx"].includes(extensionOf(active.name)),
+      run: () => { if (active) setMarkdownModes((current) => ({ ...current, [active.path]: "split" })); },
+    },
+    {
       id: "new-file",
       label: "New file",
       hint: "Beside whatever's selected in the tree; nested paths work",
@@ -1003,7 +1302,7 @@ export default function App() {
     },
     {
       id: "git",
-      label: "Git — stage, commit, push",
+      label: "Git - stage, commit, push",
       hint: git?.isRepository ? `${git.branch ?? "detached"} · ${git.entries.length} changed` : "Through your own git",
       icon: <GitBranch size={15} />,
       disabled: !workspace,
@@ -1024,7 +1323,7 @@ export default function App() {
     {
       id: "run",
       label: active && active.source === "disk" ? `Run ${active.name}` : "Run this file",
-      hint: "Saves first, then runs it in the terminal — or previews HTML",
+      hint: "Saves first, then runs it in the terminal - or previews HTML",
       keys: ["F5"],
       icon: <Play size={15} />,
       disabled: !active || active.source !== "disk",
@@ -1154,15 +1453,29 @@ export default function App() {
   const showingMarkdown = isMarkdown && markdownMode !== "source" && !diffView;
 
   // Relative images in a README come from the local preview server, so
-  // opening a preview is what starts it — not startup, not a guess.
+  // opening a preview is what starts it - not startup, not a guess.
   useEffect(() => {
     if (showingMarkdown && active?.source === "disk") void ensurePreviewServer();
   }, [showingMarkdown, active?.source, active?.path, ensurePreviewServer]);
 
+  const flushBackups = useCallback(async () => {
+    for (const timer of backupTimers.current.values()) window.clearTimeout(timer);
+    backupTimers.current.clear();
+    for (const doc of documentsRef.current) {
+      if (!doc.dirty) continue;
+      const root = doc.source === "scratch" ? SCRATCH_PATH : workspaceRef.current?.path;
+      if (!root) continue;
+      try { await backupWrite(root, doc.path, documentContent(doc.path), doc.modifiedMs, doc.size); }
+      catch (cause) { log("warn", `Recovery copy failed for ${doc.name}: ${describeError(cause)}`); }
+    }
+  }, [log]);
+
   const onEdit = useCallback((path: string, content: string) => {
     // The text goes to the store. React only hears about the rare moment
     // the dirty flag flips, so typing never re-renders the studio.
-    if (editDocument(path, content)) {
+    const changed = editDocument(path, content);
+    if (!autoFailures.current.get(path)?.startsWith("This file is read-only")) autoFailures.current.delete(path);
+    if (changed) {
       setDocuments((current) =>
         current.map((doc) =>
           doc.path === path
@@ -1171,6 +1484,143 @@ export default function App() {
         ),
       );
     }
+    const doc = documentsRef.current.find((item) => item.path === path);
+    if (!doc || !isDocumentDirty(path)) return;
+    const backupTimer = backupTimers.current.get(path);
+    if (backupTimer !== undefined) window.clearTimeout(backupTimer);
+    backupTimers.current.set(path, window.setTimeout(() => {
+      const root = doc.source === "scratch" ? SCRATCH_PATH : workspaceRef.current?.path;
+      if (!root || !isDocumentDirty(path)) return;
+      void backupWrite(root, path, documentContent(path), doc.modifiedMs, doc.size).catch((cause: unknown) => log("warn", `Recovery copy failed for ${doc.name}: ${describeError(cause)}`));
+    }, 1000));
+    if (settingsRef.current.autoSave === "afterDelay") {
+      const autoTimer = autoTimers.current.get(path);
+      if (autoTimer !== undefined) window.clearTimeout(autoTimer);
+      autoTimers.current.set(path, window.setTimeout(() => {
+        const current = documentsRef.current.find((item) => item.path === path);
+        if (current?.dirty && !current.saveState && !confirm) void saveDocument(current, "auto");
+      }, settingsRef.current.autoSaveDelayMs));
+    }
+  }, [confirm, log, saveDocument]);
+
+  const restoreBackup = useCallback(async (entry: import("./lib/types").BackupEntry) => {
+    if (!recovery) return;
+    try {
+      const content = await backupRead(recovery.root, entry.path);
+      if (recovery.root === SCRATCH_PATH) {
+        const baseline = loadScratch();
+        setDocumentText(SCRATCH_PATH, baseline);
+        editDocument(SCRATCH_PATH, content);
+        const doc: OpenDocument = { path: SCRATCH_PATH, name: "Scratch.md", source: "scratch", dirty: true, language: "markdown", size: baseline.length, modifiedMs: null };
+        setDocuments((current) => [...current.filter((item) => item.path !== SCRATCH_PATH), doc]);
+        setActivePath(SCRATCH_PATH);
+        setRecovery(null);
+        return;
+      }
+      let path = entry.path;
+      let diskContent = "";
+      let modifiedMs: number | null = null;
+      let size = 0;
+      let lineEnding: "lf" | "crlf" = "lf";
+      let missing = false;
+      try {
+        const disk = await readFile(recovery.root, path);
+        diskContent = disk.content; modifiedMs = disk.modifiedMs; size = disk.size;
+        lineEnding = disk.lineEnding;
+      } catch {
+        missing = true;
+        const recoveredName = `${baseName(entry.path)}.recovered`;
+        const created = await createEntry(recovery.root, recoveredName, "file");
+        path = created.path;
+        const fresh = await readFile(recovery.root, path);
+        modifiedMs = fresh.modifiedMs; size = fresh.size;
+      }
+      setDocumentText(path, diskContent);
+      editDocument(path, content);
+      const doc: OpenDocument = { path, name: baseName(path), source: "disk", dirty: true, language: languageFor(baseName(path)), size, modifiedMs, lineEnding, ...(missing ? { recoveryPath: entry.path } : (modifiedMs !== entry.modifiedMs || size !== entry.size ? { saveState: "conflict" as const } : {})) };
+      setDocuments((current) => [...current.filter((item) => item.path !== path), doc]);
+      setActivePath(path);
+      setRecovery((current) => current && current.entries.length > 1 ? { ...current, entries: current.entries.filter((item) => item.path !== entry.path) } : null);
+      if (missing) notify("info", `${baseName(entry.path)} was restored as ${baseName(path)} because the original file is gone.`);
+      else if (doc.saveState) notify("info", `${doc.name} changed on disk after its recovery copy was made; compare before saving.`);
+    } catch (cause) { fail(cause, `Could not restore ${baseName(entry.path)}`); }
+  }, [recovery, fail, notify]);
+
+  const discardRecovery = useCallback(async () => {
+    if (!recovery) return;
+    try { await backupClear(recovery.root); setRecovery(null); }
+    catch (cause) { fail(cause, "Could not discard recovery copies"); }
+  }, [recovery, fail]);
+
+  useEffect(() => {
+    if (settings.autoSave === "off") {
+      for (const timer of autoTimers.current.values()) window.clearTimeout(timer);
+      autoTimers.current.clear();
+      return;
+    }
+    if (confirm || diffView) return;
+    if (settings.autoSave === "afterDelay") {
+      for (const doc of documentsRef.current.filter((item) => item.dirty)) {
+        if (doc.saveState) continue;
+        const timer = autoTimers.current.get(doc.path);
+        if (timer !== undefined) window.clearTimeout(timer);
+        autoTimers.current.set(doc.path, window.setTimeout(() => { if (!confirm && !diffView) void saveDocument(doc, "auto"); }, settings.autoSaveDelayMs));
+      }
+    } else if (settings.autoSave === "onWindowChange" || settings.autoSave === "onFocusChange") {
+      for (const doc of documentsRef.current.filter((item) => item.dirty)) if (!doc.saveState) void saveDocument(doc, "auto");
+    }
+  }, [settings.autoSave, settings.autoSaveDelayMs, saveDocument, confirm, diffView]);
+
+  const previousActive = useRef(activePath);
+  useEffect(() => {
+    if (settings.autoSave === "onFocusChange" && previousActive.current && previousActive.current !== activePath) {
+      const doc = documentsRef.current.find((item) => item.path === previousActive.current);
+      if (doc?.dirty && !doc.saveState && !confirm) void saveDocument(doc, "auto");
+    }
+    previousActive.current = activePath;
+  }, [activePath, settings.autoSave, confirm, saveDocument]);
+
+  useEffect(() => {
+    if (settings.autoSave !== "onWindowChange") return;
+    const onBlur = () => {
+      for (const doc of documentsRef.current) if (doc.dirty && !doc.saveState && !confirm) void saveDocument(doc, "auto");
+    };
+    window.addEventListener("blur", onBlur);
+    return () => window.removeEventListener("blur", onBlur);
+  }, [settings.autoSave, confirm, saveDocument]);
+
+  useEffect(() => () => {
+    for (const timer of backupTimers.current.values()) window.clearTimeout(timer);
+    for (const timer of autoTimers.current.values()) window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!isDesktop) return;
+    let unlisten: (() => void) | undefined;
+    void getCurrentWindow().onCloseRequested(async (event) => {
+      if (closingRef.current) return;
+      event.preventDefault();
+      if (settingsRef.current.hotExit === "ask" && documentsRef.current.some((doc) => doc.dirty)) {
+        setConfirm({
+          title: "Keep unsaved work?",
+          body: "Velora can close after saving recovery copies, or stay open so you can save or discard your changes first.",
+          primaryLabel: "Close with recovery copies",
+          secondaryLabel: "Stay in Velora",
+          onPrimary: async () => {
+            await flushBackups();
+            setConfirm(null);
+            closingRef.current = true;
+            await getCurrentWindow().close();
+          },
+          onSecondary: () => setConfirm(null),
+        });
+        return;
+      }
+      await flushBackups();
+      closingRef.current = true;
+      await getCurrentWindow().close();
+    }).then((dispose) => { unlisten = dispose; });
+    return () => unlisten?.();
   }, []);
 
   // --- The studio -----------------------------------------------------
@@ -1480,7 +1930,7 @@ export default function App() {
                         <button
                           type="button"
                           aria-label={`Close ${doc.name}`}
-                          title={dirty ? "Unsaved changes — close anyway?" : "Close"}
+                          title={dirty ? "Unsaved changes - close anyway?" : "Close"}
                           onClick={() => closeDocument(doc)}
                           className="relative flex h-5 w-5 flex-none items-center justify-center rounded-full text-ink3 transition-colors hover:bg-glass-hover hover:text-ink"
                         >
@@ -1554,7 +2004,7 @@ export default function App() {
                           key={mode}
                           type="button"
                           data-on={markdownMode === mode}
-                          title={`${label}${mode === "preview" ? " — unsaved edits included" : ""}`}
+                          title={`${label}${mode === "preview" ? " - unsaved edits included" : ""}`}
                           className="!flex items-center gap-1.5 !px-3 !py-1 !text-[11.5px]"
                           onClick={() =>
                             setMarkdownModes((current) => ({
@@ -1578,7 +2028,7 @@ export default function App() {
                           background: "var(--accent-soft)",
                           boxShadow: "inset 0 0 0 1px var(--line-strong), var(--shadow-lift)",
                         }}
-                        title="Preview in Velora (F5) — relative CSS and images just work, saving reloads"
+                        title="Preview in Velora (F5) - relative CSS and images just work, saving reloads"
                         onClick={() => void previewHtml(active)}
                       >
                         <Eye size={13.5} className="text-accent" />
@@ -1607,7 +2057,7 @@ export default function App() {
                         background: "var(--accent-soft)",
                         boxShadow: "inset 0 0 0 1px var(--line-strong), var(--shadow-lift)",
                       }}
-                      title={`Run ${active.name} (F5) — Velora saves first`}
+                      title={`Run ${active.name} (F5) - Velora saves first`}
                       disabled={runBusy}
                       onClick={() => void runActive()}
                     >
@@ -1655,6 +2105,12 @@ export default function App() {
                   <span className="hidden flex-none text-[10.5px] text-ink3 lg:inline">
                     read-only, both sides
                   </span>
+                  {diffView.conflict && (
+                    <>
+                      <button type="button" className="btn-primary !px-3.5 !py-1.5 !text-[12px]" onClick={() => void overwriteConflict()}>Accept mine</button>
+                      <button type="button" className="btn-quiet !px-3.5 !py-1.5 !text-[12px]" onClick={() => void revertConflict()}>Revert to disk</button>
+                    </>
+                  )}
                 </div>
               )}
 
@@ -1676,8 +2132,13 @@ export default function App() {
                         settings={settings}
                         focusNonce={focusNonce}
                         onEdit={onEdit}
+                        onBlur={(path) => {
+                          const doc = documentsRef.current.find((item) => item.path === path);
+                          if (settingsRef.current.autoSave === "onFocusChange" && doc?.dirty && !doc.saveState && !confirm && !diffView) void saveDocument(doc, "auto");
+                        }}
                         onEditor={(editor) => {
                           editorRef.current = editor;
+                          setEditorRevision((value) => value + 1);
                         }}
                       />
                     </Suspense>
@@ -1706,6 +2167,14 @@ export default function App() {
                         }
                         onOpenExternal={openExternal}
                         onOpenProjectFile={openProjectLink}
+                        editor={editorRef.current}
+                        settings={settings}
+                        onOpenLine={(line) => {
+                          if (active) {
+                            setMarkdownModes((current) => ({ ...current, [active.path]: "source" }));
+                            setJumpRequest({ path: active.path, line, column: 1 });
+                          }
+                        }}
                       />
                     </Suspense>
                   </div>
@@ -1803,7 +2272,8 @@ export default function App() {
                   visible={showBrowser}
                   maximized={browserMaximized}
                   request={browserRequest}
-                  reloadNonce={previewReload}
+                  reloadNonce={0}
+                  projectPath={workspace?.path ?? null}
                   onToggleMaximized={() => setBrowserMaximized((value) => !value)}
                   onClose={() => setShowBrowser(false)}
                   onLog={log}
@@ -1945,7 +2415,7 @@ export default function App() {
               </>
             ) : (
               <span className="text-ink3">
-                Velora {core?.version ?? "0.2.0"} · ARQYON Tech
+                Velora {core?.version ?? "0.3.0"} · ARQYON Tech
               </span>
             )}
           </div>
@@ -1989,6 +2459,32 @@ export default function App() {
         </Suspense>
       )}
 
+      {recovery && (
+        <div className="scrim anim-fade fixed inset-0 z-[55] flex items-center justify-center p-6">
+          <section className="glass-island anim-sheet max-h-[82vh] w-full max-w-[560px] overflow-hidden rounded-[32px]">
+            <header className="px-7 pt-6 pb-3">
+              <p className="eyebrow">Crash recovery</p>
+              <h2 className="font-display mt-1 text-ink" style={{ fontSize: 25 }}>Velora found unsaved work</h2>
+              <p className="mt-2 text-[13px] text-ink2">Choose which recovery copies to restore. They remain dirty until you save them.</p>
+            </header>
+            <div className="soft-scroll max-h-[45vh] overflow-y-auto px-5">
+              {recovery.entries.map((entry) => (
+                <div key={entry.path} className="flex items-center gap-3 border-t border-line px-2 py-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13px] font-[600] text-ink">{baseName(entry.path)}</p>
+                    <p className="text-[11px] text-ink3">Recovery copy from {new Date(entry.backupMs).toLocaleString()}</p>
+                  </div>
+                  <button type="button" className="btn-primary" onClick={() => void restoreBackup(entry)}>Restore</button>
+                </div>
+              ))}
+            </div>
+            <footer className="flex justify-end gap-2 px-7 py-5">
+              <button type="button" className="btn-quiet" onClick={() => void discardRecovery()}>Discard copies</button>
+              <button type="button" className="btn-primary" onClick={() => { for (const entry of recovery.entries) void restoreBackup(entry); }}>Restore all</button>
+            </footer>
+          </section>
+        </div>
+      )}
       {confirm && <ConfirmSheet confirm={confirm} onCancel={() => setConfirm(null)} />}
       {notice && <NoticePill notice={notice} />}
     </div>
@@ -2070,7 +2566,7 @@ function DockButton({
 }
 
 /**
- * Real output: what Velora has actually done this session, with times —
+ * Real output: what Velora has actually done this session, with times -
  * including git's own words when a push or a commit had something to say.
  * The terminal is its own card now, and this stays the honest log.
  */

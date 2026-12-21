@@ -1,7 +1,7 @@
 //! A real terminal, because a fake one helps nobody.
 //!
-//! Each session is a genuine pseudo-terminal from `portable-pty` —
-//! ConPTY on Windows, a Unix pty elsewhere — with the person's own
+//! Each session is a genuine pseudo-terminal from `portable-pty` -
+//! ConPTY on Windows, a Unix pty elsewhere - with the person's own
 //! shell running inside it: PowerShell on Windows (`pwsh` when it's
 //! installed, the built-in one otherwise), `$SHELL` elsewhere. Colours,
 //! prompts, Ctrl+C, full-screen programs and interactive prompts all
@@ -68,7 +68,7 @@ struct ShellChoice {
     name: String,
 }
 
-/// The Windows half is deliberately plain — pick a program that's on
+/// The Windows half is deliberately plain - pick a program that's on
 /// the PATH, add `-NoLogo`, and let ConPTY do the rest. It is type
 /// checked against the MSVC target, but it has not run on Windows yet,
 /// so plain is a feature here.
@@ -188,7 +188,7 @@ impl Terminals {
         command.args(args);
         command.cwd(&directory);
         // What xterm.js on the other side really speaks. Tools that
-        // check — git, cargo, npm — colour and page accordingly.
+        // check - git, cargo, npm - colour and page accordingly.
         command.env("TERM", "xterm-256color");
         command.env("COLORTERM", "truecolor");
         command.env("TERM_PROGRAM", "Velora");
@@ -212,6 +212,20 @@ impl Terminals {
         let killer = child.clone_killer();
 
         let id = format!("term-{}", self.next_id.fetch_add(1, Ordering::SeqCst) + 1);
+
+        // Register before the waiter starts. A shell that exits immediately
+        // must be able to remove its session instead of racing this insert.
+        self.sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(
+                id.clone(),
+                Session {
+                    master: pair.master,
+                    writer: Mutex::new(writer),
+                    killer,
+                },
+            );
 
         // The reader and the waiter coordinate through this channel so
         // the last bytes of output arrive before the exit does. A
@@ -258,17 +272,6 @@ impl Terminals {
             });
         }
 
-        self.sessions
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(
-                id.clone(),
-                Session {
-                    master: pair.master,
-                    writer: Mutex::new(writer),
-                    killer,
-                },
-            );
         Ok(TerminalInfo {
             id,
             shell: name.to_string(),
