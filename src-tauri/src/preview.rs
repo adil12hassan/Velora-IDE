@@ -461,15 +461,45 @@ fn handle(
     stop: &AtomicBool,
     request_logs: &Mutex<RequestLogs>,
 ) -> std::io::Result<()> {
+    let result = serve(
+        &mut stream,
+        token,
+        root_display,
+        root_canonical,
+        reload,
+        stop,
+        request_logs,
+    );
+    // Close politely. Dropping the socket straight after the last write
+    // is fine on Linux, but Windows may answer the client with a reset
+    // (10054) instead of a clean end of stream, and a reader that is
+    // still draining the response sees an error where the response
+    // actually arrived whole. Flushing and shutting down the write side
+    // sends a proper FIN, and the tracked clone in `connections` can't
+    // hold the connection open past it.
+    let _ = stream.flush();
+    let _ = stream.shutdown(std::net::Shutdown::Write);
+    result
+}
+
+fn serve(
+    stream: &mut TcpStream,
+    token: &str,
+    root_display: &Path,
+    root_canonical: &Path,
+    reload: &ReloadSignal,
+    stop: &AtomicBool,
+    request_logs: &Mutex<RequestLogs>,
+) -> std::io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     stream.set_write_timeout(Some(Duration::from_secs(30)))?;
-    let Some(request_line) = read_request_head(&mut stream) else {
+    let Some(request_line) = read_request_head(stream) else {
         return Ok(());
     };
     let mut parts = request_line.split_whitespace();
     let (Some(method), Some(target)) = (parts.next(), parts.next()) else {
         record_request(request_logs, "?", "/", 404);
-        not_found(&mut stream, false);
+        not_found(stream, false);
         return Ok(());
     };
     let url_path = target.split(['?', '#']).next().unwrap_or_default();
@@ -490,7 +520,7 @@ fn handle(
         != Some(token)
     {
         record(404);
-        not_found(&mut stream, method == "HEAD");
+        not_found(stream, method == "HEAD");
         return Ok(());
     }
     let head_only = match method {
@@ -499,7 +529,7 @@ fn handle(
         _ => {
             record(405);
             respond(
-                &mut stream,
+                stream,
                 "405 Method Not Allowed",
                 "text/plain; charset=utf-8",
                 b"Velora's preview server only serves GET and HEAD.\n",
@@ -533,7 +563,7 @@ fn handle(
         }
         let body = sequence.to_string();
         respond(
-            &mut stream,
+            stream,
             "200 OK",
             "text/plain; charset=utf-8",
             body.as_bytes(),
@@ -554,7 +584,7 @@ fn handle(
         }
         None => {
             record(404);
-            not_found(&mut stream, head_only);
+            not_found(stream, head_only);
             return Ok(());
         }
     };
@@ -562,7 +592,7 @@ fn handle(
         Ok(metadata) if metadata.len() <= MAX_PREVIEW_BYTES => metadata,
         _ => {
             record(404);
-            not_found(&mut stream, head_only);
+            not_found(stream, head_only);
             return Ok(());
         }
     };
@@ -604,7 +634,7 @@ fn handle(
             stream.write_all(&contents)?;
         } else {
             let mut contents = fs::File::open(&file)?;
-            std::io::copy(&mut contents, &mut stream)?;
+            std::io::copy(&mut contents, stream)?;
         }
     }
     stream.flush()?;
@@ -635,8 +665,38 @@ mod tests {
             "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
         )
         .unwrap();
+        // Read the head, then exactly the body the head promised.
+        // `read_to_end` also waits on how the connection closes, and
+        // Windows sometimes closes with a reset after the response has
+        // already arrived whole, which failed these tests on CI while
+        // Linux stayed quiet. Content-Length is the actual contract.
         let mut raw = Vec::new();
-        stream.read_to_end(&mut raw).unwrap();
+        let mut chunk = [0_u8; 4096];
+        let head_end = loop {
+            if let Some(at) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                break at + 4;
+            }
+            let read = stream.read(&mut chunk).expect("read head");
+            assert!(read > 0, "connection closed before the head arrived");
+            raw.extend_from_slice(&chunk[..read]);
+        };
+        let length = String::from_utf8_lossy(&raw[..head_end])
+            .lines()
+            .find_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                name.eq_ignore_ascii_case("content-length")
+                    .then(|| value.trim().parse::<usize>().ok())?
+            })
+            .unwrap_or(0);
+        while raw.len() < head_end + length {
+            match stream.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(read) => raw.extend_from_slice(&chunk[..read]),
+                Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => break,
+                Err(error) => panic!("read body: {error}"),
+            }
+        }
+        raw.truncate(head_end + length);
         let split = raw
             .windows(4)
             .position(|w| w == b"\r\n\r\n")
