@@ -16,6 +16,7 @@ import {
   Pencil,
   Route,
   Trash2,
+  FileCode2,
 } from "lucide-react";
 import {
   ancestorFolders,
@@ -27,6 +28,12 @@ import {
 import type { FileNode } from "../lib/types";
 
 export type TreeOutcome = { path: string } | { error: string };
+
+function FileBadge({ name, active = false, muted = false }: { name: string; active?: boolean; muted?: boolean }) {
+  const ext = name.split(".").pop()?.toLowerCase() ?? "";
+  const text = ({ ts: "TS", tsx: "TS", js: "JS", jsx: "JS", rs: "RS", py: "PY", json: "{}", md: "M", css: "#", html: "H" } as Record<string, string>)[ext];
+  return <span aria-hidden className={`flex h-[17px] w-[17px] flex-none items-center justify-center rounded-[5px] ${muted ? "opacity-70" : ""}`} style={{ color: dotColour(name), background: active ? "var(--accent-soft)" : "transparent" }}>{text ? <span className="font-mono text-[8px] font-bold">{text}</span> : <FileCode2 size={14} strokeWidth={1.8} />}</span>;
+}
 
 interface TreeProps {
   nodes: FileNode[];
@@ -536,15 +543,7 @@ export function FileTree({
           {kind === "directory" ? (
             <ChevronRight size={13} strokeWidth={2.4} className="flex-none text-accent" />
           ) : (
-            <span
-              aria-hidden
-              className="flex-none rounded-full transition-colors"
-              style={{
-                width: 7,
-                height: 7,
-                background: typedName ? dotColour(typedName) : "var(--ink-3)",
-              }}
-            />
+            <FileBadge name={typedName || "file"} />
           )}
           <input
             ref={inputRef}
@@ -832,17 +831,7 @@ const TreeRow = memo(function TreeRow({
           </>
         ) : (
           <>
-            <span
-              aria-hidden
-              className="flex-none rounded-full"
-              style={{
-                width: 7,
-                height: 7,
-                background: dotColour(node.name),
-                boxShadow: isActive ? "0 0 0 3px var(--accent-soft)" : "none",
-                opacity: isOpenFile || isActive ? 1 : 0.72,
-              }}
-            />
+            <FileBadge name={node.name} active={isActive} muted={!isOpenFile && !isActive} />
             <span
               className="min-w-0 flex-1 truncate text-[13px]"
               style={{

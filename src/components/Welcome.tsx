@@ -207,6 +207,10 @@ export function Welcome({
             </p>
           </section>
         </div>
+        <section className="mt-8 rounded-3xl border border-line bg-glass-soft p-5">
+          <h2 className="eyebrow">Extensions</h2>
+          <p className="mt-2 text-[13px] text-ink2">Coming soon. Velora’s extension system is planned for a future release.</p>
+        </section>
       </div>
     </div>
   );

@@ -1,4 +1,4 @@
-import {
+﻿import {
   Suspense,
   lazy,
   useCallback,
@@ -461,7 +461,7 @@ export default function App() {
               const saved = await writeFile(workspace.path, created.path, documentContent(doc.path), baseline.modifiedMs, baseline.size, true);
               if (saved.kind === "saved") {
                 markDocumentSaved(doc.path, documentContent(doc.path));
-                setDocuments((items) => items.map((item) => item.path === doc.path ? { ...item, saveState: undefined, dirty: false, size: saved.size, modifiedMs: saved.modifiedMs } : item));
+                setDocuments((items) => items.map((item) => item.path === doc.path ? { ...item, saveState: undefined, dirty: false, size: saved.size, modifiedMs: saved.modifiedMs ?? null } : item));
                 await backupDiscard(workspace.path, doc.path).catch(() => undefined);
                 setConfirm(null);
               }
@@ -490,11 +490,11 @@ export default function App() {
             secondaryLabel: "Overwrite",
             onSecondary: async () => {
               const snapshot = documentContent(doc.path);
-              const saved = await writeFile(workspace.path, doc.path, snapshot, outcome.modifiedMs, outcome.size, true);
+              const saved = await writeFile(workspace.path, doc.path, snapshot, outcome.modifiedMs ?? null, outcome.size, true);
               if (saved.kind !== "saved") { notify("error", "Velora could not overwrite the changed file."); return; }
               markDocumentSaved(doc.path, snapshot);
               const remainsDirty = isDocumentDirty(doc.path);
-              setDocuments((items) => items.map((item) => item.path === doc.path ? { ...item, dirty: remainsDirty, saveState: undefined, size: saved.size, modifiedMs: saved.modifiedMs } : item));
+              setDocuments((items) => items.map((item) => item.path === doc.path ? { ...item, dirty: remainsDirty, saveState: undefined, size: saved.size, modifiedMs: saved.modifiedMs ?? null } : item));
               if (!remainsDirty) {
                 await backupDiscard(workspace.path, doc.path).catch(() => undefined);
                 if (doc.recoveryPath && doc.recoveryPath !== doc.path) await backupDiscard(workspace.path, doc.recoveryPath).catch(() => undefined);
@@ -519,7 +519,7 @@ export default function App() {
         setDocuments((current) =>
           current.map((item) =>
             item.path === doc.path
-              ? { ...item, dirty: isDocumentDirty(doc.path), saveState: undefined, size: saved.size, modifiedMs: saved.modifiedMs }
+              ? { ...item, dirty: isDocumentDirty(doc.path), saveState: undefined, size: saved.size, modifiedMs: saved.modifiedMs ?? null }
               : item,
           ),
         );
@@ -629,7 +629,7 @@ export default function App() {
       if (saved.kind !== "saved") { notify("error", "Velora could not overwrite the changed file."); return; }
       markDocumentSaved(doc.path, snapshot);
       const remainsDirty = isDocumentDirty(doc.path);
-      setDocuments((items) => items.map((item) => item.path === doc.path ? { ...item, dirty: remainsDirty, saveState: undefined, size: saved.size, modifiedMs: saved.modifiedMs, lineEnding: disk.lineEnding } : item));
+      setDocuments((items) => items.map((item) => item.path === doc.path ? { ...item, dirty: remainsDirty, saveState: undefined, size: saved.size, modifiedMs: saved.modifiedMs ?? null, lineEnding: disk.lineEnding } : item));
       if (!remainsDirty) {
         await backupDiscard(workspace.path, doc.path).catch(() => undefined);
         if (doc.recoveryPath && doc.recoveryPath !== doc.path) await backupDiscard(workspace.path, doc.recoveryPath).catch(() => undefined);
@@ -1243,7 +1243,7 @@ export default function App() {
   const commands: Command[] = [
     {
       id: "open-folder",
-      label: "Open a project…",
+      label: "Open a projectâ€¦",
       hint: isDesktop ? "Choose a folder; the Rust core scans it" : "Needs the desktop app",
       keys: ["Ctrl", "O"],
       icon: <FolderOpen size={15} />,
@@ -1322,7 +1322,7 @@ export default function App() {
       id: "search",
       label: "Search the whole project",
       hint: "Runs natively in Rust",
-      keys: ["Ctrl", "⇧", "F"],
+      keys: ["Ctrl", "â‡§", "F"],
       icon: <Search size={15} />,
       disabled: !workspace,
       run: () => {
@@ -1333,7 +1333,7 @@ export default function App() {
     {
       id: "git",
       label: "Git - stage, commit, push",
-      hint: git?.isRepository ? `${git.branch ?? "detached"} · ${git.entries.length} changed` : "Through your own git",
+      hint: git?.isRepository ? `${git.branch ?? "detached"} Â· ${git.entries.length} changed` : "Through your own git",
       icon: <GitBranch size={15} />,
       disabled: !workspace,
       run: () => {
@@ -1438,7 +1438,7 @@ export default function App() {
     },
     {
       id: "settings",
-      label: "Preferences…",
+      label: "Preferencesâ€¦",
       hint: "Light, accent, code size",
       keys: ["Ctrl", ","],
       icon: <SlidersHorizontal size={15} />,
@@ -1679,7 +1679,7 @@ export default function App() {
                   </span>
                   <span className="block text-[10.5px] leading-tight text-ink3">
                     {workspace.fileCount.toLocaleString()} files
-                    {workspace.truncated ? " · partial scan" : ""}
+                    {workspace.truncated ? " Â· partial scan" : ""}
                   </span>
                 </button>
               </>
@@ -1695,8 +1695,8 @@ export default function App() {
             <Search size={16} className="flex-none text-accent" />
             <span className="min-w-0 flex-1 truncate text-[13.5px] text-ink3">
               {workspace
-                ? `Open a file in ${workspace.name}, or run a command…`
-                : "Run a command…"}
+                ? `Open a file in ${workspace.name}, or run a commandâ€¦`
+                : "Run a commandâ€¦"}
             </span>
             <span className="flex flex-none gap-1">
               <span className="kbd">Ctrl</span>
@@ -1800,7 +1800,7 @@ export default function App() {
                     >
                       {label}
                       {view === "git" && git?.isRepository && git.entries.length > 0
-                        ? ` · ${git.entries.length}`
+                        ? ` Â· ${git.entries.length}`
                         : ""}
                     </button>
                   ))}
@@ -1897,8 +1897,8 @@ export default function App() {
                   </span>
                   <span className="flex-none text-[11px] text-ink3">
                     {git.entries.length === 0 ? "clean" : `${git.entries.length} changed`}
-                    {git.ahead > 0 ? ` · ↑${git.ahead}` : ""}
-                    {git.behind > 0 ? ` · ↓${git.behind}` : ""}
+                    {git.ahead > 0 ? ` Â· â†‘${git.ahead}` : ""}
+                    {git.behind > 0 ? ` Â· â†“${git.behind}` : ""}
                   </span>
                 </button>
               )}
@@ -2000,18 +2000,18 @@ export default function App() {
             {active && (
               <div className="flex flex-none items-center gap-1.5 px-6 pt-2 pb-1 text-[11.5px] text-ink3">
                 {active.source === "scratch" ? (
-                  <span>Velora · kept for you, not part of a project</span>
+                  <span>Velora Â· kept for you, not part of a project</span>
                 ) : (
                   <>
                     <span className="font-[580] text-ink2">{workspace?.name}</span>
                     {workspace &&
                       parentSegments(workspace.path, active.path).map((segment) => (
                         <span key={segment} className="flex items-center gap-1.5">
-                          <span aria-hidden className="text-ink3">›</span>
+                          <span aria-hidden className="text-ink3">â€º</span>
                           {segment}
                         </span>
                       ))}
-                    <span aria-hidden>›</span>
+                    <span aria-hidden>â€º</span>
                     <span className="text-ink2">{active.name}</span>
                   </>
                 )}
@@ -2104,6 +2104,20 @@ export default function App() {
             )}
 
             <div className="flex min-h-0 flex-1 flex-col">
+              {!active && workspace && !diffView && (
+                <div className="flex min-h-0 flex-1 items-center justify-center p-8">
+                  <div className="glass-card max-w-lg rounded-[28px] p-9 text-center">
+                    <p className="eyebrow">{workspace.name}</p>
+                    <h2 className="font-display mt-3 text-3xl text-ink">Ready when you are.</h2>
+                    <p className="mx-auto mt-3 max-w-sm text-sm leading-relaxed text-ink3">Choose a file from the project, or create something new to begin.</p>
+                    <div className="mt-6 flex justify-center gap-2">
+                      <button className="btn-primary" onClick={() => setCreateRequest({ kind: "file", nonce: ++nonce.current })}><FilePlus2 size={15} /> New file</button>
+                      <button className="btn-quiet" onClick={() => setPalette("files")}><Search size={15} /> Open a file</button>
+                    </div>
+                    <p className="mt-5 text-[11px] text-ink3">Extensions <span className="ml-1 rounded-full border border-line px-2 py-0.5">Coming soon</span></p>
+                  </div>
+                </div>
+              )}
               {diffView && (
                 <div className="anim-settle mx-4 mt-2 flex flex-none items-center gap-3 rounded-2xl border border-line bg-glass-soft px-3 py-2">
                   <button
@@ -2123,7 +2137,7 @@ export default function App() {
                       {baseName(diffView.path)}
                     </span>
                     <span className="block truncate text-[10.5px] text-ink3">
-                      {diffView.path} · {diffView.staged ? "last commit → staged" : "staged or last commit → your working tree"}
+                      {diffView.path} Â· {diffView.staged ? "last commit â†’ staged" : "staged or last commit â†’ your working tree"}
                     </span>
                   </span>
                   <span
@@ -2155,7 +2169,7 @@ export default function App() {
                           : undefined,
                     }}
                   >
-                    <Suspense fallback={<SheetLoading label="Preparing the sheet…" />}>
+                    <Suspense fallback={<SheetLoading label="Preparing the sheetâ€¦" />}>
                       <EditorPane
                         document={active}
                         openPaths={documents.map((doc) => doc.path)}
@@ -2179,7 +2193,7 @@ export default function App() {
                   <div
                     className={`min-w-0 flex-1 ${markdownMode === "split" ? "border-l border-line" : ""}`}
                   >
-                    <Suspense fallback={<SheetLoading label="Typesetting the preview…" />}>
+                    <Suspense fallback={<SheetLoading label="Typesetting the previewâ€¦" />}>
                       <MarkdownPreview
                         path={active.path}
                         baseUrl={
@@ -2212,7 +2226,7 @@ export default function App() {
 
                 {diffView && (
                   <div className="min-w-0 flex-1 pt-2">
-                    <Suspense fallback={<SheetLoading label="Laying out the diff…" />}>
+                    <Suspense fallback={<SheetLoading label="Laying out the diffâ€¦" />}>
                       <DiffPane
                         diff={diffView.diff}
                         language={languageFor(baseName(diffView.path))}
@@ -2358,13 +2372,13 @@ export default function App() {
             <span className="truncate">
               {isDesktop
                 ? core
-                  ? `Rust core · ${core.platform}`
-                  : "Rust core starting…"
+                  ? `Rust core Â· ${core.platform}`
+                  : "Rust core startingâ€¦"
                 : "Browser preview"}
               {workspace && git?.isRepository
-                ? `  ·  ${git.branch ?? "detached"}`
+                ? `  Â·  ${git.branch ?? "detached"}`
                 : workspace
-                  ? `  ·  ${workspace.name}`
+                  ? `  Â·  ${workspace.name}`
                   : ""}
             </span>
           </div>
@@ -2445,7 +2459,7 @@ export default function App() {
               </>
             ) : (
               <span className="text-ink3">
-                Velora {core?.version ?? "0.3.0"} · ARQYON Tech
+                Velora {core?.version ?? "0.3.0"} Â· ARQYON Tech
               </span>
             )}
           </div>
@@ -2457,7 +2471,7 @@ export default function App() {
           <div className="glass-island flex items-center gap-3.5 rounded-full py-3 pr-6 pl-4">
             <LoaderCircle size={17} className="animate-spin text-accent" />
             <span className="text-[13px] text-ink">
-              Scanning <span className="font-[620]">{baseName(loadingProject)}</span> in Rust…
+              Scanning <span className="font-[620]">{baseName(loadingProject)}</span> in Rustâ€¦
             </span>
           </div>
         </div>
