@@ -50,7 +50,7 @@ export function SearchPanel({ root, active, onOpenAt, onLog }: SearchPanelProps)
       setSearchedFor(trimmed);
       onLog(
         "info",
-        `Search "${trimmed}" - ${found.hits.length} match${found.hits.length === 1 ? "" : "es"} across ${found.filesSearched} files in ${found.elapsedMs} ms (Rust).`,
+        `Search "${trimmed}" — ${found.hits.length} match${found.hits.length === 1 ? "" : "es"} across ${found.filesSearched} files in ${found.elapsedMs} ms (Rust).`,
       );
     } catch (cause) {
       if (id !== requestId.current) return;

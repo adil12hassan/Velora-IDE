@@ -19,6 +19,7 @@
   --ink-3: rgba(232, 230, 246, 0.42);
   --glass: rgba(30, 33, 52, 0.58);
   --glass-strong: rgba(34, 38, 62, 0.9);
+  --glass-solid: #232740;
   --glass-soft: rgba(255, 255, 255, 0.055);
   --glass-hover: rgba(255, 255, 255, 0.09);
   --line: rgba(255, 255, 255, 0.09);
@@ -48,6 +49,7 @@
   --ink-3: rgba(40, 38, 56, 0.44);
   --glass: rgba(255, 255, 252, 0.62);
   --glass-strong: rgba(255, 255, 252, 0.93);
+  --glass-solid: #fffdf7;
   --glass-soft: rgba(35, 34, 46, 0.05);
   --glass-hover: rgba(35, 34, 46, 0.085);
   --line: rgba(35, 34, 46, 0.1);
@@ -190,30 +192,35 @@ textarea {
   transition: background-color 500ms ease;
 }
 
-/* Two very slow drifting lights, so the room never feels printed. */
+/* Two very slow drifting lights, so the room never feels printed.
+   These used to be solid discs under filter: blur(90px), which asked
+   WebView2 to re-blur two huge layers on every animation frame and then
+   blur them again through every glass surface above. A radial gradient
+   is the same soft light with the blur already baked in, so the drift
+   is now a plain compositor transform and costs next to nothing. */
 .studio-canvas::before,
 .studio-canvas::after {
   content: "";
   position: absolute;
   border-radius: 9999px;
-  filter: blur(90px);
   pointer-events: none;
   z-index: 0;
+  will-change: transform;
 }
 .studio-canvas::before {
-  width: 560px;
-  height: 560px;
-  left: 18%;
-  top: -18%;
-  background: var(--aurora-a);
+  width: 860px;
+  height: 860px;
+  left: 10%;
+  top: -32%;
+  background: radial-gradient(circle, var(--aurora-a) 0%, transparent 64%);
   animation: drift-a 46s ease-in-out infinite alternate;
 }
 .studio-canvas::after {
-  width: 480px;
-  height: 480px;
-  right: 6%;
-  bottom: -20%;
-  background: var(--aurora-b);
+  width: 760px;
+  height: 760px;
+  right: 0%;
+  bottom: -34%;
+  background: radial-gradient(circle, var(--aurora-b) 0%, transparent 64%);
   animation: drift-b 58s ease-in-out infinite alternate;
 }
 @keyframes drift-a {
@@ -247,21 +254,24 @@ textarea {
 
 /* Floating surfaces -------------------------------------------------- */
 
+/* 18px of backdrop blur, down from 28–30: the aurora behind the glass
+   is already a smooth gradient, so the extra radius was invisible and
+   only the GPU knew about it. */
 .glass-card {
   background: var(--glass);
   border: 1px solid var(--line);
   border-radius: 28px;
   box-shadow: var(--shadow-card);
-  backdrop-filter: blur(28px) saturate(1.5);
-  -webkit-backdrop-filter: blur(28px) saturate(1.5);
+  backdrop-filter: blur(18px) saturate(1.5);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5);
 }
 
 .glass-island {
   background: var(--glass-strong);
   border: 1px solid var(--line);
   box-shadow: var(--shadow-float);
-  backdrop-filter: blur(30px) saturate(1.6);
-  -webkit-backdrop-filter: blur(30px) saturate(1.6);
+  backdrop-filter: blur(18px) saturate(1.6);
+  -webkit-backdrop-filter: blur(18px) saturate(1.6);
 }
 
 /* The editor is a sheet of paper laid on the canvas: mostly opaque,
@@ -271,6 +281,14 @@ textarea {
   border: 1px solid var(--sheet-edge);
   border-radius: 32px;
   box-shadow: var(--shadow-card);
+}
+
+/* Menus float over words, not just aurora, so their glass is opaque
+   enough that nothing underneath argues with the labels. */
+.glass-menu {
+  background: var(--glass-solid);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-float);
 }
 
 .hairline {

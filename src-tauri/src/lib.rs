@@ -1,20 +1,37 @@
 //! Velora's desktop shell.
 //!
-//! This file is intentionally thin. It names the commands the interface may
-//! call and hands each one to [`core`], where the real work and every safety
-//! check live. If you are looking for behaviour, look there.
+//! This file is intentionally thin. It names the commands the interface
+//! may call and hands each one to the module that owns the work —
+//! [`core`] for the filesystem, [`git`], [`runner`] for running files,
+//! [`terminal`] for real shells and [`preview`] for the localhost
+//! preview server. If you are looking for behaviour, look there. What
+//! does live here is the wiring only Tauri can do: managed state, the
+//! terminal's events, and making sure shells and the server die with
+//! the application.
 
 mod core;
+mod git;
+mod preview;
+mod runner;
+mod terminal;
 
-use core::{CoreInfo, FileContent, GitStatus, SavedFile, SearchResult, Workspace};
+use core::{CoreInfo, FileContent, SavedFile, SearchResult, Workspace};
+use git::{GitDiff, GitOutput, GitStatus};
+use preview::{Preview, PreviewServer};
+use runner::RunPlan;
+use serde::Serialize;
+use std::sync::Arc;
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
+use terminal::{TerminalEvent, TerminalInfo, Terminals};
 
 #[tauri::command]
 fn core_info() -> CoreInfo {
     core::core_info(env!("CARGO_PKG_VERSION"))
 }
 
-// The filesystem commands are async so Tauri runs them away from the main
-// thread: scanning a large project should never freeze the window.
+// The commands that touch the disk or start git are async so Tauri runs
+// them away from the main thread: scanning a large project, or a push
+// on a slow network, should never freeze the window.
 
 #[tauri::command]
 async fn open_workspace(path: String) -> Result<Workspace, String> {
@@ -41,6 +58,16 @@ async fn create_entry(
 }
 
 #[tauri::command]
+async fn rename_entry(root: String, path: String, new_name: String) -> Result<SavedFile, String> {
+    core::rename_entry(&root, &path, &new_name)
+}
+
+#[tauri::command]
+async fn delete_entry(root: String, path: String) -> Result<SavedFile, String> {
+    core::delete_entry(&root, &path)
+}
+
+#[tauri::command]
 async fn search_workspace(
     root: String,
     query: String,
@@ -49,27 +76,212 @@ async fn search_workspace(
     core::search_workspace(&root, &query, case_sensitive)
 }
 
+// ---------------------------------------------------------------------------
+// Git
+// ---------------------------------------------------------------------------
+
 #[tauri::command]
 async fn git_status(root: String) -> Result<GitStatus, String> {
-    core::git_status(&root)
+    git::git_status(&root)
+}
+
+#[tauri::command]
+async fn git_init(root: String) -> Result<GitOutput, String> {
+    git::git_init(&root)
+}
+
+#[tauri::command]
+async fn git_stage(root: String, paths: Vec<String>, all: bool) -> Result<GitOutput, String> {
+    git::git_stage(&root, &paths, all)
+}
+
+#[tauri::command]
+async fn git_unstage(root: String, paths: Vec<String>, all: bool) -> Result<GitOutput, String> {
+    git::git_unstage(&root, &paths, all)
+}
+
+#[tauri::command]
+async fn git_discard(root: String, path: String) -> Result<GitOutput, String> {
+    git::git_discard(&root, &path)
+}
+
+#[tauri::command]
+async fn git_commit(root: String, message: String) -> Result<GitOutput, String> {
+    git::git_commit(&root, &message)
+}
+
+#[tauri::command]
+async fn git_branch_switch(root: String, name: String) -> Result<GitOutput, String> {
+    git::git_branch_switch(&root, &name)
+}
+
+#[tauri::command]
+async fn git_branch_create(root: String, name: String) -> Result<GitOutput, String> {
+    git::git_branch_create(&root, &name)
+}
+
+#[tauri::command]
+async fn git_pull(root: String) -> Result<GitOutput, String> {
+    git::git_pull(&root)
+}
+
+#[tauri::command]
+async fn git_push(root: String) -> Result<GitOutput, String> {
+    git::git_push(&root)
+}
+
+#[tauri::command]
+async fn git_diff(root: String, path: String, staged: bool) -> Result<GitDiff, String> {
+    git::git_diff(&root, &path, staged)
+}
+
+// ---------------------------------------------------------------------------
+// Running files, previews and links
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+async fn plan_run(root: String, path: String) -> Result<RunPlan, String> {
+    runner::plan_run(&root, &path)
+}
+
+#[tauri::command]
+async fn open_in_browser(root: String, path: String) -> Result<SavedFile, String> {
+    runner::open_in_browser(&root, &path)
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    runner::open_external_url(&url)
+}
+
+#[tauri::command]
+fn preview_server_start(
+    root: String,
+    preview: State<'_, Preview>,
+) -> Result<PreviewServer, String> {
+    preview.start(&root)
+}
+
+#[tauri::command]
+fn preview_server_stop(preview: State<'_, Preview>) {
+    preview.stop();
+}
+
+// ---------------------------------------------------------------------------
+// Terminal
+// ---------------------------------------------------------------------------
+
+/// Raw pty bytes, base64 because JSON can't carry them as they are.
+/// The interface decodes straight back to bytes for xterm.js.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TerminalData {
+    id: String,
+    data: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TerminalExit {
+    id: String,
+    code: Option<i32>,
+}
+
+#[tauri::command]
+fn terminal_create(
+    cwd: Option<String>,
+    cols: u32,
+    rows: u32,
+    app: AppHandle,
+    terminals: State<'_, Terminals>,
+) -> Result<TerminalInfo, String> {
+    let sink: terminal::EventSink = Arc::new(move |event| match event {
+        TerminalEvent::Data { id, bytes } => {
+            let _ = app.emit(
+                "terminal-data",
+                TerminalData {
+                    id,
+                    data: terminal::base64(&bytes),
+                },
+            );
+        }
+        TerminalEvent::Exit { id, code } => {
+            let _ = app.emit("terminal-exit", TerminalExit { id, code });
+        }
+    });
+    terminals.create(cwd.as_deref(), cols, rows, sink)
+}
+
+#[tauri::command]
+fn terminal_write(id: String, data: String, terminals: State<'_, Terminals>) -> Result<(), String> {
+    terminals.write(&id, &data)
+}
+
+#[tauri::command]
+fn terminal_resize(
+    id: String,
+    cols: u32,
+    rows: u32,
+    terminals: State<'_, Terminals>,
+) -> Result<(), String> {
+    terminals.resize(&id, cols, rows)
+}
+
+#[tauri::command]
+fn terminal_close(id: String, terminals: State<'_, Terminals>) {
+    terminals.close(&id);
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         // Only the folder picker. Velora deliberately does not ship a
         // general filesystem plugin, because every disk operation should
         // go through the checked commands above.
         .plugin(tauri_plugin_dialog::init())
+        .manage(Terminals::default())
+        .manage(Preview::default())
         .invoke_handler(tauri::generate_handler![
             core_info,
             open_workspace,
             read_file,
             write_file,
             create_entry,
+            rename_entry,
+            delete_entry,
             search_workspace,
-            git_status
+            git_status,
+            git_init,
+            git_stage,
+            git_unstage,
+            git_discard,
+            git_commit,
+            git_branch_switch,
+            git_branch_create,
+            git_pull,
+            git_push,
+            git_diff,
+            plan_run,
+            open_in_browser,
+            open_external_url,
+            preview_server_start,
+            preview_server_stop,
+            terminal_create,
+            terminal_write,
+            terminal_resize,
+            terminal_close
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Velora");
+        .build(tauri::generate_context!())
+        .expect("error while building Velora");
+
+    app.run(|handle, event| {
+        // Both events, because they don't always arrive together and
+        // the cleanup is idempotent. A shell or a listening port that
+        // outlives the window it belonged to would be a real bug, not
+        // a cosmetic one.
+        if matches!(event, RunEvent::ExitRequested { .. } | RunEvent::Exit) {
+            handle.state::<Terminals>().close_all();
+            handle.state::<Preview>().stop();
+        }
+    });
 }

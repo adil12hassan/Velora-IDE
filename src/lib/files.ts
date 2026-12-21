@@ -229,3 +229,51 @@ export function fuzzyScore(query: string, candidate: string): number | null {
   }
   return score - candidate.length * 0.15;
 }
+
+/** The separator a path already uses, so joins never mix styles. */
+export function separatorOf(path: string): string {
+  return path.includes("\\") ? "\\" : "/";
+}
+
+export function joinPath(base: string, ...parts: string[]): string {
+  const separator = separatorOf(base);
+  const clean = parts
+    .flatMap((part) => part.split(/[\\/]/))
+    .filter(Boolean);
+  return [base.replace(/[\\/]+$/, ""), ...clean].join(separator);
+}
+
+export function parentPath(path: string): string {
+  const trimmed = path.replace(/[\\/]+$/, "");
+  const cut = Math.max(trimmed.lastIndexOf("\\"), trimmed.lastIndexOf("/"));
+  return cut > 0 ? trimmed.slice(0, cut) : trimmed;
+}
+
+/**
+ * True when `path` is `folder` itself or lives inside it. The separator
+ * boundary matters: `src2/app.ts` is not inside `src`, however much a
+ * plain startsWith would like it to be.
+ */
+export function isInside(folder: string, path: string): boolean {
+  const base = folder.replace(/[\\/]+$/, "").toLowerCase();
+  const candidate = path.toLowerCase();
+  return (
+    candidate === base ||
+    candidate.startsWith(`${base}\\`) ||
+    candidate.startsWith(`${base}/`)
+  );
+}
+
+/** Re-roots a path after its folder (or the file itself) was renamed. */
+export function rerootPath(path: string, from: string, to: string): string {
+  if (!isInside(from, path)) return path;
+  const base = from.replace(/[\\/]+$/, "");
+  return `${to.replace(/[\\/]+$/, "")}${path.slice(base.length)}`;
+}
+
+/** Every ancestor folder of `path` down from `root`, root excluded. */
+export function ancestorFolders(root: string, path: string): string[] {
+  const relative = relativePath(root, path);
+  const parts = relative.split("/").filter(Boolean).slice(0, -1);
+  return parts.map((_, index) => joinPath(root, ...parts.slice(0, index + 1)));
+}

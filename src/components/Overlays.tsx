@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { CircleAlert, FilePlus2, FolderPlus, LoaderCircle } from "lucide-react";
+import { useState } from "react";
+import { CircleAlert, LoaderCircle, Trash2 } from "lucide-react";
 
 export interface ConfirmState {
   title: string;
@@ -8,6 +8,9 @@ export interface ConfirmState {
   onPrimary: () => void | Promise<void>;
   secondaryLabel?: string;
   onSecondary?: () => void | Promise<void>;
+  /** Destructive decisions wear rose, not the accent. */
+  danger?: boolean;
+  onCancel?: () => void;
 }
 
 /** A centred sheet for decisions that deserve a moment of attention. */
@@ -34,9 +37,16 @@ export function ConfirmSheet({
       <div className="glass-island anim-sheet w-full max-w-[440px] rounded-[32px] p-7">
         <span
           className="flex h-11 w-11 items-center justify-center rounded-full"
-          style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
+          style={
+            confirm.danger
+              ? {
+                  background: "color-mix(in srgb, var(--rose) 16%, transparent)",
+                  color: "var(--rose)",
+                }
+              : { background: "var(--accent-soft)", color: "var(--accent)" }
+          }
         >
-          <CircleAlert size={19} />
+          {confirm.danger ? <Trash2 size={18} /> : <CircleAlert size={19} />}
         </span>
         <h2
           className="font-display mt-4 text-ink"
@@ -49,6 +59,15 @@ export function ConfirmSheet({
           <button
             type="button"
             className="btn-primary"
+            style={
+              confirm.danger
+                ? {
+                    background:
+                      "linear-gradient(180deg, var(--rose), color-mix(in srgb, var(--rose) 72%, #7a2438))",
+                    color: "#fff5f7",
+                  }
+                : undefined
+            }
             disabled={busy}
             onClick={() => void run(confirm.onPrimary)}
           >
@@ -69,114 +88,14 @@ export function ConfirmSheet({
             type="button"
             className="rounded-full px-3 py-2 text-[13px] font-[550] text-ink3 transition-colors hover:text-ink"
             disabled={busy}
-            onClick={onCancel}
+            onClick={() => {
+              confirm.onCancel?.();
+              onCancel();
+            }}
           >
             Cancel
           </button>
         </div>
-      </div>
-    </div>
-  );
-}
-
-export function NewEntrySheet({
-  kind,
-  projectName,
-  onClose,
-  onCreate,
-}: {
-  kind: "file" | "directory";
-  projectName: string;
-  onClose: () => void;
-  onCreate: (relativePath: string) => Promise<string | null>;
-}) {
-  const [value, setValue] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
-
-  const submit = async () => {
-    const relative = value.trim().replace(/^[\\/]+/, "");
-    if (!relative) {
-      setError("Give it a name first.");
-      return;
-    }
-    if (relative.split(/[\\/]/).includes("..")) {
-      setError("Paths stay inside the project - no “..” here.");
-      return;
-    }
-    setBusy(true);
-    const problem = await onCreate(relative);
-    setBusy(false);
-    if (problem) setError(problem);
-  };
-
-  return (
-    <div
-      className="scrim anim-fade fixed inset-0 z-[60] flex items-start justify-center px-6 pt-[16vh]"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <div className="glass-island anim-settle w-full max-w-[480px] rounded-[32px] p-6">
-        <div className="flex items-center gap-3.5">
-          <span
-            className="flex h-10 w-10 flex-none items-center justify-center rounded-full"
-            style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
-          >
-            {kind === "file" ? <FilePlus2 size={17} /> : <FolderPlus size={17} />}
-          </span>
-          <div>
-            <h2 className="font-display text-[20px] font-[560] text-ink">
-              New {kind === "file" ? "file" : "folder"}
-            </h2>
-            <p className="text-[12px] text-ink3">in {projectName}</p>
-          </div>
-        </div>
-
-        <form
-          className="mt-5"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void submit();
-          }}
-        >
-          <input
-            ref={inputRef}
-            value={value}
-            onChange={(event) => {
-              setValue(event.target.value);
-              setError(null);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") onClose();
-            }}
-            placeholder={kind === "file" ? "src/components/Card.tsx" : "src/components"}
-            className="field !rounded-2xl !px-4 !py-3 font-mono !text-[13px]"
-          />
-          <p className="mt-2 px-1 text-[11.5px] text-ink3">
-            Folders in the path are created for you. The Rust core refuses
-            anything that would land outside the project.
-          </p>
-          {error && (
-            <p className="mt-3 rounded-2xl border border-line bg-glass-soft px-4 py-2.5 text-[12.5px] text-ink2">
-              {error}
-            </p>
-          )}
-          <div className="mt-5 flex items-center gap-2.5">
-            <button type="submit" className="btn-primary" disabled={busy}>
-              {busy && <LoaderCircle size={14} className="animate-spin" />}
-              Create {kind === "file" ? "file" : "folder"}
-            </button>
-            <button type="button" className="btn-quiet" onClick={onClose}>
-              Cancel
-            </button>
-          </div>
-        </form>
       </div>
     </div>
   );

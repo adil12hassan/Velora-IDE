@@ -1,22 +1,37 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Editor, { type OnMount } from "@monaco-editor/react";
 import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  ArrowLeft,
+  CodeXml,
+  Columns2,
   Eraser,
+  ExternalLink,
+  Eye,
   Feather,
   FilePlus2,
   FolderOpen,
   FolderPlus,
   FolderTree,
   GitBranch,
+  Globe,
   ListOrdered,
   LoaderCircle,
   Map as MapIcon,
   Moon,
   PanelRight,
+  Play,
   Plus,
   RefreshCw,
   Save,
   ScrollText,
+  SquareTerminal,
   Search,
   SlidersHorizontal,
   Sun,
@@ -26,23 +41,44 @@ import {
 import {
   coreInfo as fetchCoreInfo,
   createEntry,
+  deleteEntry,
   describeError,
+  gitDiff as fetchGitDiff,
   gitStatus as fetchGitStatus,
   isDesktop,
+  openExternalUrl,
+  openInBrowser,
   openWorkspace,
   pickFolder,
+  planRun,
+  previewServerStart,
   readFile,
+  renameEntry,
   writeFile,
 } from "./lib/core";
 import {
+  documentContent,
+  editDocument,
+  forgetDocument,
+  isDocumentDirty,
+  markDocumentSaved,
+  moveDocumentText,
+  setDocumentText,
+  useCursor,
+} from "./lib/documents";
+import {
   baseName,
   dotColour,
+  extensionOf,
   flattenFiles,
+  isInside,
+  joinPath,
   languageFor,
   languageLabel,
   parentSegments,
+  relativePath,
+  rerootPath,
 } from "./lib/files";
-import { applyEditorTheme } from "./lib/monaco";
 import {
   forgetProject,
   loadRecents,
@@ -54,6 +90,8 @@ import {
 } from "./lib/storage";
 import type {
   CoreInfo,
+  FileNode,
+  GitDiff,
   GitStatus,
   LogEntry,
   LogKind,
@@ -69,17 +107,38 @@ import { Inspector } from "./components/Inspector";
 import { VeloraMark, Wordmark } from "./components/Logo";
 import {
   ConfirmSheet,
-  NewEntrySheet,
   NoticePill,
   type ConfirmState,
   type Notice,
 } from "./components/Overlays";
-import { Palette, type Command } from "./components/Palette";
+import type { Command } from "./components/Palette";
 import { SearchPanel } from "./components/SearchPanel";
-import { SettingsSheet } from "./components/SettingsSheet";
 import { Welcome } from "./components/Welcome";
+import type { MonacoEditor } from "./components/EditorPane";
+import type { RunRequest } from "./components/TerminalCard";
+import type { BrowserRequest } from "./components/BrowserCard";
 
-type MonacoEditor = Parameters<OnMount>[0];
+/**
+ * The heavy furniture arrives when it's first needed. Monaco alone was
+ * nearly the entire 0.1.0 bundle, and the welcome screen never showed a
+ * line of code; xterm, the markdown pipeline, the browser and the
+ * sheets nobody has opened yet get the same treatment.
+ */
+const EditorPane = lazy(() => import("./components/EditorPane"));
+const DiffPane = lazy(() => import("./components/DiffPane"));
+const TerminalCard = lazy(() => import("./components/TerminalCard"));
+const BrowserCard = lazy(() => import("./components/BrowserCard"));
+const MarkdownPreview = lazy(() => import("./components/MarkdownPreview"));
+const Palette = lazy(() =>
+  import("./components/Palette").then((module) => ({ default: module.Palette })),
+);
+const SettingsSheet = lazy(() =>
+  import("./components/SettingsSheet").then((module) => ({
+    default: module.SettingsSheet,
+  })),
+);
+
+type MarkdownMode = "source" | "split" | "preview";
 
 const SCRATCH_PATH = "velora://scratch";
 
@@ -102,7 +161,31 @@ export default function App() {
   const [showOutput, setShowOutput] = useState(false);
   const [palette, setPalette] = useState<"commands" | "files" | null>(null);
   const [showSettings, setShowSettings] = useState(false);
-  const [newEntry, setNewEntry] = useState<"file" | "directory" | null>(null);
+  const [createRequest, setCreateRequest] = useState<{
+    kind: "file" | "directory";
+    nonce: number;
+  } | null>(null);
+  const [showTerminal, setShowTerminal] = useState(false);
+  const [terminalMounted, setTerminalMounted] = useState(false);
+  const [runRequest, setRunRequest] = useState<RunRequest | null>(null);
+  const [runBusy, setRunBusy] = useState(false);
+  const [showBrowser, setShowBrowser] = useState(false);
+  const [browserMounted, setBrowserMounted] = useState(false);
+  const [browserMaximized, setBrowserMaximized] = useState(false);
+  const [browserRequest, setBrowserRequest] = useState<BrowserRequest | null>(null);
+  const [previewReload, setPreviewReload] = useState(0);
+  const [previewServer, setPreviewServer] = useState<{
+    root: string;
+    baseUrl: string;
+  } | null>(null);
+  const [diffView, setDiffView] = useState<{
+    path: string;
+    staged: boolean;
+    deleted: boolean;
+    diff: GitDiff;
+  } | null>(null);
+  const [markdownModes, setMarkdownModes] = useState<Record<string, MarkdownMode>>({});
+  const [focusNonce, setFocusNonce] = useState(0);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
@@ -110,7 +193,6 @@ export default function App() {
   const [gitLoading, setGitLoading] = useState(false);
   const [core, setCore] = useState<CoreInfo | null>(null);
   const [recents, setRecents] = useState<RecentProject[]>(loadRecents);
-  const [cursor, setCursor] = useState({ line: 1, column: 1 });
   const [loadingProject, setLoadingProject] = useState<string | null>(null);
   const [jumpRequest, setJumpRequest] = useState<{
     path: string;
@@ -119,12 +201,15 @@ export default function App() {
   } | null>(null);
 
   const editorRef = useRef<MonacoEditor | null>(null);
+  const nonce = useRef(0);
+  const documentsRef = useRef<OpenDocument[]>([]);
+  documentsRef.current = documents;
   const logId = useRef(0);
   const noticeTimer = useRef<number | undefined>(undefined);
   const booted = useRef(false);
 
   const active = documents.find((doc) => doc.path === activePath) ?? null;
-  const dirtyDocuments = documents.filter((doc) => doc.content !== doc.savedContent);
+  const dirtyDocuments = documents.filter((doc) => doc.dirty);
   const allFiles = useMemo(
     () => (workspace ? flattenFiles(workspace.tree) : []),
     [workspace],
@@ -164,7 +249,8 @@ export default function App() {
     document.documentElement.dataset.theme = settings.theme;
     document.documentElement.dataset.accent = settings.accent;
     saveSettings(settings);
-    applyEditorTheme(settings);
+    // Monaco and the terminal read these settings themselves, in their
+    // own lazy chunks, so the studio shell never imports either engine.
   }, [settings]);
 
   useEffect(() => {
@@ -174,10 +260,16 @@ export default function App() {
       log("warn", "Browser preview: the interface is live, the Rust core is not. Run `npm run tauri dev` for the desktop app.");
       return;
     }
+    // The shell paints first; the editor engine arrives during idle
+    // time afterwards, so the first file usually opens without a wait.
+    window.setTimeout(() => {
+      const idle = window.requestIdleCallback ?? ((run: () => void) => run());
+      idle(() => void import("./components/EditorPane"));
+    }, 1400);
     fetchCoreInfo()
       .then((info) => {
         setCore(info);
-        log("success", `Velora ${info.version} ready - Rust core on ${info.platform} (${info.arch}).`);
+        log("success", `Velora ${info.version} ready — Rust core on ${info.platform} (${info.arch}).`);
       })
       .catch((cause: unknown) => log("error", `Rust core did not answer: ${describeError(cause)}`));
   }, [log]);
@@ -219,8 +311,12 @@ export default function App() {
         const opened = await openWorkspace(path);
         const elapsed = Math.round(performance.now() - started);
         setWorkspace(opened);
+        for (const doc of documentsRef.current) {
+          if (doc.source === "disk") forgetDocument(doc.path);
+        }
         setDocuments((current) => current.filter((doc) => doc.source === "scratch"));
         setActivePath((current) => (current === SCRATCH_PATH ? current : null));
+        setDiffView(null);
         setSideView("project");
         setShowProject(true);
         setGit(null);
@@ -229,7 +325,7 @@ export default function App() {
         );
         log(
           "success",
-          `Opened ${opened.name} - ${opened.fileCount.toLocaleString()} files scanned by the Rust core in ${elapsed} ms.`,
+          `Opened ${opened.name} — ${opened.fileCount.toLocaleString()} files scanned by the Rust core in ${elapsed} ms.`,
         );
         if (opened.truncated) {
           log("warn", "This project is large, so Velora stopped scanning at its safety limit. Ignored folders such as node_modules and target never count toward it.");
@@ -247,27 +343,33 @@ export default function App() {
 
   const saveDocument = useCallback(
     async (doc: OpenDocument): Promise<boolean> => {
+      const content = documentContent(doc.path);
       try {
         if (doc.source === "scratch") {
-          saveScratch(doc.content);
+          saveScratch(content);
+          markDocumentSaved(doc.path, content);
           setDocuments((current) =>
             current.map((item) =>
-              item.path === doc.path ? { ...item, savedContent: doc.content } : item,
+              item.path === doc.path ? { ...item, dirty: false } : item,
             ),
           );
           log("success", "Scratch note saved inside Velora.");
           return true;
         }
         if (!workspace) throw new Error("No project is open, so there is nowhere to save this.");
-        const saved = await writeFile(workspace.path, doc.path, doc.content);
+        const saved = await writeFile(workspace.path, doc.path, content);
+        markDocumentSaved(doc.path, content);
         setDocuments((current) =>
           current.map((item) =>
             item.path === doc.path
-              ? { ...item, savedContent: doc.content, size: saved.size, modifiedMs: Date.now() }
+              ? { ...item, dirty: false, size: saved.size, modifiedMs: Date.now() }
               : item,
           ),
         );
         log("success", `Saved ${doc.name} (${saved.size.toLocaleString()} bytes).`);
+        // An HTML preview reloads on any save — the CSS you just fixed is
+        // usually the whole reason you saved.
+        setPreviewReload((value) => value + 1);
         void refreshGit(workspace.path, true);
         return true;
       } catch (cause) {
@@ -323,64 +425,76 @@ export default function App() {
     [guardUnsaved, loadProject],
   );
 
-  const refreshProject = useCallback(async () => {
-    if (!workspace) return;
-    try {
-      const opened = await openWorkspace(workspace.path);
-      setWorkspace(opened);
-      log("info", `Rescanned ${opened.name}: ${opened.fileCount.toLocaleString()} files.`);
-      void refreshGit(opened.path, true);
-    } catch (cause) {
-      fail(cause, "Rescan failed");
-    }
-  }, [workspace, log, refreshGit, fail]);
+  const refreshProject = useCallback(
+    async (quiet = false) => {
+      if (!workspace) return;
+      try {
+        const opened = await openWorkspace(workspace.path);
+        setWorkspace(opened);
+        if (!quiet) {
+          log("info", `Rescanned ${opened.name}: ${opened.fileCount.toLocaleString()} files.`);
+        }
+        await refreshGit(opened.path, true);
+      } catch (cause) {
+        fail(cause, "Rescan failed");
+      }
+    },
+    [workspace, log, refreshGit, fail],
+  );
 
   // --- Documents ------------------------------------------------------
 
   const openFile = useCallback(
-    async (path: string, line?: number, column = 1) => {
-      if (documents.some((doc) => doc.path === path)) {
+    async (path: string, line?: number, column = 1, focus = false) => {
+      setDiffView(null);
+      if (documentsRef.current.some((doc) => doc.path === path)) {
         setActivePath(path);
         if (line) setJumpRequest({ path, line, column });
+        else if (focus) setFocusNonce((value) => value + 1);
         return;
       }
       if (!workspace) return;
       try {
         const file = await readFile(workspace.path, path);
         const name = baseName(path);
-        setDocuments((current) => [
-          ...current,
-          {
-            path,
-            name,
-            source: "disk",
-            content: file.content,
-            savedContent: file.content,
-            language: languageFor(name),
-            size: file.size,
-            modifiedMs: file.modifiedMs,
-          },
-        ]);
+        setDocumentText(path, file.content);
+        setDocuments((current) =>
+          current.some((doc) => doc.path === path)
+            ? current
+            : [
+                ...current,
+                {
+                  path,
+                  name,
+                  source: "disk" as const,
+                  dirty: false,
+                  language: languageFor(name),
+                  size: file.size,
+                  modifiedMs: file.modifiedMs,
+                },
+              ],
+        );
         setActivePath(path);
         if (line) setJumpRequest({ path, line, column });
+        else if (focus) setFocusNonce((value) => value + 1);
       } catch (cause) {
         fail(cause, `Could not open ${baseName(path)}`);
       }
     },
-    [documents, workspace, fail],
+    [workspace, fail],
   );
 
   const openScratch = useCallback(() => {
     if (!documents.some((doc) => doc.path === SCRATCH_PATH)) {
       const content = loadScratch();
+      setDocumentText(SCRATCH_PATH, content);
       setDocuments((current) => [
         ...current,
         {
           path: SCRATCH_PATH,
           name: "Scratch.md",
           source: "scratch",
-          content,
-          savedContent: content,
+          dirty: false,
           language: "markdown",
           size: content.length,
           modifiedMs: null,
@@ -394,6 +508,7 @@ export default function App() {
   const closeDocument = useCallback(
     (doc: OpenDocument) => {
       const reallyClose = () => {
+        forgetDocument(doc.path);
         setDocuments((current) => {
           const index = current.findIndex((item) => item.path === doc.path);
           const next = current.filter((item) => item.path !== doc.path);
@@ -404,7 +519,7 @@ export default function App() {
           return next;
         });
       };
-      if (doc.content === doc.savedContent) {
+      if (!doc.dirty) {
         reallyClose();
         return;
       }
@@ -428,24 +543,297 @@ export default function App() {
     [saveDocument],
   );
 
-  const createNewEntry = useCallback(
-    async (relative: string): Promise<string | null> => {
-      if (!workspace || !newEntry) return "No project is open.";
+  // --- Files that change shape -----------------------------------------
+  // The tree decides where and asks in place; these do the disk work and
+  // keep every open document honest about what just happened to it.
+
+  const requestCreate = useCallback((kind: "file" | "directory") => {
+    setShowProject(true);
+    setSideView("project");
+    setCreateRequest({ kind, nonce: ++nonce.current });
+  }, []);
+
+  const createInTree = useCallback(
+    async (parent: string | null, input: string, kind: "file" | "directory") => {
+      if (!workspace) return { error: "No project is open." };
+      const relative = parent
+        ? `${relativePath(workspace.path, parent)}/${input.replace(/\\/g, "/")}`
+        : input;
       try {
-        const created = await createEntry(workspace.path, relative, newEntry);
-        const kind = newEntry;
-        setNewEntry(null);
+        const created = await createEntry(workspace.path, relative, kind);
         log("success", `Created ${kind === "file" ? "file" : "folder"} ${relative}.`);
-        await refreshProject();
-        if (kind === "file") await openFile(created.path);
-        return null;
+        await refreshProject(true);
+        if (kind === "file") await openFile(created.path, undefined, 1, true);
+        return { path: created.path };
       } catch (cause) {
         const message = describeError(cause);
         log("error", `Could not create ${relative}: ${message}`);
-        return message;
+        return { error: message };
       }
     },
-    [workspace, newEntry, log, refreshProject, openFile],
+    [workspace, log, refreshProject, openFile],
+  );
+
+  const renameInTree = useCallback(
+    async (node: FileNode, newName: string) => {
+      if (!workspace) return { error: "No project is open." };
+      try {
+        const renamed = await renameEntry(workspace.path, node.path, newName);
+        // Documents follow their files, including everything open inside
+        // a renamed folder, unsaved edits and all.
+        const moves = documentsRef.current
+          .filter((doc) => doc.source === "disk" && isInside(node.path, doc.path))
+          .map((doc) => ({ from: doc.path, to: rerootPath(doc.path, node.path, renamed.path) }));
+        for (const move of moves) moveDocumentText(move.from, move.to);
+        if (moves.length > 0) {
+          const byFrom = new Map(moves.map((move) => [move.from, move.to]));
+          setDocuments((current) =>
+            current.map((doc) => {
+              const to = byFrom.get(doc.path);
+              if (!to) return doc;
+              const name = baseName(to);
+              return { ...doc, path: to, name, language: languageFor(name) };
+            }),
+          );
+          setActivePath((current) =>
+            current && byFrom.has(current) ? (byFrom.get(current) ?? current) : current,
+          );
+        }
+        log(
+          "success",
+          `Renamed ${node.name} to ${newName}${moves.length ? ` — ${moves.length} open document${moves.length === 1 ? "" : "s"} followed` : ""}.`,
+        );
+        await refreshProject(true);
+        return { path: renamed.path };
+      } catch (cause) {
+        const message = describeError(cause);
+        log("error", `Could not rename ${node.name}: ${message}`);
+        return { error: message };
+      }
+    },
+    [workspace, log, refreshProject],
+  );
+
+  const deleteInTree = useCallback(
+    (node: FileNode): Promise<boolean> => {
+      if (!workspace) return Promise.resolve(false);
+      const affected = documentsRef.current.filter(
+        (doc) => doc.source === "disk" && isInside(node.path, doc.path),
+      );
+      const unsaved = affected.filter((doc) => doc.dirty);
+      const fileCount = node.kind === "directory" ? flattenFiles([node]).length : 1;
+      return new Promise((resolve) => {
+        setConfirm({
+          title:
+            node.kind === "directory"
+              ? `Delete the folder ${node.name}?`
+              : `Delete ${node.name}?`,
+          body: [
+            node.kind === "directory"
+              ? `Everything inside it goes too — ${fileCount.toLocaleString()} file${fileCount === 1 ? "" : "s"} that Velora can see, plus anything ignored.`
+              : "The file leaves the disk, not just the tree.",
+            affected.length
+              ? `${affected.length} open document${affected.length === 1 ? "" : "s"} will close${unsaved.length ? `, and the unsaved changes in ${unsaved.map((doc) => doc.name).join(", ")} will be lost` : ""}.`
+              : "",
+            "This isn't a recycle bin. Git history is the only way back.",
+          ]
+            .filter(Boolean)
+            .join(" "),
+          primaryLabel: node.kind === "directory" ? "Delete the folder" : "Delete the file",
+          danger: true,
+          onCancel: () => resolve(false),
+          onPrimary: async () => {
+            try {
+              await deleteEntry(workspace.path, node.path);
+              for (const doc of affected) forgetDocument(doc.path);
+              setDocuments((current) => {
+                const next = current.filter(
+                  (doc) => !(doc.source === "disk" && isInside(node.path, doc.path)),
+                );
+                setActivePath((active) =>
+                  active && next.some((doc) => doc.path === active)
+                    ? active
+                    : (next[next.length - 1]?.path ?? null),
+                );
+                return next;
+              });
+              setDiffView(null);
+              log("warn", `Deleted ${relativePath(workspace.path, node.path)}.`);
+              setConfirm(null);
+              await refreshProject(true);
+              resolve(true);
+            } catch (cause) {
+              setConfirm(null);
+              fail(cause, `Could not delete ${node.name}`);
+              resolve(false);
+            }
+          },
+        });
+      });
+    },
+    [workspace, log, refreshProject, fail],
+  );
+
+  // --- Terminal, browser, previews ---------------------------------------
+
+  const toggleTerminal = useCallback(
+    (next?: boolean) => {
+      setShowTerminal((current) => {
+        const value = next ?? !current;
+        if (value) setTerminalMounted(true);
+        // Commands change files. Hiding the terminal is a cheap, natural
+        // moment to ask git where things stand now.
+        else if (workspace) void refreshGit(workspace.path, true);
+        return value;
+      });
+    },
+    [workspace, refreshGit],
+  );
+
+  const openBrowser = useCallback((request: Omit<BrowserRequest, "nonce">) => {
+    setBrowserMounted(true);
+    setShowBrowser(true);
+    setBrowserRequest({ ...request, nonce: ++nonce.current });
+  }, []);
+
+  const ensurePreviewServer = useCallback(async (): Promise<string | null> => {
+    if (!workspace || !isDesktop) return null;
+    if (previewServer?.root === workspace.path) return previewServer.baseUrl;
+    try {
+      const server = await previewServerStart(workspace.path);
+      setPreviewServer({ root: workspace.path, baseUrl: server.baseUrl });
+      log(
+        "info",
+        `Preview server up for ${workspace.name} on 127.0.0.1:${server.port} — local only, nothing leaves this machine.`,
+      );
+      return server.baseUrl;
+    } catch (cause) {
+      fail(cause, "Preview server");
+      return null;
+    }
+  }, [workspace, previewServer, log, fail]);
+
+  const previewUrlFor = useCallback(
+    (baseUrl: string, path: string) =>
+      workspace
+        ? `${baseUrl}${relativePath(workspace.path, path)
+            .split("/")
+            .map(encodeURIComponent)
+            .join("/")}`
+        : baseUrl,
+    [workspace],
+  );
+
+  const previewHtml = useCallback(
+    async (doc: OpenDocument) => {
+      if (doc.dirty && !(await saveDocument(doc))) return;
+      const baseUrl = await ensurePreviewServer();
+      if (!baseUrl) return;
+      openBrowser({
+        url: previewUrlFor(baseUrl, doc.path),
+        kind: "preview",
+        label: doc.name,
+      });
+      log("info", `Previewing ${doc.name} in Velora — saving any file reloads it.`);
+    },
+    [ensurePreviewServer, openBrowser, previewUrlFor, saveDocument, log],
+  );
+
+  const runActive = useCallback(async () => {
+    const doc = documentsRef.current.find((item) => item.path === activePath);
+    if (!workspace || !doc || doc.source !== "disk") {
+      notify(
+        "info",
+        doc?.source === "scratch"
+          ? "The scratch note lives inside Velora, so there's nothing on disk to run. Save the idea into a project file first."
+          : "Open a project file first, then Velora can run it.",
+      );
+      return;
+    }
+    // HTML's obvious home is the in-app preview; the system browser is
+    // the secondary button beside it.
+    if (["html", "htm"].includes(extensionOf(doc.name))) {
+      await previewHtml(doc);
+      return;
+    }
+    if (doc.dirty && !(await saveDocument(doc))) return;
+    setRunBusy(true);
+    try {
+      const plan = await planRun(workspace.path, doc.path);
+      if (plan.kind === "terminal" && plan.command) {
+        log("info", `Run: ${plan.label} — ${plan.command}`);
+        setTerminalMounted(true);
+        setShowTerminal(true);
+        setRunRequest({
+          nonce: ++nonce.current,
+          command: plan.command,
+          label: plan.label,
+          cwd: workspace.path,
+        });
+      } else if (plan.kind === "browser") {
+        await previewHtml(doc);
+      } else {
+        const message =
+          plan.message ?? `Velora doesn't know how to run ${doc.name} yet.`;
+        log("warn", `Run ${doc.name}: ${message}`);
+        notify("info", message);
+        setShowOutput(true);
+      }
+    } catch (cause) {
+      fail(cause, `Could not run ${doc.name}`);
+    } finally {
+      setRunBusy(false);
+    }
+  }, [workspace, activePath, notify, previewHtml, saveDocument, log, fail]);
+
+  const openDiff = useCallback(
+    async (path: string, staged: boolean, deleted: boolean) => {
+      if (!workspace) return;
+      try {
+        const diff = await fetchGitDiff(workspace.path, path, staged);
+        setDiffView({ path, staged, deleted, diff });
+        setBrowserMaximized(false);
+      } catch (cause) {
+        fail(cause, `No diff for ${baseName(path)}`);
+      }
+    },
+    [workspace, fail],
+  );
+
+  /** A relative link in a README, opened where it belongs: in Velora. */
+  const openProjectLink = useCallback(
+    (relative: string) => {
+      if (!workspace) return;
+      const target = joinPath(workspace.path, relative);
+      const exists = allFiles.some(
+        (file) => file.path.toLowerCase() === target.toLowerCase(),
+      );
+      if (!exists) {
+        notify("info", `That link points at ${relative}, which isn't in ${workspace.name} — or Velora's scan ignored it.`);
+        return;
+      }
+      void openFile(
+        allFiles.find((file) => file.path.toLowerCase() === target.toLowerCase())
+          ?.path ?? target,
+        undefined,
+        1,
+        true,
+      );
+    },
+    [workspace, allFiles, notify, openFile],
+  );
+
+  const openExternal = useCallback(
+    (url: string) => {
+      if (!isDesktop) {
+        window.open(url, "_blank", "noopener");
+        return;
+      }
+      void openExternalUrl(url).catch((cause: unknown) =>
+        fail(cause, "Could not open that link"),
+      );
+    },
+    [fail],
   );
 
   // Jumping waits until Monaco has switched to the right document.
@@ -477,19 +865,38 @@ export default function App() {
     const mod = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
 
-    if (key === "escape") {
-      if (palette) setPalette(null);
-      else if (showSettings) setShowSettings(false);
-      else if (newEntry) setNewEntry(null);
-      return;
-    }
-    if (!mod || palette || showSettings || newEntry || confirm) return;
-
     const take = (action: () => void) => {
       event.preventDefault();
       event.stopPropagation();
       action();
     };
+
+    if (key === "escape") {
+      if (palette) setPalette(null);
+      else if (showSettings) setShowSettings(false);
+      else if (confirm) {
+        confirm.onCancel?.();
+        setConfirm(null);
+      }
+      return;
+    }
+
+    // Inside the terminal the shell owns the keyboard — Ctrl+W deletes a
+    // word there, it doesn't close your document. Velora only borrows
+    // the toggle that brings you back out, and F5.
+    const inTerminal = Boolean(
+      (event.target as HTMLElement | null)?.closest?.("[data-velora-terminal]"),
+    );
+    if (mod && event.code === "Backquote") {
+      take(() => toggleTerminal());
+      return;
+    }
+    if (event.key === "F5") {
+      if (!palette && !confirm) take(() => void runActive());
+      return;
+    }
+    if (inTerminal) return;
+    if (!mod || palette || showSettings || confirm) return;
 
     if (key === "k") take(() => setPalette("commands"));
     else if (key === "p") take(() => setPalette(event.shiftKey ? "commands" : "files"));
@@ -541,7 +948,7 @@ export default function App() {
     {
       id: "save",
       label: active ? `Save ${active.name}` : "Save",
-      hint: active && active.content !== active.savedContent ? "Unsaved changes" : "Already saved",
+      hint: active?.dirty ? "Unsaved changes" : "Already saved",
       keys: ["Ctrl", "S"],
       icon: <Save size={15} />,
       disabled: !active,
@@ -561,17 +968,19 @@ export default function App() {
     },
     {
       id: "new-file",
-      label: "New file in this project…",
+      label: "New file",
+      hint: "Beside whatever's selected in the tree; nested paths work",
       icon: <FilePlus2 size={15} />,
       disabled: !workspace,
-      run: () => setNewEntry("file"),
+      run: () => requestCreate("file"),
     },
     {
       id: "new-folder",
-      label: "New folder in this project…",
+      label: "New folder",
+      hint: "Beside whatever's selected in the tree",
       icon: <FolderPlus size={15} />,
       disabled: !workspace,
-      run: () => setNewEntry("directory"),
+      run: () => requestCreate("directory"),
     },
     {
       id: "scratch",
@@ -594,14 +1003,44 @@ export default function App() {
     },
     {
       id: "git",
-      label: "Show git status",
-      hint: git?.isRepository ? `${git.branch ?? "detached"} · ${git.entries.length} changed` : "Read-only, honestly",
+      label: "Git — stage, commit, push",
+      hint: git?.isRepository ? `${git.branch ?? "detached"} · ${git.entries.length} changed` : "Through your own git",
       icon: <GitBranch size={15} />,
       disabled: !workspace,
       run: () => {
         setShowProject(true);
         setSideView("git");
         if (workspace) void refreshGit(workspace.path);
+      },
+    },
+    {
+      id: "terminal",
+      label: showTerminal ? "Hide the terminal" : "Terminal",
+      hint: "A real shell; sessions keep running while it's hidden",
+      keys: ["Ctrl", "`"],
+      icon: <SquareTerminal size={15} />,
+      run: () => toggleTerminal(),
+    },
+    {
+      id: "run",
+      label: active && active.source === "disk" ? `Run ${active.name}` : "Run this file",
+      hint: "Saves first, then runs it in the terminal — or previews HTML",
+      keys: ["F5"],
+      icon: <Play size={15} />,
+      disabled: !active || active.source !== "disk",
+      run: () => void runActive(),
+    },
+    {
+      id: "browser",
+      label: showBrowser ? "Hide the browser" : "Browser",
+      hint: "Your dev server, in the studio",
+      icon: <Globe size={15} />,
+      run: () => {
+        if (showBrowser) setShowBrowser(false);
+        else {
+          setBrowserMounted(true);
+          setShowBrowser(true);
+        }
       },
     },
     {
@@ -703,6 +1142,37 @@ export default function App() {
       .slice(0, 5);
   }, [workspace, allFiles]);
 
+  const isMarkdown = Boolean(
+    active && ["md", "markdown", "mdx"].includes(extensionOf(active.name)),
+  );
+  const isHtml = Boolean(
+    active?.source === "disk" && ["html", "htm"].includes(extensionOf(active.name)),
+  );
+  const markdownMode: MarkdownMode = active
+    ? (markdownModes[active.path] ?? "source")
+    : "source";
+  const showingMarkdown = isMarkdown && markdownMode !== "source" && !diffView;
+
+  // Relative images in a README come from the local preview server, so
+  // opening a preview is what starts it — not startup, not a guess.
+  useEffect(() => {
+    if (showingMarkdown && active?.source === "disk") void ensurePreviewServer();
+  }, [showingMarkdown, active?.source, active?.path, ensurePreviewServer]);
+
+  const onEdit = useCallback((path: string, content: string) => {
+    // The text goes to the store. React only hears about the rare moment
+    // the dirty flag flips, so typing never re-renders the studio.
+    if (editDocument(path, content)) {
+      setDocuments((current) =>
+        current.map((doc) =>
+          doc.path === path
+            ? { ...doc, dirty: isDocumentDirty(path) }
+            : doc,
+        ),
+      );
+    }
+  }, []);
+
   // --- The studio -----------------------------------------------------
 
   return (
@@ -763,7 +1233,7 @@ export default function App() {
               onClick={() => active && void saveDocument(active)}
             >
               <Save size={16} />
-              {active && active.content !== active.savedContent && (
+              {active?.dirty && (
                 <span
                   aria-hidden
                   className="absolute top-1.5 right-1.5 h-[7px] w-[7px] rounded-full"
@@ -775,7 +1245,7 @@ export default function App() {
               type="button"
               className="icon-btn !h-9 !w-9"
               title={workspace ? "New file" : "Scratch note"}
-              onClick={() => (workspace ? setNewEntry("file") : openScratch())}
+              onClick={() => (workspace ? requestCreate("file") : openScratch())}
             >
               {workspace ? <FilePlus2 size={16} /> : <Feather size={16} />}
             </button>
@@ -819,10 +1289,10 @@ export default function App() {
                   </h2>
                   {sideView === "project" && (
                     <div className="flex flex-none gap-0.5">
-                      <button type="button" className="icon-btn !h-7 !w-7" title="New file" onClick={() => setNewEntry("file")}>
+                      <button type="button" className="icon-btn !h-7 !w-7" title="New file" onClick={() => requestCreate("file")}>
                         <FilePlus2 size={14} />
                       </button>
-                      <button type="button" className="icon-btn !h-7 !w-7" title="New folder" onClick={() => setNewEntry("directory")}>
+                      <button type="button" className="icon-btn !h-7 !w-7" title="New folder" onClick={() => requestCreate("directory")}>
                         <FolderPlus size={14} />
                       </button>
                       <button type="button" className="icon-btn !h-7 !w-7" title="Rescan the project" onClick={() => void refreshProject()}>
@@ -860,7 +1330,7 @@ export default function App() {
               <div className="min-h-0 flex-1">
                 {/* All three stay mounted, so a search survives a glance
                     at the tree and the tree keeps its open folders. */}
-                <div className={sideView === "project" ? "soft-scroll h-full overflow-y-auto px-2" : "hidden"}>
+                <div className={sideView === "project" ? "h-full" : "hidden"}>
                   <FileTree
                     nodes={workspace.tree}
                     activePath={activePath}
@@ -868,6 +1338,16 @@ export default function App() {
                     dirtyPaths={dirtyPaths}
                     onOpen={(path) => void openFile(path)}
                     projectPath={workspace.path}
+                    createRequest={createRequest}
+                    onCreateRequestHandled={(requestNonce) =>
+                      setCreateRequest((current) =>
+                        current?.nonce === requestNonce ? null : current,
+                      )
+                    }
+                    onCreate={createInTree}
+                    onRename={renameInTree}
+                    onDelete={deleteInTree}
+                    onNotify={(message) => notify("success", message)}
                   />
                 </div>
                 <div className={sideView === "search" ? "h-full" : "hidden"}>
@@ -880,15 +1360,47 @@ export default function App() {
                 </div>
                 <div className={sideView === "git" ? "h-full" : "hidden"}>
                   <GitPanel
+                    root={workspace.path}
                     status={git}
                     loading={gitLoading}
                     onRefresh={() => void refreshGit(workspace.path)}
-                    onOpenRelative={(relative) => {
-                      const separator = workspace.path.includes("\\") ? "\\" : "/";
-                      void openFile(
-                        `${workspace.path}${separator}${relative.replace(/\//g, separator)}`,
-                      );
+                    onAfterAction={async (treeToo) => {
+                      if (treeToo) await refreshProject(true);
+                      else await refreshGit(workspace.path, true);
                     }}
+                    onDiff={(path, staged, deleted) =>
+                      void openDiff(path, staged, deleted)
+                    }
+                    onOpenRelative={(relative) => {
+                      // Git paths are repo-relative, and the project may
+                      // be a folder inside the repo, so match against the
+                      // scanned tree rather than gluing paths together.
+                      const exact = joinPath(workspace.path, relative);
+                      const found =
+                        allFiles.find((file) => file.path === exact) ??
+                        allFiles.find((file) =>
+                          file.path
+                            .replace(/\\/g, "/")
+                            .toLowerCase()
+                            .endsWith(`/${relative.toLowerCase()}`),
+                        );
+                      if (found) void openFile(found.path, undefined, 1, true);
+                      else
+                        notify(
+                          "info",
+                          `${relative} is in the repository but outside the folder Velora scanned, so the diff is the view it can offer.`,
+                        );
+                    }}
+                    onLog={log}
+                    onConfirm={(request) =>
+                      setConfirm({
+                        ...request,
+                        onPrimary: async () => {
+                          setConfirm(null);
+                          await request.onPrimary();
+                        },
+                      })
+                    }
                   />
                 </div>
               </div>
@@ -905,6 +1417,8 @@ export default function App() {
                   </span>
                   <span className="flex-none text-[11px] text-ink3">
                     {git.entries.length === 0 ? "clean" : `${git.entries.length} changed`}
+                    {git.ahead > 0 ? ` · ↑${git.ahead}` : ""}
+                    {git.behind > 0 ? ` · ↓${git.behind}` : ""}
                   </span>
                 </button>
               )}
@@ -912,13 +1426,19 @@ export default function App() {
           )}
 
           {/* The sheet */}
-          <section className="editor-sheet anim-rise flex min-w-0 flex-1 flex-col overflow-hidden" style={{ animationDelay: "40ms" }}>
+          <section
+            className="editor-sheet anim-rise flex min-w-0 flex-1 flex-col overflow-hidden"
+            style={{
+              animationDelay: "40ms",
+              display: showBrowser && browserMaximized ? "none" : undefined,
+            }}
+          >
             {documents.length > 0 && (
               <div className="flex flex-none items-center gap-2 px-4 pt-3.5">
                 <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-1">
                   {documents.map((doc) => {
                     const isActive = doc.path === activePath;
-                    const dirty = doc.content !== doc.savedContent;
+                    const dirty = doc.dirty;
                     return (
                       <div
                         key={doc.path}
@@ -935,7 +1455,10 @@ export default function App() {
                       >
                         <button
                           type="button"
-                          onClick={() => setActivePath(doc.path)}
+                          onClick={() => {
+                            setDiffView(null);
+                            setActivePath(doc.path);
+                          }}
                           className="flex items-center gap-2"
                           title={doc.path}
                         >
@@ -957,7 +1480,7 @@ export default function App() {
                         <button
                           type="button"
                           aria-label={`Close ${doc.name}`}
-                          title={dirty ? "Unsaved changes - close anyway?" : "Close"}
+                          title={dirty ? "Unsaved changes — close anyway?" : "Close"}
                           onClick={() => closeDocument(doc)}
                           className="relative flex h-5 w-5 flex-none items-center justify-center rounded-full text-ink3 transition-colors hover:bg-glass-hover hover:text-ink"
                         >
@@ -1012,93 +1535,197 @@ export default function App() {
                     <span className="text-ink2">{active.name}</span>
                   </>
                 )}
-                <span className="ml-auto flex-none">
-                  {active.content !== active.savedContent ? (
+                <span className="ml-auto flex flex-none items-center gap-2.5">
+                  {active.dirty ? (
                     <span style={{ color: "var(--amber)" }}>Unsaved changes</span>
                   ) : (
-                    "Saved"
+                    <span>Saved</span>
+                  )}
+                  {isMarkdown && !diffView && (
+                    <span className="segmented !p-[2px]" role="group" aria-label="Markdown view">
+                      {(
+                        [
+                          ["source", "Source", <CodeXml key="i" size={13} />],
+                          ["split", "Split", <Columns2 key="i" size={13} />],
+                          ["preview", "Preview", <Eye key="i" size={13} />],
+                        ] as [MarkdownMode, string, React.ReactNode][]
+                      ).map(([mode, label, icon]) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          data-on={markdownMode === mode}
+                          title={`${label}${mode === "preview" ? " — unsaved edits included" : ""}`}
+                          className="!flex items-center gap-1.5 !px-3 !py-1 !text-[11.5px]"
+                          onClick={() =>
+                            setMarkdownModes((current) => ({
+                              ...current,
+                              [active.path]: mode,
+                            }))
+                          }
+                        >
+                          {icon}
+                          {label}
+                        </button>
+                      ))}
+                    </span>
+                  )}
+                  {isHtml && !diffView && (
+                    <>
+                      <button
+                        type="button"
+                        className="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-[620] text-ink transition-transform duration-150 hover:-translate-y-px"
+                        style={{
+                          background: "var(--accent-soft)",
+                          boxShadow: "inset 0 0 0 1px var(--line-strong), var(--shadow-lift)",
+                        }}
+                        title="Preview in Velora (F5) — relative CSS and images just work, saving reloads"
+                        onClick={() => void previewHtml(active)}
+                      >
+                        <Eye size={13.5} className="text-accent" />
+                        Preview
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn border border-line bg-glass-soft !h-7.5 !w-7.5"
+                        title="Open in your real browser instead"
+                        onClick={() =>
+                          workspace &&
+                          void openInBrowser(workspace.path, active.path).catch(
+                            (cause: unknown) => fail(cause, "Could not open the browser"),
+                          )
+                        }
+                      >
+                        <ExternalLink size={13} />
+                      </button>
+                    </>
+                  )}
+                  {active.source === "disk" && !isMarkdown && !isHtml && !diffView && (
+                    <button
+                      type="button"
+                      className="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-[620] text-ink transition-transform duration-150 hover:-translate-y-px"
+                      style={{
+                        background: "var(--accent-soft)",
+                        boxShadow: "inset 0 0 0 1px var(--line-strong), var(--shadow-lift)",
+                      }}
+                      title={`Run ${active.name} (F5) — Velora saves first`}
+                      disabled={runBusy}
+                      onClick={() => void runActive()}
+                    >
+                      {runBusy ? (
+                        <LoaderCircle size={13.5} className="animate-spin text-accent" />
+                      ) : (
+                        <Play size={12.5} className="text-accent" fill="currentColor" />
+                      )}
+                      Run
+                    </button>
                   )}
                 </span>
               </div>
             )}
 
-            <div className="min-h-0 flex-1">
-              {active ? (
-                <Editor
-                  path={active.path}
-                  language={active.language}
-                  value={active.content}
-                  theme={settings.theme === "dark" ? "velora-dark" : "velora-light"}
-                  beforeMount={() => applyEditorTheme(settings)}
-                  onMount={(editor) => {
-                    editorRef.current = editor;
-                    editor.onDidChangeCursorPosition((event) =>
-                      setCursor({
-                        line: event.position.lineNumber,
-                        column: event.position.column,
-                      }),
-                    );
-                    editor.focus();
-                  }}
-                  onChange={(value) => {
-                    const next = value ?? "";
-                    setDocuments((current) =>
-                      current.map((doc) =>
-                        doc.path === active.path && doc.content !== next
-                          ? { ...doc, content: next }
-                          : doc,
-                      ),
-                    );
-                  }}
-                  loading={
-                    <p className="flex h-full items-center justify-center gap-2 text-[12.5px] text-ink3">
-                      <LoaderCircle size={15} className="animate-spin text-accent" />
-                      Preparing the sheet…
-                    </p>
-                  }
-                  options={{
-                    fontFamily: '"JetBrains Mono Variable", "Cascadia Code", Consolas, monospace',
-                    fontSize: settings.fontSize,
-                    lineHeight: 1.65,
-                    fontLigatures: true,
-                    wordWrap: settings.wordWrap ? "on" : "off",
-                    minimap: { enabled: settings.minimap, scale: 1, renderCharacters: false },
-                    lineNumbers: settings.lineNumbers ? "on" : "off",
-                    lineNumbersMinChars: 3,
-                    glyphMargin: false,
-                    folding: true,
-                    foldingHighlight: false,
-                    renderLineHighlight: "line",
-                    renderWhitespace: "selection",
-                    smoothScrolling: true,
-                    cursorBlinking: "smooth",
-                    cursorSmoothCaretAnimation: "on",
-                    cursorWidth: 2,
-                    roundedSelection: true,
-                    scrollBeyondLastLine: false,
-                    automaticLayout: true,
-                    padding: { top: 16, bottom: 28 },
-                    tabSize: 2,
-                    insertSpaces: true,
-                    detectIndentation: true,
-                    bracketPairColorization: { enabled: true, independentColorPoolPerBracketType: true },
-                    guides: { indentation: true, bracketPairs: "active" },
-                    stickyScroll: { enabled: true },
-                    suggest: { showWords: true },
-                    quickSuggestions: { other: true, comments: false, strings: true },
-                    scrollbar: {
-                      verticalScrollbarSize: 11,
-                      horizontalScrollbarSize: 11,
-                      useShadows: false,
-                      alwaysConsumeMouseWheel: false,
-                    },
-                    overviewRulerBorder: false,
-                    hideCursorInOverviewRuler: true,
-                    links: true,
-                    contextmenu: true,
-                  }}
-                />
-              ) : workspace ? (
+            <div className="flex min-h-0 flex-1 flex-col">
+              {diffView && (
+                <div className="anim-settle mx-4 mt-2 flex flex-none items-center gap-3 rounded-2xl border border-line bg-glass-soft px-3 py-2">
+                  <button
+                    type="button"
+                    className="btn-quiet flex-none !px-3.5 !py-1.5 !text-[12px]"
+                    onClick={() => setDiffView(null)}
+                  >
+                    <ArrowLeft size={13.5} /> Back to code
+                  </button>
+                  <span
+                    aria-hidden
+                    className="h-2 w-2 flex-none rounded-full"
+                    style={{ background: dotColour(baseName(diffView.path)) }}
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13px] font-[620] text-ink">
+                      {baseName(diffView.path)}
+                    </span>
+                    <span className="block truncate text-[10.5px] text-ink3">
+                      {diffView.path} · {diffView.staged ? "last commit → staged" : "staged or last commit → your working tree"}
+                    </span>
+                  </span>
+                  <span
+                    className="flex-none rounded-full px-2.5 py-1 text-[10.5px] font-bold"
+                    style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
+                  >
+                    {diffView.staged ? "Staged diff" : "Changes diff"}
+                  </span>
+                  <span className="hidden flex-none text-[10.5px] text-ink3 lg:inline">
+                    read-only, both sides
+                  </span>
+                </div>
+              )}
+
+              <div className="flex min-h-0 flex-1">
+                {active && (
+                  <div
+                    className="min-w-0 flex-1"
+                    style={{
+                      display:
+                        diffView || (showingMarkdown && markdownMode === "preview")
+                          ? "none"
+                          : undefined,
+                    }}
+                  >
+                    <Suspense fallback={<SheetLoading label="Preparing the sheet…" />}>
+                      <EditorPane
+                        document={active}
+                        openPaths={documents.map((doc) => doc.path)}
+                        settings={settings}
+                        focusNonce={focusNonce}
+                        onEdit={onEdit}
+                        onEditor={(editor) => {
+                          editorRef.current = editor;
+                        }}
+                      />
+                    </Suspense>
+                  </div>
+                )}
+
+                {showingMarkdown && active && (
+                  <div
+                    className={`min-w-0 flex-1 ${markdownMode === "split" ? "border-l border-line" : ""}`}
+                  >
+                    <Suspense fallback={<SheetLoading label="Typesetting the preview…" />}>
+                      <MarkdownPreview
+                        path={active.path}
+                        baseUrl={
+                          previewServer && workspace && previewServer.root === workspace.path
+                            ? previewServer.baseUrl
+                            : null
+                        }
+                        folder={
+                          workspace && active.source === "disk"
+                            ? relativePath(workspace.path, active.path)
+                                .split("/")
+                                .slice(0, -1)
+                                .join("/")
+                            : ""
+                        }
+                        onOpenExternal={openExternal}
+                        onOpenProjectFile={openProjectLink}
+                      />
+                    </Suspense>
+                  </div>
+                )}
+
+                {diffView && (
+                  <div className="min-w-0 flex-1 pt-2">
+                    <Suspense fallback={<SheetLoading label="Laying out the diff…" />}>
+                      <DiffPane
+                        diff={diffView.diff}
+                        language={languageFor(baseName(diffView.path))}
+                        settings={settings}
+                      />
+                    </Suspense>
+                  </div>
+                )}
+
+                {!active && !diffView && (
+                  <div className="min-w-0 flex-1">
+                    {workspace ? (
                 <div className="flex h-full flex-col items-center justify-center px-10 text-center">
                   <p className="eyebrow">{workspace.fileCount.toLocaleString()} files, scanned in Rust</p>
                   <h2
@@ -1119,7 +1746,7 @@ export default function App() {
                     <button type="button" className="btn-quiet" onClick={() => showSide("search")}>
                       Search the project
                     </button>
-                    <button type="button" className="btn-quiet" onClick={() => setNewEntry("file")}>
+                    <button type="button" className="btn-quiet" onClick={() => requestCreate("file")}>
                       <FilePlus2 size={14} /> New file
                     </button>
                   </div>
@@ -1131,7 +1758,7 @@ export default function App() {
                           <button
                             key={file.path}
                             type="button"
-                            onClick={() => void openFile(file.path)}
+                            onClick={() => void openFile(file.path, undefined, 1, true)}
                             className="flex w-full items-center gap-3 rounded-2xl border border-transparent px-4 py-2.5 text-left transition-all hover:border-line hover:bg-glass-soft"
                           >
                             <span aria-hidden className="h-2 w-2 flex-none rounded-full" style={{ background: dotColour(file.name) }} />
@@ -1155,21 +1782,63 @@ export default function App() {
                   onScratch={openScratch}
                   onCommands={() => setPalette("commands")}
                 />
-              )}
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           </section>
 
-          {settings.inspector && active && (
+          {browserMounted && (
+            <div
+              className={
+                browserMaximized
+                  ? "min-w-0 flex-1"
+                  : "w-[44%] max-w-[860px] min-w-[370px] flex-none"
+              }
+              style={{ display: showBrowser ? undefined : "none" }}
+            >
+              <Suspense fallback={null}>
+                <BrowserCard
+                  visible={showBrowser}
+                  maximized={browserMaximized}
+                  request={browserRequest}
+                  reloadNonce={previewReload}
+                  onToggleMaximized={() => setBrowserMaximized((value) => !value)}
+                  onClose={() => setShowBrowser(false)}
+                  onLog={log}
+                />
+              </Suspense>
+            </div>
+          )}
+
+          {settings.inspector && active && !showBrowser && !diffView && (
             <aside className="glass-card anim-rise w-[266px] flex-none overflow-hidden" style={{ animationDelay: "80ms" }}>
               <Inspector
                 document={active}
                 root={workspace?.path ?? null}
-                cursorLine={cursor.line}
                 onJump={jumpInActive}
               />
             </aside>
           )}
         </main>
+
+        {terminalMounted && (
+          <Suspense fallback={null}>
+            <TerminalCard
+              visible={showTerminal}
+              settings={settings}
+              root={workspace?.path ?? null}
+              runRequest={runRequest}
+              onHide={() => toggleTerminal(false)}
+              onLog={log}
+              onOpenBrowser={(url) => openBrowser({ url, kind: "page" })}
+              onSessionExit={() => {
+                if (workspace) void refreshGit(workspace.path, true);
+              }}
+            />
+          </Suspense>
+        )}
 
         {showOutput && (
           <OutputCard logs={logs} onClear={() => setLogs([])} onClose={() => setShowOutput(false)} />
@@ -1227,12 +1896,32 @@ export default function App() {
               <GitBranch size={17} />
             </DockButton>
             <span className="mx-1 h-6 w-px bg-line" aria-hidden />
+            <DockButton
+              label="Terminal"
+              on={showTerminal}
+              onClick={() => toggleTerminal()}
+            >
+              <SquareTerminal size={17} />
+            </DockButton>
+            <DockButton
+              label="Browser"
+              on={showBrowser}
+              onClick={() => {
+                if (showBrowser) setShowBrowser(false);
+                else {
+                  setBrowserMounted(true);
+                  setShowBrowser(true);
+                }
+              }}
+            >
+              <Globe size={17} />
+            </DockButton>
             <DockButton label="Output" on={showOutput} onClick={() => setShowOutput((value) => !value)}>
               <ScrollText size={17} />
             </DockButton>
             <DockButton
               label="Context"
-              on={settings.inspector && Boolean(active)}
+              on={settings.inspector && Boolean(active) && !showBrowser && !diffView}
               onClick={() => setSettings({ ...settings, inspector: !settings.inspector })}
             >
               <PanelRight size={17} />
@@ -1249,16 +1938,14 @@ export default function App() {
           <div className="glass-island flex max-w-full items-center gap-3 justify-self-end rounded-full px-4 py-2 text-[11.5px] text-ink2 tabular-nums">
             {active ? (
               <>
-                <span>
-                  Line {cursor.line}, Column {cursor.column}
-                </span>
+                <CursorCapsule />
                 <span className="h-3.5 w-px bg-line" aria-hidden />
                 <span className="truncate">{languageLabel(active.language, active.name)}</span>
                 <span className="hidden text-ink3 xl:inline">UTF-8</span>
               </>
             ) : (
               <span className="text-ink3">
-                Velora {core?.version ?? "0.1.0"} · ARQYON Tech
+                Velora {core?.version ?? "0.2.0"} · ARQYON Tech
               </span>
             )}
           </div>
@@ -1277,18 +1964,21 @@ export default function App() {
       )}
 
       {palette && (
+        <Suspense fallback={null}>
         <Palette
           mode={palette}
           commands={commands}
           files={allFiles}
           root={workspace?.path ?? null}
           onClose={() => setPalette(null)}
-          onOpenFile={(path) => void openFile(path)}
+          onOpenFile={(path) => void openFile(path, undefined, 1, true)}
           onSwitchMode={setPalette}
         />
+        </Suspense>
       )}
 
       {showSettings && (
+        <Suspense fallback={null}>
         <SettingsSheet
           settings={settings}
           core={core}
@@ -1296,20 +1986,34 @@ export default function App() {
           onChange={setSettings}
           onClose={() => setShowSettings(false)}
         />
-      )}
-
-      {newEntry && workspace && (
-        <NewEntrySheet
-          kind={newEntry}
-          projectName={workspace.name}
-          onClose={() => setNewEntry(null)}
-          onCreate={createNewEntry}
-        />
+        </Suspense>
       )}
 
       {confirm && <ConfirmSheet confirm={confirm} onCancel={() => setConfirm(null)} />}
       {notice && <NoticePill notice={notice} />}
     </div>
+  );
+}
+
+/**
+ * The cursor's own capsule. It subscribes to the cursor store alone, so
+ * moving through code re-renders eleven characters, not the studio.
+ */
+function CursorCapsule() {
+  const cursor = useCursor();
+  return (
+    <span>
+      Line {cursor.line}, Column {cursor.column}
+    </span>
+  );
+}
+
+function SheetLoading({ label }: { label: string }) {
+  return (
+    <p className="flex h-full items-center justify-center gap-2 text-[12.5px] text-ink3">
+      <LoaderCircle size={15} className="animate-spin text-accent" />
+      {label}
+    </p>
   );
 }
 
@@ -1366,9 +2070,9 @@ function DockButton({
 }
 
 /**
- * Real output: what Velora has actually done this session, with times.
- * There is no pretend terminal here - the terminal is coming, and until it
- * exists Velora would rather say so than draw one.
+ * Real output: what Velora has actually done this session, with times —
+ * including git's own words when a push or a commit had something to say.
+ * The terminal is its own card now, and this stays the honest log.
  */
 function OutputCard({
   logs,
@@ -1397,9 +2101,6 @@ function OutputCard({
       <header className="flex flex-none items-center gap-3 px-5 pt-3.5 pb-2">
         <ScrollText size={14.5} className="text-accent" />
         <h2 className="text-[13px] font-[620] text-ink">Output</h2>
-        <span className="rounded-full border border-dashed border-line px-2.5 py-0.5 text-[10px] font-semibold text-ink3">
-          Terminal - coming
-        </span>
         <span className="ml-auto text-[11px] text-ink3">
           {logs.length} event{logs.length === 1 ? "" : "s"} this session
         </span>
@@ -1426,7 +2127,7 @@ function OutputCard({
                 className="mt-[6px] h-[6px] w-[6px] flex-none rounded-full"
                 style={{ background: colours[entry.kind] }}
               />
-              <span className="text-ink2 select-text">{entry.message}</span>
+              <span className="text-ink2 break-words whitespace-pre-wrap select-text">{entry.message}</span>
             </p>
           ))
         )}

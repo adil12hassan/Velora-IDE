@@ -1,0 +1,223 @@
+/* Velora's markdown typography: Fraunces carries the headings, Inter the
+   prose, JetBrains Mono the code — the same voices as the rest of the
+   studio, on the same sheet. */
+
+.velora-md {
+  color: var(--ink-2);
+  font-size: 14.5px;
+  line-height: 1.72;
+  user-select: text;
+  overflow-wrap: break-word;
+}
+
+.velora-md h1,
+.velora-md h2,
+.velora-md h3,
+.velora-md h4,
+.velora-md h5,
+.velora-md h6 {
+  font-family: var(--font-display);
+  color: var(--ink);
+  font-weight: 560;
+  line-height: 1.18;
+  letter-spacing: -0.01em;
+  margin: 1.6em 0 0.55em;
+  scroll-margin-top: 24px;
+}
+.velora-md h1 { font-size: 36px; font-weight: 540; margin-top: 0.2em; }
+.velora-md h2 {
+  font-size: 25px;
+  padding-bottom: 0.32em;
+  border-bottom: 1px solid var(--line);
+}
+.velora-md h3 { font-size: 19.5px; }
+.velora-md h4 { font-size: 16.5px; }
+.velora-md h5,
+.velora-md h6 {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.velora-md > :first-child { margin-top: 0; }
+
+.velora-md p { margin: 0.85em 0; }
+.velora-md strong { color: var(--ink); font-weight: 640; }
+.velora-md a {
+  color: var(--accent);
+  font-weight: 540;
+  text-decoration: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 38%, transparent);
+  transition: border-color 150ms ease;
+}
+.velora-md a:hover { border-bottom-color: var(--accent); }
+
+.velora-md ul,
+.velora-md ol { margin: 0.85em 0; padding-left: 1.5em; }
+.velora-md ul { list-style: none; }
+.velora-md ul > li { position: relative; }
+.velora-md ul > li::before {
+  content: "";
+  position: absolute;
+  left: -1.05em;
+  top: 0.62em;
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  background: var(--accent);
+  opacity: 0.65;
+}
+.velora-md ol { list-style: decimal; }
+.velora-md ol > li::marker { color: var(--ink-3); font-weight: 600; font-size: 0.92em; }
+.velora-md li { margin: 0.32em 0; }
+.velora-md li > ul,
+.velora-md li > ol { margin: 0.32em 0; }
+
+/* Task lists keep their checkboxes, dressed as Velora controls. */
+.velora-md ul.task-list { padding-left: 0.2em; }
+.velora-md li.task-item::before { display: none; }
+.velora-md li.task-item {
+  list-style: none;
+  padding-left: 1.7em;
+  position: relative;
+}
+.velora-md input[type="checkbox"] {
+  position: absolute;
+  left: 0;
+  top: 0.34em;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  appearance: none;
+  border-radius: 5px;
+  border: 1.5px solid var(--line-strong);
+  background: var(--glass-soft);
+}
+.velora-md input[type="checkbox"]:checked {
+  background: var(--accent-deep);
+  border-color: var(--accent-deep);
+}
+.velora-md input[type="checkbox"]:checked::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 1px;
+  width: 4px;
+  height: 8px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(42deg);
+}
+
+.velora-md blockquote {
+  margin: 1.1em 0;
+  padding: 0.2em 0 0.2em 1.15em;
+  border-left: 2.5px solid var(--accent);
+  color: var(--ink-2);
+}
+.velora-md blockquote p { margin: 0.4em 0; }
+
+.velora-md code {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  color: var(--ink);
+  background: var(--glass-soft);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 0.12em 0.42em;
+}
+.velora-md pre {
+  margin: 1.1em 0;
+  padding: 18px 20px;
+  border-radius: 20px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--sheet) 55%, var(--canvas));
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+.velora-md pre code {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font-size: 12.5px;
+  line-height: 1.66;
+  color: var(--ink);
+}
+
+.velora-md .table-frame {
+  margin: 1.1em 0;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+.velora-md table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.velora-md th {
+  text-align: left;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  padding: 11px 16px 9px;
+  background: var(--glass-soft);
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.velora-md td {
+  padding: 9px 16px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+.velora-md tr:last-child td { border-bottom: 0; }
+
+.velora-md img {
+  max-width: 100%;
+  border-radius: 16px;
+  margin: 0.4em 0;
+}
+.velora-md p > img:only-child { margin: 0.6em 0; }
+
+.velora-md hr {
+  border: 0;
+  height: 1px;
+  background: var(--line-strong);
+  margin: 2.2em auto;
+  width: 38%;
+  border-radius: 9999px;
+}
+
+.velora-md kbd {
+  display: inline-flex;
+  align-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 6px;
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+  background: var(--glass-soft);
+  border: 1px solid var(--line);
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+
+.velora-md details {
+  margin: 1em 0;
+  padding: 12px 18px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--glass-soft);
+}
+.velora-md summary { cursor: pointer; color: var(--ink); font-weight: 600; }
+.velora-md del { color: var(--ink-3); }
+.velora-md sup, .velora-md sub { font-size: 0.75em; }

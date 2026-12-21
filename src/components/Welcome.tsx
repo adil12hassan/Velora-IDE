@@ -41,8 +41,9 @@ const SHORTCUTS: [string, string[]][] = [
   ["Open a file by name", ["Ctrl", "P"]],
   ["Search the project", ["Ctrl", "⇧", "F"]],
   ["Save", ["Ctrl", "S"]],
+  ["Terminal", ["Ctrl", "`"]],
+  ["Run this file", ["F5"]],
   ["Hide the project card", ["Ctrl", "B"]],
-  ["Output", ["Ctrl", "J"]],
 ];
 
 export function Welcome({
@@ -77,7 +78,7 @@ export function Welcome({
             </span>
           </h1>
           <p className="mt-5 max-w-[520px] text-[14.5px] leading-relaxed text-ink2">
-            Velora is your own editor - a quiet canvas, a Rust core that does
+            Velora is your own editor — a quiet canvas, a Rust core that does
             the heavy work, and nothing on screen that you did not ask for.
           </p>
 
@@ -198,9 +199,9 @@ export function Welcome({
               ))}
             </ul>
             <p className="mt-5 border-t border-line pt-4 text-[12px] leading-relaxed text-ink3">
-              Coming next, and not pretended at today: an integrated terminal,
-              language servers for real diagnostics and go-to-definition, and
-              staging and commits from the git card.
+              Coming later, and not pretended at today: extensions, proper
+              C++ project configuration, language servers for real
+              diagnostics and go-to-definition, and GitHub pull requests.
             </p>
           </section>
         </div>

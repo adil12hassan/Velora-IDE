@@ -19,7 +19,7 @@ const ACCENTS: { id: Accent; name: string; swatch: string }[] = [
 
 /**
  * Preferences as a sheet that rises over the canvas. Every control here
- * changes something real and persists immediately - there are no decorative
+ * changes something real and persists immediately — there are no decorative
  * toggles in Velora.
  */
 export function SettingsSheet({
@@ -140,7 +140,7 @@ export function SettingsSheet({
               <Row label="Line numbers" hint="Quiet, in the margin">
                 <Switch on={settings.lineNumbers} onClick={() => set("lineNumbers", !settings.lineNumbers)} label="Line numbers" />
               </Row>
-              <Row label="Minimap" hint="Off by default - Velora prefers the outline">
+              <Row label="Minimap" hint="Off by default — Velora prefers the outline">
                 <Switch on={settings.minimap} onClick={() => set("minimap", !settings.minimap)} label="Minimap" />
               </Row>
               <Row label="Context card" hint="File facts and outline on the right" last>
@@ -153,12 +153,12 @@ export function SettingsSheet({
             <VeloraMark size={46} />
             <div className="min-w-0 text-[12.5px] leading-relaxed text-ink2">
               <p className="text-[13.5px] font-[620] text-ink">
-                Velora {core?.version ?? "0.1.0"} · by ARQYON Tech
+                Velora {core?.version ?? "0.2.0"} · by ARQYON Tech
               </p>
               <p className="mt-0.5">
                 {desktop && core
                   ? `Rust core running natively on ${core.platform} (${core.arch}). No network, no telemetry, no account.`
-                  : "Browser preview - the Rust core joins when you run the desktop app. No network, no telemetry, no account."}
+                  : "Browser preview — the Rust core joins when you run the desktop app. No network, no telemetry, no account."}
               </p>
             </div>
           </section>

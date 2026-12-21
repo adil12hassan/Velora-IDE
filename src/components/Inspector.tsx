@@ -1,13 +1,13 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Braces, Hash, Layers, Shapes, SquareFunction, Type } from "lucide-react";
 import { dotColour, formatBytes, languageLabel, relativePath } from "../lib/files";
 import { outlineFor, type OutlineItem } from "../lib/outline";
+import { documentContent, useCursorLine, useDocumentVersion } from "../lib/documents";
 import type { OpenDocument } from "../lib/types";
 
 interface InspectorProps {
   document: OpenDocument | null;
   root: string | null;
-  cursorLine: number;
   onJump: (line: number) => void;
 }
 
@@ -22,21 +22,38 @@ const KIND_ICON: Record<OutlineItem["kind"], typeof Hash> = {
 
 /**
  * The context card. It answers "what am I looking at, and where can I go
- * inside it?" - real facts about the open document, and an outline read
+ * inside it?" — real facts about the open document, and an outline read
  * from the text itself. No invented metrics.
  */
-export function Inspector({ document: doc, root, cursorLine, onJump }: InspectorProps) {
+export function Inspector({ document: doc, root, onJump }: InspectorProps) {
+  const cursorLine = useCursorLine();
+  // The outline follows the text, a beat behind the keys: re-reading a
+  // whole file on every keystroke would compete with the editor for the
+  // thread, and nobody's outline needs to be that eager.
+  const version = useDocumentVersion(doc?.path ?? null);
+  const [settled, setSettled] = useState(0);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSettled(version), 240);
+    return () => window.clearTimeout(timer);
+  }, [version, doc?.path]);
+  const content = useMemo(() => {
+    void settled;
+    return doc ? documentContent(doc.path) : "";
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc?.path, settled]);
   const outline = useMemo(
-    () => (doc ? outlineFor(doc.content, doc.language) : []),
-    [doc],
+    () => (doc ? outlineFor(content, doc.language) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [doc?.path, doc?.language, content],
   );
 
   const stats = useMemo(() => {
     if (!doc) return null;
-    const lines = doc.content === "" ? 0 : doc.content.split("\n").length;
-    const words = doc.content.trim() ? doc.content.trim().split(/\s+/).length : 0;
-    return { lines, words, characters: doc.content.length };
-  }, [doc]);
+    const lines = content === "" ? 0 : content.split("\n").length;
+    const words = content.trim() ? content.trim().split(/\s+/).length : 0;
+    return { lines, words, characters: content.length };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc?.path, content]);
 
   if (!doc || !stats) {
     return (
@@ -50,7 +67,7 @@ export function Inspector({ document: doc, root, cursorLine, onJump }: Inspector
     );
   }
 
-  const dirty = doc.content !== doc.savedContent;
+  const dirty = doc.dirty;
   // The outline entry you are currently inside.
   const current = [...outline].reverse().find((item) => item.line <= cursorLine);
 
@@ -80,7 +97,7 @@ export function Inspector({ document: doc, root, cursorLine, onJump }: Inspector
 
         <div className="mt-4 flex flex-wrap gap-1.5">
           <Chip>{languageLabel(doc.language, doc.name)}</Chip>
-          <Chip>{formatBytes(new Blob([doc.content]).size)}</Chip>
+          <Chip>{formatBytes(new Blob([content]).size)}</Chip>
           <Chip tone={dirty ? "amber" : "jade"}>{dirty ? "Unsaved" : "Saved"}</Chip>
         </div>
 
@@ -116,7 +133,7 @@ export function Inspector({ document: doc, root, cursorLine, onJump }: Inspector
         {outline.length === 0 ? (
           <p className="px-3 py-4 text-[12px] leading-relaxed text-ink3">
             No declarations or headings to list in this file. The outline
-            reads the text directly - real symbol services arrive with
+            reads the text directly — real symbol services arrive with
             language servers.
           </p>
         ) : (

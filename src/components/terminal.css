@@ -1,0 +1,26 @@
+/* xterm inside Velora's glass: the sheet shows through, the scrollbar
+   behaves like every other Velora scrollbar. */
+.velora-terminal .xterm {
+  height: 100%;
+}
+.velora-terminal .xterm-viewport {
+  background: transparent !important;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.velora-terminal:hover .xterm-viewport {
+  scrollbar-color: var(--line-strong) transparent;
+}
+.velora-terminal .xterm-viewport::-webkit-scrollbar { width: 9px; }
+.velora-terminal .xterm-viewport::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 9999px;
+  border: 2.5px solid transparent;
+  background-clip: padding-box;
+}
+.velora-terminal:hover .xterm-viewport::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border: 2.5px solid transparent;
+  background-clip: padding-box;
+}
+.velora-terminal .xterm-viewport::-webkit-scrollbar-track { background: transparent; }

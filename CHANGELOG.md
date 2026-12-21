@@ -7,9 +7,56 @@ All notable changes to Velora are recorded here. The format follows
 Velora has no release yet. It gets its first one when it's genuinely ready to
 be someone's daily editor, not because a build happened to pass.
 
-## [Unreleased]
+## [0.2.0] — 21 December 2026
 
-### Added - 21 December 2026, the first build
+Adil ran 0.1.0, liked the premium feel, and asked for the working parts. The
+design didn't change; everything below was built to look like it always
+belonged on the canvas.
+
+### Added
+
+- **A real terminal** (`Ctrl+\``): PTY in Rust via portable-pty (ConPTY on
+  Windows, PowerShell by default), session pills, shells that survive hiding
+  the card, and a chip that opens a dev server's localhost address in the
+  browser card.
+- **Run the current file** (`F5`) with honest toolchain detection — Node,
+  local tsx/ts-node, Python, cargo/rustc, Go, Java, PHP, PowerShell, simple
+  C/C++ single-file compile — and plain words when something isn't installed.
+- **Git that acts**: stage/unstage, discard with confirmation, commit,
+  branches, pull/push with git's own output, side-by-side diffs, init.
+- **Markdown preview** (source / split / preview), sanitised with DOMPurify,
+  relative images through the preview server.
+- **In-app browser + HTML preview**: address bar that understands a bare port,
+  dev-port shortcuts, one-click HTML preview with reload on save, served by a
+  token-guarded 127.0.0.1 static server in the core. Sites that refuse framing
+  get an honest explanation and an external-open button.
+- **VS Code-style files**: creation follows the tree selection and happens
+  inline at the right indentation, nested paths included; inline rename,
+  confirmed delete, glass context menu, tree keyboard navigation.
+
+### Changed — speed, measured
+
+- Project scan on a synthetic 12,001-file tree: 473 ms → 31 ms (ignore
+  patterns classified once instead of wildcard-matching every pattern against
+  every entry). Worst-case search 799 ms → 295 ms; search that hits the result
+  limit 490 ms → 45 ms.
+- Initial JS 4,540.9 kB → 417.9 kB (−91%): Monaco, terminal, Markdown, browser,
+  palette, settings and diff all lazy-load.
+- Typing no longer re-renders the studio (0 tree/dock mutations across 55
+  keystrokes, measured), the tree windows large projects (39 rows in the DOM
+  for 10,000), and the aurora stopped asking WebView2 for a 90px blur per
+  frame — same look, plain compositor work.
+
+### Not yet
+
+Extensions and proper C++ configuration are next, in that spirit: language
+servers, GitHub sign-in/PRs, file watching, split editing and project-wide
+replace remain labelled coming. Windows runtime (ConPTY, PowerShell quoting
+executed for real, WebView2) still needs Adil's machine; the full crate
+type-checks and passes clippy for the Windows target, and CI runs the tests
+there.
+
+## [0.1.0] — 21 December 2026, the first build
 
 The whole editor, from an empty folder:
 
@@ -27,7 +74,7 @@ The whole editor, from an empty folder:
   anything unsaved could be lost.
 - **The command island**, with a palette that holds commands and files in one
   floating sheet, plus keyboard shortcuts for everything that matters.
-- **The project card** - tree, search and git behind a segmented control, all
+- **The project card** — tree, search and git behind a segmented control, all
   three kept mounted so their state survives a glance elsewhere.
 - **The context card**, with real file facts and a document outline that
   follows your cursor.
@@ -37,8 +84,3 @@ The whole editor, from an empty folder:
 - **CI** that builds the interface on Ubuntu and checks, lints and tests the
   Rust core on Windows.
 
-### Not yet
-
-An integrated terminal, language servers, staging and commits with diffs, file
-watching, split editing, and find-and-replace across a project. The interface
-labels these as coming rather than drawing them.

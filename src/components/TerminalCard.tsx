@@ -1,0 +1,675 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Terminal } from "@xterm/xterm";
+import { FitAddon } from "@xterm/addon-fit";
+import { listen } from "@tauri-apps/api/event";
+import "@xterm/xterm/css/xterm.css";
+import "./terminal.css";
+import {
+  ExternalLink,
+  Globe,
+  Play,
+  Plus,
+  SquareTerminal,
+  X,
+} from "lucide-react";
+import {
+  describeError,
+  isDesktop,
+  terminalClose,
+  terminalCreate,
+  terminalResize,
+  terminalWrite,
+} from "../lib/core";
+import { ACCENT_HEX } from "../lib/theme";
+import {
+  TerminalDataSchema,
+  TerminalExitSchema,
+  type LogKind,
+  type Settings,
+} from "../lib/types";
+
+export interface RunRequest {
+  nonce: number;
+  command: string;
+  label: string;
+  cwd: string;
+}
+
+interface Session {
+  id: string;
+  title: string;
+  kind: "shell" | "run";
+  cwd: string | null;
+  exited: boolean;
+}
+
+interface Instance {
+  term: Terminal;
+  fit: FitAddon;
+  decoder: TextDecoder;
+  tail: string;
+  sentCols: number;
+  sentRows: number;
+}
+
+interface TerminalCardProps {
+  visible: boolean;
+  settings: Settings;
+  root: string | null;
+  runRequest: RunRequest | null;
+  onHide: () => void;
+  onLog: (kind: LogKind, message: string) => void;
+  onOpenBrowser: (url: string) => void;
+  /** A shell exited — files may have changed, so git is worth a re-read. */
+  onSessionExit: () => void;
+}
+
+/**
+ * A real terminal, floating like everything else.
+ *
+ * Each session is a genuine PTY in the Rust core (PowerShell on Windows,
+ * the login shell elsewhere), rendered by xterm with its colours intact.
+ * The card hides rather than unmounts, so a dev server started an hour
+ * ago is still running, with its scrollback, when you come back. This
+ * whole component is a lazy chunk — xterm costs startup nothing.
+ */
+export default function TerminalCard({
+  visible,
+  settings,
+  root,
+  runRequest,
+  onHide,
+  onLog,
+  onOpenBrowser,
+  onSessionExit,
+}: TerminalCardProps) {
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [detected, setDetected] = useState<string | null>(null);
+  const [height, setHeight] = useState(() => {
+    const saved = Number(localStorage.getItem("velora.terminalHeight"));
+    return saved >= 150 && saved <= 900 ? saved : 288;
+  });
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const instances = useRef(new Map<string, Instance>());
+  const pending = useRef(new Map<string, Uint8Array[]>());
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const activeRef = useRef(activeId);
+  activeRef.current = activeId;
+  const sessionsRef = useRef(sessions);
+  sessionsRef.current = sessions;
+  const rootRef = useRef(root);
+  rootRef.current = root;
+  const callbacksRef = useRef({ onLog, onOpenBrowser, onSessionExit });
+  callbacksRef.current = { onLog, onOpenBrowser, onSessionExit };
+  const booted = useRef(false);
+  const handledRun = useRef(0);
+  const lastDetected = useRef<string | null>(null);
+  const counter = useRef(0);
+
+  const fitSession = useCallback((id: string | null) => {
+    if (!id) return;
+    const instance = instances.current.get(id);
+    if (!instance) return;
+    try {
+      instance.fit.fit();
+    } catch {
+      return; // Hidden or mid-layout; the next resize will catch it.
+    }
+    const { cols, rows } = instance.term;
+    if (cols > 0 && rows > 0 && (cols !== instance.sentCols || rows !== instance.sentRows)) {
+      instance.sentCols = cols;
+      instance.sentRows = rows;
+      void terminalResize(id, cols, rows).catch(() => {});
+    }
+  }, []);
+
+  const scanForLocalhost = useCallback((instance: Instance, bytes: Uint8Array) => {
+    const text = instance.decoder.decode(bytes, { stream: true });
+    instance.tail = (instance.tail + text).slice(-3000);
+    const plain = instance.tail
+      .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "")
+      .replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/g, "")
+      .replace(/\r/g, "\n");
+    const matches = [
+      ...plain.matchAll(/https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?[^\s"'<>]*/g),
+    ];
+    const found = matches[matches.length - 1]?.[0]?.replace(/[)\].,;]+$/, "");
+    if (found && found !== lastDetected.current) {
+      lastDetected.current = found;
+      setDetected(found);
+      callbacksRef.current.onLog(
+        "info",
+        `A dev server is up at ${found} — the terminal is offering to open it in Velora's browser.`,
+      );
+    }
+  }, []);
+
+  // --- The event stream from Rust --------------------------------------
+
+  useEffect(() => {
+    if (!isDesktop) return;
+    let alive = true;
+    const unlisteners: (() => void)[] = [];
+    void (async () => {
+      const offData = await listen("terminal-data", (event) => {
+        const parsed = TerminalDataSchema.safeParse(event.payload);
+        if (!parsed.success) return;
+        const binary = atob(parsed.data.data);
+        const bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
+        const instance = instances.current.get(parsed.data.id);
+        if (!instance) {
+          // Output can beat React to the first render; keep it safe.
+          const queue = pending.current.get(parsed.data.id) ?? [];
+          queue.push(bytes);
+          pending.current.set(parsed.data.id, queue);
+          return;
+        }
+        instance.term.write(bytes);
+        scanForLocalhost(instance, bytes);
+      });
+      const offExit = await listen("terminal-exit", (event) => {
+        const parsed = TerminalExitSchema.safeParse(event.payload);
+        if (!parsed.success) return;
+        const instance = instances.current.get(parsed.data.id);
+        instance?.term.write(
+          `\r\n\x1b[2m— shell exited${parsed.data.code === null ? "" : ` with code ${parsed.data.code}`}. Close this pill, or open a new terminal. —\x1b[0m\r\n`,
+        );
+        setSessions((current) =>
+          current.map((session) =>
+            session.id === parsed.data.id ? { ...session, exited: true } : session,
+          ),
+        );
+        callbacksRef.current.onSessionExit();
+      });
+      if (alive) unlisteners.push(offData, offExit);
+      else {
+        offData();
+        offExit();
+      }
+    })();
+    return () => {
+      alive = false;
+      unlisteners.forEach((off) => off());
+    };
+  }, [scanForLocalhost]);
+
+  // --- Sessions ----------------------------------------------------------
+
+  const createSession = useCallback(
+    async (kind: "shell" | "run", cwd: string | null): Promise<string | null> => {
+      try {
+        const info = await terminalCreate(cwd, 110, 28);
+        counter.current += 1;
+        const shellName =
+          info.shell.split(/[\\/]/).pop()?.replace(/\.exe$/i, "") ?? "shell";
+        const pretty =
+          shellName.toLowerCase() === "powershell"
+            ? "PowerShell"
+            : shellName.toLowerCase() === "pwsh"
+              ? "pwsh"
+              : shellName;
+        const sameKind = sessionsRef.current.filter(
+          (session) => session.kind === kind,
+        ).length;
+        const title =
+          kind === "run"
+            ? sameKind > 0
+              ? `Run ${sameKind + 1}`
+              : "Run"
+            : sameKind > 0
+              ? `${pretty} ${sameKind + 1}`
+              : pretty;
+        setSessions((current) => [
+          ...current,
+          { id: info.id, title, kind, cwd: cwd ?? info.cwd, exited: false },
+        ]);
+        setActiveId(info.id);
+        setProblem(null);
+        return info.id;
+      } catch (cause) {
+        const message = describeError(cause);
+        setProblem(message);
+        callbacksRef.current.onLog("error", `Terminal: ${message}`);
+        return null;
+      }
+    },
+    [],
+  );
+
+  // The first time the card opens, it opens with a shell already in it.
+  useEffect(() => {
+    if (!visible || booted.current || !isDesktop) return;
+    // A run request brings its own session; don't also spawn an empty shell.
+    if (runRequest) return;
+    booted.current = true;
+    void createSession("shell", rootRef.current);
+  }, [visible, createSession, runRequest]);
+
+  const closeSession = useCallback((id: string) => {
+    const session = sessionsRef.current.find((item) => item.id === id);
+    if (session && !session.exited) void terminalClose(id).catch(() => {});
+    instances.current.get(id)?.term.dispose();
+    instances.current.delete(id);
+    pending.current.delete(id);
+    setSessions((current) => {
+      const index = current.findIndex((item) => item.id === id);
+      const next = current.filter((item) => item.id !== id);
+      setActiveId((active) =>
+        active === id ? (next[Math.min(index, next.length - 1)]?.id ?? null) : active,
+      );
+      return next;
+    });
+  }, []);
+
+  // --- Run requests --------------------------------------------------------
+
+  useEffect(() => {
+    if (!runRequest || runRequest.nonce === handledRun.current) return;
+    handledRun.current = runRequest.nonce;
+    booted.current = true;
+    void (async () => {
+      const existing = sessionsRef.current.find(
+        (session) =>
+          session.kind === "run" && !session.exited && session.cwd === runRequest.cwd,
+      );
+      const id = existing?.id ?? (await createSession("run", runRequest.cwd));
+      if (!id) return;
+      setActiveId(id);
+      // A brand-new shell needs a breath before its first line, or
+      // PowerShell's startup banner and the command trip over each other.
+      if (!existing) await new Promise((resolve) => setTimeout(resolve, 350));
+      try {
+        await terminalWrite(id, `${runRequest.command}\r`);
+      } catch (cause) {
+        callbacksRef.current.onLog(
+          "error",
+          `Could not send the run command: ${describeError(cause)}`,
+        );
+      }
+      requestAnimationFrame(() => {
+        fitSession(id);
+        instances.current.get(id)?.term.focus();
+      });
+    })();
+  }, [runRequest, createSession, fitSession]);
+
+  // --- Mounting xterm -------------------------------------------------------
+
+  const mountSession = useCallback(
+    (id: string, host: HTMLDivElement) => {
+      if (instances.current.has(id)) return;
+      const current = settingsRef.current;
+      const term = new Terminal({
+        fontFamily:
+          '"JetBrains Mono Variable", "Cascadia Code", Consolas, monospace',
+        fontSize: Math.max(12, current.fontSize - 1),
+        lineHeight: 1.38,
+        fontWeight: 450,
+        cursorBlink: true,
+        cursorStyle: "bar",
+        cursorWidth: 2,
+        scrollback: 8000,
+        smoothScrollDuration: 90,
+        minimumContrastRatio: 1,
+        theme: terminalTheme(current),
+      });
+      const fit = new FitAddon();
+      term.loadAddon(fit);
+      term.open(host);
+      const instance: Instance = {
+        term,
+        fit,
+        decoder: new TextDecoder(),
+        tail: "",
+        sentCols: 0,
+        sentRows: 0,
+      };
+      instances.current.set(id, instance);
+
+      term.onData((data) => {
+        void terminalWrite(id, data).catch(() => {});
+      });
+      term.attachCustomKeyEventHandler((event) => {
+        if (event.type !== "keydown") return true;
+        // Ctrl+C stays a signal; copy and paste get the shifted chords.
+        if (event.ctrlKey && event.shiftKey && event.code === "KeyC") {
+          const selection = term.getSelection();
+          if (selection) void navigator.clipboard.writeText(selection).catch(() => {});
+          return false;
+        }
+        if (event.ctrlKey && event.shiftKey && event.code === "KeyV") {
+          void navigator.clipboard
+            .readText()
+            .then((text) => { if (text) return terminalWrite(id, text); })
+            .catch(() => {});
+          return false;
+        }
+        return true;
+      });
+
+      for (const bytes of pending.current.get(id) ?? []) {
+        term.write(bytes);
+        scanForLocalhost(instance, bytes);
+      }
+      pending.current.delete(id);
+      requestAnimationFrame(() => {
+        fitSession(id);
+        if (activeRef.current === id) term.focus();
+      });
+      // If JetBrains Mono lands after xterm first measures its cell,
+      // measure again rather than live with the fallback's metrics.
+      void document.fonts?.ready.then(() => fitSession(id));
+    },
+    [fitSession, scanForLocalhost],
+  );
+
+  // Theme and type follow Preferences live, in every session at once.
+  useEffect(() => {
+    for (const instance of instances.current.values()) {
+      instance.term.options.theme = terminalTheme(settings);
+      instance.term.options.fontSize = Math.max(12, settings.fontSize - 1);
+    }
+    requestAnimationFrame(() => fitSession(activeRef.current));
+  }, [settings, fitSession]);
+
+  useEffect(() => {
+    if (!visible) return;
+    const frame = requestAnimationFrame(() => {
+      fitSession(activeRef.current);
+      instances.current.get(activeRef.current ?? "")?.term.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [visible, activeId, fitSession]);
+
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => fitSession(activeRef.current));
+    });
+    observer.observe(body);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [fitSession]);
+
+  // --- Resizing the card -----------------------------------------------------
+
+  const startDrag = (event: React.PointerEvent) => {
+    event.preventDefault();
+    const startY = event.clientY;
+    const startHeight = height;
+    const move = (pointer: PointerEvent) => {
+      const next = Math.max(
+        150,
+        Math.min(window.innerHeight * 0.75, startHeight + (startY - pointer.clientY)),
+      );
+      setHeight(next);
+    };
+    const up = (pointer: PointerEvent) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      const next = Math.max(
+        150,
+        Math.min(window.innerHeight * 0.75, startHeight + (startY - pointer.clientY)),
+      );
+      localStorage.setItem("velora.terminalHeight", String(Math.round(next)));
+      fitSession(activeRef.current);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+
+  if (!isDesktop) {
+    return (
+      <section
+        className="glass-card anim-sheet flex h-[170px] flex-none flex-col overflow-hidden"
+        style={{ display: visible ? undefined : "none" }}
+      >
+        <header className="flex flex-none items-center gap-3 px-5 pt-3.5 pb-2">
+          <SquareTerminal size={14.5} className="text-accent" />
+          <h2 className="text-[13px] font-[620] text-ink">Terminal</h2>
+          <button type="button" className="icon-btn ml-auto !h-7 !w-7" title="Hide terminal (Ctrl+`)" onClick={onHide}>
+            <X size={14} />
+          </button>
+        </header>
+        <p className="px-5 py-4 text-[12.5px] leading-relaxed text-ink3">
+          The terminal is a real shell in the Rust core, so it needs the
+          desktop app. Run{" "}
+          <code className="rounded-md bg-glass-soft px-1.5 py-0.5 font-mono text-[11.5px] text-ink">
+            npm run tauri dev
+          </code>{" "}
+          and PowerShell will be waiting here.
+        </p>
+      </section>
+    );
+  }
+
+  return (
+    <section
+      data-velora-terminal
+      className="glass-card anim-sheet relative flex flex-none flex-col overflow-hidden"
+      style={{ height, display: visible ? undefined : "none" }}
+      aria-label="Terminal"
+    >
+      {/* The handle: a small capsule on the top edge, like a sheet you pull. */}
+      <div
+        role="separator"
+        aria-label="Resize terminal"
+        onPointerDown={startDrag}
+        className="group absolute inset-x-0 top-0 z-10 flex h-[14px] cursor-ns-resize items-start justify-center"
+      >
+        <span className="mt-[5px] h-[4px] w-11 rounded-full bg-line-strong transition-colors group-hover:bg-accent" />
+      </div>
+
+      <header className="flex flex-none items-center gap-2.5 px-4.5 pt-4 pb-2.5">
+        <SquareTerminal size={14.5} className="flex-none text-accent" />
+        <h2 className="flex-none text-[13px] font-[620] text-ink">Terminal</h2>
+
+        <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
+          {sessions.map((session) => {
+            const on = session.id === activeId;
+            return (
+              <div
+                key={session.id}
+                className="group flex flex-none items-center gap-1.5 rounded-full py-1 pr-1 pl-3 transition-all duration-200"
+                style={{
+                  background: on ? "var(--accent-soft)" : "var(--glass-soft)",
+                  boxShadow: on
+                    ? "inset 0 0 0 1px var(--line-strong), var(--shadow-lift)"
+                    : "inset 0 0 0 1px var(--line)",
+                  opacity: session.exited && !on ? 0.55 : 1,
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setActiveId(session.id)}
+                  className="flex items-center gap-1.5"
+                  title={session.cwd ?? undefined}
+                >
+                  {session.kind === "run" ? (
+                    <Play size={10.5} className="text-accent" fill="currentColor" />
+                  ) : (
+                    <span
+                      aria-hidden
+                      className="h-[6px] w-[6px] rounded-full"
+                      style={{
+                        background: session.exited ? "var(--ink-3)" : "var(--jade)",
+                        boxShadow: session.exited ? "none" : "0 0 7px var(--jade)",
+                      }}
+                    />
+                  )}
+                  <span
+                    className="text-[12px] whitespace-nowrap"
+                    style={{
+                      color: on ? "var(--ink)" : "var(--ink-2)",
+                      fontWeight: on ? 620 : 500,
+                    }}
+                  >
+                    {session.title}
+                    {session.exited ? " · exited" : ""}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Close ${session.title}`}
+                  title="Close this session"
+                  onClick={() => closeSession(session.id)}
+                  className="flex h-5 w-5 flex-none items-center justify-center rounded-full text-ink3 transition-colors hover:bg-glass-hover hover:text-ink"
+                >
+                  <X size={11.5} className={on ? "opacity-70" : "opacity-0 transition-opacity group-hover:opacity-70"} />
+                </button>
+              </div>
+            );
+          })}
+          <button
+            type="button"
+            className="icon-btn flex-none border border-line bg-glass-soft !h-7 !w-7"
+            title="New terminal"
+            onClick={() => void createSession("shell", root)}
+          >
+            <Plus size={14} />
+          </button>
+        </div>
+
+        {detected && (
+          <button
+            type="button"
+            onClick={() => {
+              onOpenBrowser(detected);
+              setDetected(null);
+            }}
+            className="anim-settle flex flex-none items-center gap-2 rounded-full py-1.5 pr-3.5 pl-3 text-[12px] font-[600] transition-transform duration-150 hover:-translate-y-px"
+            style={{
+              background: "var(--accent-soft)",
+              color: "var(--ink)",
+              boxShadow: "inset 0 0 0 1px var(--line-strong), var(--shadow-lift)",
+            }}
+            title={`Open ${detected} in Velora's browser`}
+          >
+            <Globe size={13} className="text-accent" />
+            <span className="max-w-[210px] truncate">
+              {detected.replace(/^https?:\/\//, "")}
+            </span>
+            <ExternalLink size={11.5} className="text-ink3" />
+          </button>
+        )}
+
+        <button
+          type="button"
+          className="icon-btn flex-none !h-7 !w-7"
+          title="Hide terminal (Ctrl+`) — sessions keep running"
+          onClick={onHide}
+        >
+          <X size={14} />
+        </button>
+      </header>
+
+      <div
+        ref={bodyRef}
+        className="relative mx-3 mb-3 min-h-0 flex-1 overflow-hidden rounded-[20px] border border-line"
+        style={{ background: "var(--sheet)" }}
+      >
+        {sessions.length === 0 && (
+          <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
+            <p className="font-display text-[17px] text-ink2 italic">
+              {problem ? "The shell didn't start." : "No sessions right now."}
+            </p>
+            {problem && (
+              <p className="max-w-[440px] text-[12px] leading-relaxed text-ink3">{problem}</p>
+            )}
+            <button
+              type="button"
+              className="btn-quiet !px-4 !py-2 !text-[12.5px]"
+              onClick={() => void createSession("shell", root)}
+            >
+              <Plus size={13.5} /> New terminal
+            </button>
+          </div>
+        )}
+        {sessions.map((session) => (
+          <div
+            key={session.id}
+            ref={(node) => {
+              if (node) mountSession(session.id, node);
+            }}
+            className="velora-terminal absolute"
+            style={{
+              top: 10,
+              left: 14,
+              right: 6,
+              bottom: 8,
+              display: session.id === activeId ? undefined : "none",
+            }}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Velora's ANSI palettes. A terminal's colours are information — errors
+ * red, paths blue — so these keep every hue honest and only tune them to
+ * sit on the sheet the way the editor's syntax colours do.
+ */
+function terminalTheme(settings: Settings) {
+  const accent = `#${ACCENT_HEX[settings.accent][settings.theme]}`;
+  if (settings.theme === "dark") {
+    return {
+      background: "#151827",
+      foreground: "#e6e4f2",
+      cursor: accent,
+      cursorAccent: "#151827",
+      selectionBackground: `${accent}40`,
+      selectionInactiveBackground: `${accent}26`,
+      black: "#2a2e47",
+      red: "#f09090",
+      green: "#a8dcb8",
+      yellow: "#f0c98a",
+      blue: "#a8c8ff",
+      magenta: "#b8a6ff",
+      cyan: "#8fd4d9",
+      white: "#d8d4ea",
+      brightBlack: "#6f6b8c",
+      brightRed: "#f0a8a0",
+      brightGreen: "#bde8c8",
+      brightYellow: "#f4dcb0",
+      brightBlue: "#c0d4ff",
+      brightMagenta: "#cdbfff",
+      brightCyan: "#a8e4e8",
+      brightWhite: "#f2f1f8",
+    };
+  }
+  return {
+    background: "#fdfcf8",
+    foreground: "#2c2a3a",
+    cursor: accent,
+    cursorAccent: "#fdfcf8",
+    selectionBackground: `${accent}33`,
+    selectionInactiveBackground: `${accent}1f`,
+    black: "#3a3750",
+    red: "#c0392b",
+    green: "#1e7a4a",
+    yellow: "#a86a10",
+    blue: "#2456b8",
+    magenta: "#6a4fd0",
+    cyan: "#0e7490",
+    white: "#c9c4d8",
+    brightBlack: "#8a84a3",
+    brightRed: "#d05040",
+    brightGreen: "#26915c",
+    brightYellow: "#c07e18",
+    brightBlue: "#3468cc",
+    brightMagenta: "#7c62dc",
+    brightCyan: "#1488a8",
+    brightWhite: "#ece9e2",
+  };
+}

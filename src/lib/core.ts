@@ -4,23 +4,33 @@ import type { z } from "zod";
 import {
   CoreInfoSchema,
   FileContentSchema,
+  GitDiffSchema,
+  GitOutputSchema,
   GitStatusSchema,
+  PreviewServerSchema,
+  RunPlanSchema,
   SavedFileSchema,
   SearchResultSchema,
+  TerminalSessionSchema,
   WorkspaceSchema,
   type CoreInfo,
   type FileContent,
+  type GitDiff,
+  type GitOutput,
   type GitStatus,
+  type PreviewServer,
+  type RunPlan,
   type SavedFile,
   type SearchResult,
+  type TerminalSessionInfo,
   type Workspace,
 } from "./types";
 
 /**
  * The bridge to Velora's Rust core.
  *
- * Anything that touches the disk - scanning a project, reading and writing
- * files, searching across a workspace, asking git where things stand - runs
+ * Anything that touches the disk — scanning a project, reading and writing
+ * files, searching across a workspace, asking git where things stand — runs
  * natively in Rust, where it is fast and bounded. React never touches the
  * filesystem directly, and every response is Zod-parsed on arrival.
  */
@@ -118,4 +128,135 @@ export async function pickFolder(): Promise<string | null> {
     title: "Open a project in Velora",
   });
   return typeof chosen === "string" ? chosen : null;
+}
+
+// --- Files that change shape -------------------------------------------
+
+export function renameEntry(
+  root: string,
+  path: string,
+  newName: string,
+): Promise<SavedFile> {
+  return call("rename_entry", { root, path, newName }, SavedFileSchema);
+}
+
+export function deleteEntry(root: string, path: string): Promise<SavedFile> {
+  return call("delete_entry", { root, path }, SavedFileSchema);
+}
+
+// --- Terminal ------------------------------------------------------------
+// Output doesn't come back through these calls — it streams as
+// `terminal-data` / `terminal-exit` events, which TerminalCard listens to.
+
+async function callVoid(
+  command: string,
+  args: Record<string, unknown>,
+): Promise<void> {
+  if (!isDesktop) throw new BrowserPreviewError();
+  await invoke(command, args);
+}
+
+export function terminalCreate(
+  cwd: string | null,
+  cols: number,
+  rows: number,
+): Promise<TerminalSessionInfo> {
+  return call("terminal_create", { cwd, cols, rows }, TerminalSessionSchema);
+}
+
+export function terminalWrite(id: string, data: string): Promise<void> {
+  return callVoid("terminal_write", { id, data });
+}
+
+export function terminalResize(
+  id: string,
+  cols: number,
+  rows: number,
+): Promise<void> {
+  return callVoid("terminal_resize", { id, cols, rows });
+}
+
+export function terminalClose(id: string): Promise<void> {
+  return callVoid("terminal_close", { id });
+}
+
+// --- Run ------------------------------------------------------------------
+
+export function planRun(root: string, path: string): Promise<RunPlan> {
+  return call("plan_run", { root, path }, RunPlanSchema);
+}
+
+export function openInBrowser(root: string, path: string): Promise<SavedFile> {
+  return call("open_in_browser", { root, path }, SavedFileSchema);
+}
+
+// --- Git writes -------------------------------------------------------------
+// Every one of these returns git's real output, and failures arrive as
+// errors carrying git's own words. Velora shows both rather than
+// paraphrasing them into something vaguer.
+
+export function gitInit(root: string): Promise<GitOutput> {
+  return call("git_init", { root }, GitOutputSchema);
+}
+
+export function gitStage(
+  root: string,
+  paths: string[],
+  all: boolean,
+): Promise<GitOutput> {
+  return call("git_stage", { root, paths, all }, GitOutputSchema);
+}
+
+export function gitUnstage(
+  root: string,
+  paths: string[],
+  all: boolean,
+): Promise<GitOutput> {
+  return call("git_unstage", { root, paths, all }, GitOutputSchema);
+}
+
+export function gitDiscard(root: string, path: string): Promise<GitOutput> {
+  return call("git_discard", { root, path }, GitOutputSchema);
+}
+
+export function gitCommit(root: string, message: string): Promise<GitOutput> {
+  return call("git_commit", { root, message }, GitOutputSchema);
+}
+
+export function gitBranchSwitch(root: string, name: string): Promise<GitOutput> {
+  return call("git_branch_switch", { root, name }, GitOutputSchema);
+}
+
+export function gitBranchCreate(root: string, name: string): Promise<GitOutput> {
+  return call("git_branch_create", { root, name }, GitOutputSchema);
+}
+
+export function gitPull(root: string): Promise<GitOutput> {
+  return call("git_pull", { root }, GitOutputSchema);
+}
+
+export function gitPush(root: string): Promise<GitOutput> {
+  return call("git_push", { root }, GitOutputSchema);
+}
+
+export function gitDiff(
+  root: string,
+  path: string,
+  staged: boolean,
+): Promise<GitDiff> {
+  return call("git_diff", { root, path, staged }, GitDiffSchema);
+}
+
+// --- Preview server & external links ---------------------------------------
+
+export function previewServerStart(root: string): Promise<PreviewServer> {
+  return call("preview_server_start", { root }, PreviewServerSchema);
+}
+
+export function previewServerStop(): Promise<void> {
+  return callVoid("preview_server_stop", {});
+}
+
+export function openExternalUrl(url: string): Promise<void> {
+  return callVoid("open_external_url", { url });
 }

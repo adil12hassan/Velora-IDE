@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 /**
- * Every value that crosses a boundary - Rust IPC responses, persisted
- * settings, recent projects - is parsed with Zod before the UI trusts it.
+ * Every value that crosses a boundary — Rust IPC responses, persisted
+ * settings, recent projects — is parsed with Zod before the UI trusts it.
  * If the shape is wrong we would rather know loudly than render nonsense.
  */
 
@@ -64,17 +64,69 @@ export const SearchResultSchema = z.object({
 export type SearchResult = z.infer<typeof SearchResultSchema>;
 
 export const GitEntrySchema = z.object({
+  /** Porcelain v1 XY code, exactly as git printed it. */
   status: z.string(),
+  indexStatus: z.string(),
+  worktreeStatus: z.string(),
+  /** Repo-relative, forward slashes — a display name and a pathspec,
+   *  never a disk path the frontend should assemble itself. */
   path: z.string(),
+  originalPath: z.string().nullable(),
 });
 export type GitEntry = z.infer<typeof GitEntrySchema>;
 
 export const GitStatusSchema = z.object({
   isRepository: z.boolean(),
   branch: z.string().nullable(),
+  branches: z.array(z.string()),
+  upstream: z.string().nullable(),
+  ahead: z.number().int().nonnegative(),
+  behind: z.number().int().nonnegative(),
   entries: z.array(GitEntrySchema),
 });
 export type GitStatus = z.infer<typeof GitStatusSchema>;
+
+export const GitOutputSchema = z.object({ output: z.string() });
+export type GitOutput = z.infer<typeof GitOutputSchema>;
+
+export const GitDiffSchema = z.object({
+  path: z.string(),
+  original: z.string(),
+  modified: z.string(),
+  language: z.string(),
+});
+export type GitDiff = z.infer<typeof GitDiffSchema>;
+
+// --- Terminal (PTY) ----------------------------------------------------
+
+export const TerminalSessionSchema = z.object({
+  id: z.string(),
+  shell: z.string(),
+  cwd: z.string(),
+});
+export type TerminalSessionInfo = z.infer<typeof TerminalSessionSchema>;
+
+/** `terminal-data` event: `data` is base64 of the raw PTY bytes. */
+export const TerminalDataSchema = z.object({
+  id: z.string(),
+  data: z.string(),
+});
+
+/** `terminal-exit` event. */
+export const TerminalExitSchema = z.object({
+  id: z.string(),
+  code: z.number().nullable(),
+});
+
+// --- Run ----------------------------------------------------------------
+
+export const RunPlanSchema = z.object({
+  kind: z.enum(["terminal", "browser", "unsupported"]),
+  command: z.string().nullable(),
+  label: z.string(),
+  message: z.string().nullable(),
+});
+export type RunPlan = z.infer<typeof RunPlanSchema>;
 
 export const CoreInfoSchema = z.object({
   version: z.string(),
@@ -112,13 +164,19 @@ export const RecentProjectsSchema = z.array(RecentProjectSchema);
 
 // --- In-memory UI shapes ---------------------------------------------
 
+/**
+ * Document metadata only. The text itself lives in the document store
+ * (lib/documents.ts), outside React state, so a keystroke in the editor
+ * never re-renders the tree, the dock, or anything else that did not change.
+ * `dirty` flips rarely — first unsaved keystroke, then back on save — which
+ * is exactly the pace React state should move at.
+ */
 export interface OpenDocument {
   /** Absolute disk path, or a velora:// id for the scratch note. */
   path: string;
   name: string;
   source: "disk" | "scratch";
-  content: string;
-  savedContent: string;
+  dirty: boolean;
   language: string;
   size: number;
   modifiedMs: number | null;
@@ -134,3 +192,9 @@ export interface LogEntry {
 }
 
 export type SideView = "project" | "search" | "git";
+
+export const PreviewServerSchema = z.object({
+  baseUrl: z.string(),
+  port: z.number().int().positive(),
+});
+export type PreviewServer = z.infer<typeof PreviewServerSchema>;

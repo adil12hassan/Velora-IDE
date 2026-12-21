@@ -1,9 +1,11 @@
 //! Velora's native core.
 //!
-//! Everything that touches the disk lives here, in plain Rust with no Tauri
-//! types in sight. That separation is deliberate: this module can be unit
-//! tested on its own, and the interface layer stays a thin wrapper that
-//! cannot accidentally grow filesystem logic of its own.
+//! The filesystem lives here, in plain Rust with no Tauri types in sight;
+//! [`crate::git`], [`crate::runner`], [`crate::terminal`] and
+//! [`crate::preview`] sit beside it and borrow its path checks rather
+//! than inventing their own. That separation is deliberate: these modules
+//! can be unit tested on their own, and the interface layer stays a thin
+//! wrapper that cannot accidentally grow logic of its own.
 //!
 //! The rules this module enforces, whatever the interface asks for:
 //!
@@ -16,7 +18,7 @@
 //! - Errors are sentences a person can act on, not error codes.
 
 use serde::Serialize;
-use std::cmp::Ordering;
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
@@ -46,10 +48,9 @@ const ALWAYS_IGNORED: &[&str] = &[
 
 const MAX_DEPTH: usize = 16;
 const MAX_ENTRIES: usize = 20_000;
-const MAX_FILE_BYTES: u64 = 5 * 1024 * 1024;
+pub(crate) const MAX_FILE_BYTES: u64 = 5 * 1024 * 1024;
 const MAX_SEARCH_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_SEARCH_HITS: usize = 500;
-const MAX_GIT_ENTRIES: usize = 1_000;
 
 // ---------------------------------------------------------------------------
 // Shapes sent to the interface (mirrored by Zod schemas in src/lib/types.ts)
@@ -86,7 +87,7 @@ pub struct FileContent {
     pub modified_ms: Option<u64>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedFile {
     pub path: String,
@@ -113,22 +114,6 @@ pub struct SearchResult {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct GitEntry {
-    /// Porcelain v1 status code, for example " M" or "??".
-    pub status: String,
-    pub path: String,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GitStatus {
-    pub is_repository: bool,
-    pub branch: Option<String>,
-    pub entries: Vec<GitEntry>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct CoreInfo {
     pub version: String,
     pub platform: String,
@@ -147,7 +132,7 @@ pub fn core_info(version: &str) -> CoreInfo {
 // Path safety
 // ---------------------------------------------------------------------------
 
-fn canonical_root(path: &str) -> Result<PathBuf, String> {
+pub(crate) fn canonical_root(path: &str) -> Result<PathBuf, String> {
     if path.trim().is_empty() {
         return Err("No folder was given.".to_string());
     }
@@ -162,7 +147,7 @@ fn canonical_root(path: &str) -> Result<PathBuf, String> {
 
 /// Resolve a target and prove it lives inside the project before anyone
 /// reads or writes it.
-fn resolve_inside(root: &str, path: &str) -> Result<PathBuf, String> {
+pub(crate) fn resolve_inside(root: &str, path: &str) -> Result<PathBuf, String> {
     let root = canonical_root(root)?;
     let target = fs::canonicalize(path).map_err(|_| {
         "That file is not there any more. Rescan the project and try again.".to_string()
@@ -175,7 +160,7 @@ fn resolve_inside(root: &str, path: &str) -> Result<PathBuf, String> {
     Ok(target)
 }
 
-fn display_root(path: &str) -> String {
+pub(crate) fn display_root(path: &str) -> String {
     let trimmed = path.trim_end_matches(['/', '\\']);
     if trimmed.is_empty() {
         path.to_string()
@@ -184,77 +169,209 @@ fn display_root(path: &str) -> String {
     }
 }
 
+/// Stop a child process from flashing a console window on Windows.
+/// Every process Velora spawns outside the terminal goes through this.
+pub(crate) fn hide_console(command: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    #[cfg(not(windows))]
+    let _ = command;
+}
+
+/// Find a program on `PATH`, the way the platform's shell would.
+///
+/// Windows needs `PATHEXT` here: `node` is really `node.exe` and `npm`
+/// is really `npm.cmd`, so a plain existence check would miss both.
+/// Returns the full path, because callers sometimes need to know *which*
+/// python they found — the Microsoft Store stub, for one, is not a python.
+pub(crate) fn find_on_path(program: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    let extensions: Vec<String> = if cfg!(windows) {
+        std::env::var("PATHEXT")
+            .unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_string())
+            .split(';')
+            .map(|ext| ext.trim().to_lowercase())
+            .filter(|ext| ext.starts_with('.') && ext.len() > 1)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    find_in_dirs(program, std::env::split_paths(&path), &extensions)
+}
+
+fn find_in_dirs(
+    program: &str,
+    dirs: impl Iterator<Item = PathBuf>,
+    extensions: &[String],
+) -> Option<PathBuf> {
+    for dir in dirs {
+        if dir.as_os_str().is_empty() {
+            continue;
+        }
+        // An explicit extension ("powershell.exe") is tried as written,
+        // and so is every program on Unix, where extensions are empty.
+        let plain = dir.join(program);
+        if is_executable_file(&plain) {
+            return Some(plain);
+        }
+        for extension in extensions {
+            let candidate = dir.join(format!("{program}{extension}"));
+            if is_executable_file(&candidate) {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    let Ok(metadata) = fs::metadata(path) else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        metadata.is_file()
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Ignore rules
 // ---------------------------------------------------------------------------
 
-/// Read the project's root `.gitignore` into simple patterns.
+/// The project's root `.gitignore`, sorted once into the shapes the scan
+/// actually checks.
 ///
-/// This covers the patterns projects actually rely on - plain names,
-/// folder names with a trailing slash, anchored paths, and `*`/`?`
-/// wildcards. Negations (`!keep.log`) and nested `.gitignore` files are
-/// not honoured yet; the README says so rather than quietly implying
-/// full git behaviour.
-fn read_gitignore(root: &Path) -> Vec<String> {
+/// This classification is where the scan's speed comes from. The first
+/// version ran a dynamic-programming wildcard match — a fresh table of
+/// allocations — for every pattern against every entry, which measured
+/// about 470 ms on a synthetic 12,000-file project. Most patterns in a
+/// real `.gitignore` are plain names, though, and a hash lookup settles
+/// those; only patterns that really contain `*` or `?` pay for matching.
+///
+/// The patterns covered are the ones projects actually rely on — plain
+/// names, folder names with a trailing slash, anchored paths, and
+/// `*`/`?` wildcards. Negations (`!keep.log`) and nested `.gitignore`
+/// files are not honoured yet; the README says so rather than quietly
+/// implying full git behaviour.
+#[derive(Default)]
+struct IgnoreRules {
+    /// Plain names, matched against any entry's name.
+    names: HashSet<String>,
+    /// Plain anchored paths, matched against the root-relative path.
+    paths: HashSet<String>,
+    /// `*`/`?` patterns without a slash, matched against the name.
+    name_patterns: Vec<String>,
+    /// `*`/`?` patterns with a slash, anchored to the project root.
+    path_patterns: Vec<String>,
+}
+
+impl IgnoreRules {
+    fn from_content(content: &str) -> Self {
+        let mut rules = Self::default();
+        for line in content.lines().map(str::trim) {
+            if line.is_empty() || line.starts_with('#') || line.starts_with('!') {
+                continue;
+            }
+            let pattern = line
+                .trim_start_matches('/')
+                .trim_end_matches('/')
+                .replace('\\', "/");
+            if pattern.is_empty() {
+                continue;
+            }
+            let wildcard = pattern.contains(['*', '?']);
+            match (pattern.contains('/'), wildcard) {
+                (false, false) => {
+                    rules.names.insert(pattern);
+                }
+                (true, false) => {
+                    rules.paths.insert(pattern);
+                }
+                (false, true) => rules.name_patterns.push(pattern),
+                (true, true) => rules.path_patterns.push(pattern),
+            }
+        }
+        rules
+    }
+
+    fn ignores(&self, name: &str, relative: &str) -> bool {
+        // A matched folder hides its whole subtree, which the scan gets
+        // for free by not descending into it.
+        self.names.contains(name)
+            || self.paths.contains(relative)
+            || self
+                .name_patterns
+                .iter()
+                .any(|pattern| wildcard_match(pattern, name))
+            || self
+                .path_patterns
+                .iter()
+                .any(|pattern| wildcard_match(pattern, relative))
+    }
+}
+
+fn read_gitignore(root: &Path) -> IgnoreRules {
     let path = root.join(".gitignore");
     let Ok(metadata) = fs::metadata(&path) else {
-        return Vec::new();
+        return IgnoreRules::default();
     };
     if metadata.len() > 256 * 1024 {
-        return Vec::new();
+        return IgnoreRules::default();
     }
     let Ok(content) = fs::read_to_string(&path) else {
-        return Vec::new();
+        return IgnoreRules::default();
     };
-    content
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#') && !line.starts_with('!'))
-        .map(|line| {
-            line.trim_start_matches('/')
-                .trim_end_matches('/')
-                .replace('\\', "/")
-        })
-        .filter(|line| !line.is_empty())
-        .collect()
+    IgnoreRules::from_content(&content)
 }
 
-fn is_ignored(patterns: &[String], name: &str, relative: &str) -> bool {
-    patterns.iter().any(|pattern| {
-        if pattern.contains('/') {
-            // Anchored to the project root. A matched folder hides its
-            // whole subtree, which the scan gets for free by not descending.
-            wildcard_match(pattern, relative)
-        } else {
-            wildcard_match(pattern, name)
-        }
-    })
-}
-
-/// `*` and `?` matching, iteratively, so a hostile pattern cannot make
-/// the scan explode.
+/// `*` and `?` matching with one remembered backtrack point, so a hostile
+/// pattern cannot make the scan explode and an ordinary one costs no
+/// allocation at all. File names are nearly always ASCII, so bytes are
+/// the fast path; anything else is matched character by character, which
+/// is what `?` is supposed to mean.
 fn wildcard_match(pattern: &str, text: &str) -> bool {
-    let pattern: Vec<char> = pattern.chars().collect();
-    let text: Vec<char> = text.chars().collect();
-    let mut table = vec![vec![false; text.len() + 1]; pattern.len() + 1];
-    table[0][0] = true;
-    for i in 1..=pattern.len() {
-        if pattern[i - 1] == '*' {
-            table[i][0] = table[i - 1][0];
+    if pattern.is_ascii() && text.is_ascii() {
+        wildcard_slice(pattern.as_bytes(), text.as_bytes(), b'*', b'?')
+    } else {
+        let pattern: Vec<char> = pattern.chars().collect();
+        let text: Vec<char> = text.chars().collect();
+        wildcard_slice(&pattern, &text, '*', '?')
+    }
+}
+
+fn wildcard_slice<T: PartialEq + Copy>(pattern: &[T], text: &[T], star: T, any: T) -> bool {
+    let (mut p, mut t) = (0, 0);
+    // Where the most recent `*` was, and how much of the text it has
+    // swallowed so far. Retrying from here, one character further each
+    // time, is the whole algorithm.
+    let mut backtrack: Option<(usize, usize)> = None;
+    while t < text.len() {
+        if p < pattern.len() && pattern[p] == star {
+            backtrack = Some((p, t));
+            p += 1;
+        } else if p < pattern.len() && (pattern[p] == any || pattern[p] == text[t]) {
+            p += 1;
+            t += 1;
+        } else if let Some((star_at, swallowed)) = backtrack {
+            backtrack = Some((star_at, swallowed + 1));
+            p = star_at + 1;
+            t = swallowed + 1;
+        } else {
+            return false;
         }
     }
-    for i in 1..=pattern.len() {
-        for j in 1..=text.len() {
-            table[i][j] = if pattern[i - 1] == '*' {
-                table[i - 1][j] || table[i][j - 1]
-            } else if pattern[i - 1] == '?' || pattern[i - 1] == text[j - 1] {
-                table[i - 1][j - 1]
-            } else {
-                false
-            };
-        }
+    while p < pattern.len() && pattern[p] == star {
+        p += 1;
     }
-    table[pattern.len()][text.len()]
+    p == pattern.len()
 }
 
 // ---------------------------------------------------------------------------
@@ -272,7 +389,7 @@ fn scan_directory(
     directory: &Path,
     relative: &str,
     depth: usize,
-    patterns: &[String],
+    rules: &IgnoreRules,
     state: &mut ScanState,
 ) -> Vec<FileNode> {
     if depth > MAX_DEPTH {
@@ -311,14 +428,14 @@ fn scan_directory(
         if file_type.is_dir() && ALWAYS_IGNORED.contains(&name.as_str()) {
             continue;
         }
-        if is_ignored(patterns, &name, &child_relative) {
+        if rules.ignores(&name, &child_relative) {
             continue;
         }
 
         state.entries += 1;
         let path = entry.path();
         if file_type.is_dir() {
-            let children = scan_directory(&path, &child_relative, depth + 1, patterns, state);
+            let children = scan_directory(&path, &child_relative, depth + 1, rules, state);
             nodes.push(FileNode {
                 name,
                 path: path.to_string_lossy().into_owned(),
@@ -336,14 +453,15 @@ fn scan_directory(
         }
     }
 
-    nodes.sort_by(|a, b| match (a.kind.as_str(), b.kind.as_str()) {
-        ("directory", "file") => Ordering::Less,
-        ("file", "directory") => Ordering::Greater,
-        _ => a
-            .name
-            .to_lowercase()
-            .cmp(&b.name.to_lowercase())
-            .then_with(|| a.name.cmp(&b.name)),
+    // Folders first, then names without regard to case. The key is
+    // cached because lowercasing inside a comparator would redo that
+    // work for every comparison the sort happens to make.
+    nodes.sort_by_cached_key(|node| {
+        (
+            node.kind != "directory",
+            node.name.to_lowercase(),
+            node.name.clone(),
+        )
     });
     nodes
 }
@@ -352,9 +470,9 @@ pub fn open_workspace(path: &str) -> Result<Workspace, String> {
     canonical_root(path)?;
     let display = display_root(path);
     let root = PathBuf::from(&display);
-    let patterns = read_gitignore(&root);
+    let rules = read_gitignore(&root);
     let mut state = ScanState::default();
-    let tree = scan_directory(&root, "", 0, &patterns, &mut state);
+    let tree = scan_directory(&root, "", 0, &rules, &mut state);
     let name = root
         .file_name()
         .map(|value| value.to_string_lossy().into_owned())
@@ -370,10 +488,10 @@ pub fn open_workspace(path: &str) -> Result<Workspace, String> {
 }
 
 // ---------------------------------------------------------------------------
-// Reading, writing and creating
+// Reading, writing, creating, renaming and deleting
 // ---------------------------------------------------------------------------
 
-fn looks_binary(bytes: &[u8]) -> bool {
+pub(crate) fn looks_binary(bytes: &[u8]) -> bool {
     bytes.iter().take(8_192).any(|byte| *byte == 0)
 }
 
@@ -435,27 +553,90 @@ pub fn write_file(root: &str, path: &str, content: &str) -> Result<SavedFile, St
     })
 }
 
+/// Names Windows keeps for devices, with or without an extension:
+/// `CON`, `con.txt` and `COM1.rs` are all refused by the filesystem
+/// itself, so Velora refuses them first with a sentence instead.
+const WINDOWS_DEVICE_NAMES: &[&str] = &[
+    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+];
+
+/// Check one path component as a plain name a person typed.
+///
+/// Velora is Windows-first, so Windows' rules apply everywhere: a project
+/// created on one machine should not become unopenable on another. That
+/// means no `< > : " | ? *`, no device names, and no trailing dot or
+/// space, which Windows silently strips and then surprises you with.
+pub(crate) fn validate_plain_name(name: &str) -> Result<(), String> {
+    if name.is_empty() || name == "." || name == ".." {
+        return Err("Give it a name first.".to_string());
+    }
+    if name.len() > 255 {
+        return Err("That name is longer than a filesystem will accept.".to_string());
+    }
+    if let Some(bad) = name.chars().find(|c| {
+        matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*' | '/' | '\\') || c.is_control()
+    }) {
+        return Err(format!(
+            "Names cannot contain “{bad}”. Windows refuses < > : \" | ? * and slashes inside a single name."
+        ));
+    }
+    if name.ends_with('.') || name.ends_with(' ') {
+        return Err(
+            "Names cannot end with a dot or a space — Windows would quietly strip it off."
+                .to_string(),
+        );
+    }
+    let stem = name.split('.').next().unwrap_or(name).to_uppercase();
+    if WINDOWS_DEVICE_NAMES.contains(&stem.as_str()) {
+        return Err(format!(
+            "“{name}” is a device name Windows keeps for itself, so no file can have it."
+        ));
+    }
+    Ok(())
+}
+
 pub fn create_entry(root: &str, relative_path: &str, kind: &str) -> Result<SavedFile, String> {
     if kind != "file" && kind != "directory" {
         return Err("Velora can create a file or a folder, nothing else.".to_string());
     }
-    let relative = relative_path.trim();
-    if relative.is_empty() {
+    let typed = relative_path.trim();
+    if typed.is_empty() {
         return Err("Give it a name first.".to_string());
     }
-    if relative.chars().count() > 400 {
+    if typed.chars().count() > 400 {
         return Err("That path is too long to be sensible.".to_string());
     }
+    // A trailing slash is how people ask for a folder, so a folder
+    // tolerates it and a file says what it looks like instead of
+    // quietly creating something else.
+    if kind == "file" && typed.ends_with(['/', '\\']) {
+        return Err(
+            "That name ends with a slash, so it reads as a folder. Create a folder, or drop the slash."
+                .to_string(),
+        );
+    }
+    // Backslashes are separators here on every platform: someone typing
+    // `src\components\Card.tsx` means one nested file, never a file with
+    // backslashes in its name.
+    let relative = typed.replace('\\', "/");
+    let relative = relative.trim_end_matches('/');
 
-    // Only ordinary path components survive. Roots, drive prefixes, `.`
-    // and `..` are refused here, before any path is built from them.
-    let mut parts = Vec::new();
+    // Only ordinary path components survive. Roots, drive prefixes and
+    // `..` are refused here, before any path is built from them; a
+    // leading `./` is harmless and simply dropped.
+    let mut parts: Vec<String> = Vec::new();
     for component in Path::new(relative).components() {
         match component {
-            Component::Normal(part) => parts.push(part.to_os_string()),
+            Component::Normal(part) => {
+                let part = part.to_string_lossy().into_owned();
+                validate_plain_name(&part)?;
+                parts.push(part);
+            }
+            Component::CurDir => {}
             _ => {
                 return Err(
-                    "Paths stay inside the project - no leading slash, drive letter or “..”."
+                    "Paths stay inside the project — no leading slash, drive letter or “..”."
                         .to_string(),
                 );
             }
@@ -470,21 +651,34 @@ pub fn create_entry(root: &str, relative_path: &str, kind: &str) -> Result<Saved
     for part in &parts {
         target.push(part);
     }
-    if target.exists() {
-        return Err("Something already exists at that path.".to_string());
+    // symlink_metadata, not exists(): a broken symlink still occupies
+    // the name, and create_new would fail with a much worse sentence.
+    if let Ok(existing) = fs::symlink_metadata(&target) {
+        let what = if existing.is_dir() { "folder" } else { "file" };
+        return Err(format!("A {what} already exists at “{}”.", parts.join("/")));
     }
 
-    // The nearest existing ancestor must still be inside the project.
-    // Checking this before creating anything means a symlinked folder
-    // cannot be used to write outside it.
+    // The nearest existing ancestor must still be a folder inside the
+    // project. Checking this before creating anything means a symlinked
+    // folder cannot be used to write outside it, and a file standing
+    // where a folder needs to go gets named plainly.
     let mut ancestor = target.parent().map(Path::to_path_buf);
     while let Some(candidate) = ancestor.clone() {
-        if candidate.exists() {
+        if fs::symlink_metadata(&candidate).is_ok() {
             break;
         }
         ancestor = candidate.parent().map(Path::to_path_buf);
     }
     if let Some(ancestor) = ancestor {
+        if !ancestor.is_dir() {
+            return Err(format!(
+                "“{}” is a file, so nothing can be created inside it.",
+                ancestor
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| ancestor.to_string_lossy().into_owned())
+            ));
+        }
         let resolved = fs::canonicalize(&ancestor)
             .map_err(|_| "Velora could not resolve that folder.".to_string())?;
         if !resolved.starts_with(&root_canonical) {
@@ -512,6 +706,96 @@ pub fn create_entry(root: &str, relative_path: &str, kind: &str) -> Result<Saved
 
     Ok(SavedFile {
         path: target.to_string_lossy().into_owned(),
+        size: 0,
+    })
+}
+
+/// Resolve a target inside the project and refuse the project itself:
+/// renaming or deleting the folder Velora has open is never what a click
+/// in the tree meant.
+fn resolve_entry(root: &str, path: &str) -> Result<PathBuf, String> {
+    let root_canonical = canonical_root(root)?;
+    let target = resolve_inside(root, path)?;
+    if target == root_canonical {
+        return Err("That is the project folder itself, so Velora will not touch it.".to_string());
+    }
+    Ok(target)
+}
+
+pub fn rename_entry(root: &str, path: &str, new_name: &str) -> Result<SavedFile, String> {
+    let new_name = new_name.trim();
+    // A rename changes one name, in place. Moving a file to another
+    // folder is a different operation and deserves its own honest UI.
+    if new_name.contains(['/', '\\']) {
+        return Err(
+            "A new name is a single name, without slashes. Velora renames in place; it does not move files yet."
+                .to_string(),
+        );
+    }
+    validate_plain_name(new_name)?;
+    let target = resolve_entry(root, path)?;
+
+    // Work with the path as the interface knows it, not the canonical
+    // one: on Windows the canonical form grows a `\\?\` prefix that has
+    // no business in a file tree or a terminal prompt.
+    let display = PathBuf::from(path);
+    let old_name = display
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if old_name == new_name {
+        return Err(format!("It is already called “{new_name}”."));
+    }
+    let Some(parent) = display.parent() else {
+        return Err("That path has no parent folder to rename it inside.".to_string());
+    };
+    let destination = parent.join(new_name);
+    if fs::symlink_metadata(&destination).is_ok() {
+        // On a case-insensitive filesystem the destination of a
+        // case-only rename is the file itself. That one is allowed;
+        // anything else occupying the name is not.
+        let same_file = fs::canonicalize(&destination)
+            .map(|resolved| resolved == target)
+            .unwrap_or(false);
+        if !same_file {
+            return Err(format!(
+                "Something called “{new_name}” already exists in that folder."
+            ));
+        }
+    }
+
+    let size = if target.is_file() {
+        fs::metadata(&target).map(|m| m.len()).unwrap_or(0)
+    } else {
+        0
+    };
+    fs::rename(&display, &destination).map_err(|error| {
+        format!("Velora could not rename it: {error}. A running program may have it open.")
+    })?;
+    Ok(SavedFile {
+        path: destination.to_string_lossy().into_owned(),
+        size,
+    })
+}
+
+pub fn delete_entry(root: &str, path: &str) -> Result<SavedFile, String> {
+    let target = resolve_entry(root, path)?;
+    let display = PathBuf::from(path);
+    // A symlink is deleted as a link, never followed into whatever it
+    // points at — the scan skips links, but a stale tree might offer one.
+    let is_link = fs::symlink_metadata(&display)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false);
+    let result = if is_link || !target.is_dir() {
+        fs::remove_file(&display)
+    } else {
+        fs::remove_dir_all(&display)
+    };
+    result.map_err(|error| {
+        format!("Velora could not delete it: {error}. A running program may have it open.")
+    })?;
+    Ok(SavedFile {
+        path: path.to_string(),
         size: 0,
     })
 }
@@ -552,6 +836,43 @@ fn preview_around(line: &str, match_column: usize) -> String {
     preview
 }
 
+/// The byte offset of a match in one line, without allocating a copy of
+/// the line to look at. The old search lowercased every line of every
+/// file even when nothing matched, which was most of its cost after the
+/// scan itself.
+///
+/// An ASCII query can be matched on raw bytes even inside UTF-8 text,
+/// because no continuation byte ever looks like ASCII. A query with real
+/// Unicode in it keeps the careful lowercasing path.
+fn find_in_line(line: &str, query: &str, lowered: &str, case_sensitive: bool) -> Option<usize> {
+    if case_sensitive {
+        return line.find(query);
+    }
+    if !query.is_ascii() {
+        // Lowercasing can change byte lengths, so the offset found in
+        // the lowered line is only trusted when it lands on a character
+        // boundary of the original; otherwise the match is skipped
+        // rather than reported at a wrong column.
+        let haystack = line.to_lowercase();
+        let found = haystack.find(lowered)?;
+        return line.is_char_boundary(found).then_some(found);
+    }
+    let (haystack, needle) = (line.as_bytes(), query.as_bytes());
+    if needle.is_empty() || needle.len() > haystack.len() {
+        return None;
+    }
+    let first = needle[0].to_ascii_lowercase();
+    haystack
+        .iter()
+        .enumerate()
+        .filter(|(_, byte)| byte.to_ascii_lowercase() == first)
+        .map(|(index, _)| index)
+        .find(|&index| {
+            haystack.len() - index >= needle.len()
+                && haystack[index..index + needle.len()].eq_ignore_ascii_case(needle)
+        })
+}
+
 pub fn search_workspace(
     root: &str,
     query: &str,
@@ -569,11 +890,7 @@ pub fn search_workspace(
     let mut files = Vec::new();
     collect_files(&workspace.tree, &mut files);
 
-    let needle = if case_sensitive {
-        query.to_string()
-    } else {
-        query.to_lowercase()
-    };
+    let lowered = query.to_lowercase();
     let mut hits = Vec::new();
     let mut files_searched = 0_usize;
     let mut truncated = false;
@@ -597,17 +914,12 @@ pub fn search_workspace(
         files_searched += 1;
 
         for (index, line) in content.lines().enumerate() {
-            let haystack = if case_sensitive {
-                line.to_string()
-            } else {
-                line.to_lowercase()
-            };
-            let Some(found) = haystack.find(&needle) else {
+            let Some(found) = find_in_line(line, query, &lowered, case_sensitive) else {
                 continue;
             };
             // Columns are counted in characters, the way the editor counts
             // them, not in bytes.
-            let column = haystack[..found].chars().count() + 1;
+            let column = line[..found].chars().count() + 1;
             hits.push(SearchHit {
                 path: path.clone(),
                 line: index + 1,
@@ -630,87 +942,11 @@ pub fn search_workspace(
 }
 
 // ---------------------------------------------------------------------------
-// Git, read-only
-// ---------------------------------------------------------------------------
-
-fn run_git(root: &Path, args: &[&str]) -> Option<String> {
-    let mut command = Command::new("git");
-    command.arg("-C").arg(root).args(args);
-    // Without this, every git call flashes a console window on Windows.
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    let output = command.output().ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    Some(String::from_utf8_lossy(&output.stdout).into_owned())
-}
-
-/// Ask the system git where things stand. Velora only ever reads: there is
-/// no code path here that stages, commits, or changes a branch.
-pub fn git_status(root: &str) -> Result<GitStatus, String> {
-    let root = canonical_root(root)?;
-    let inside = run_git(&root, &["rev-parse", "--is-inside-work-tree"]);
-    if inside.as_deref().map(str::trim) != Some("true") {
-        return Ok(GitStatus {
-            is_repository: false,
-            branch: None,
-            entries: Vec::new(),
-        });
-    }
-
-    // symbolic-ref still answers on a brand-new repository with no commits,
-    // where rev-parse would not.
-    let branch = run_git(&root, &["symbolic-ref", "--short", "HEAD"])
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .or_else(|| {
-            run_git(&root, &["rev-parse", "--abbrev-ref", "HEAD"])
-                .map(|value| value.trim().to_string())
-                .filter(|value| !value.is_empty() && value != "HEAD")
-        });
-
-    let porcelain = run_git(
-        &root,
-        &["status", "--porcelain=v1", "--untracked-files=normal"],
-    )
-    .unwrap_or_default();
-
-    let mut entries = Vec::new();
-    for line in porcelain.lines() {
-        if entries.len() >= MAX_GIT_ENTRIES {
-            break;
-        }
-        // "XY path" - two status characters, a space, then the path. The
-        // leading space in " M src/App.tsx" is meaningful, which is why
-        // run_git returns its output untrimmed.
-        if line.len() < 4 || !line.is_char_boundary(2) || !line.is_char_boundary(3) {
-            continue;
-        }
-        let status = line[..2].to_string();
-        let path = line[3..].trim().trim_matches('"').to_string();
-        if path.is_empty() {
-            continue;
-        }
-        entries.push(GitEntry { status, path });
-    }
-
-    Ok(GitStatus {
-        is_repository: true,
-        branch,
-        entries,
-    })
-}
-
-// ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
 
@@ -718,10 +954,10 @@ mod tests {
 
     /// A throwaway project on disk, so the tests exercise real filesystem
     /// behaviour rather than a pretend one.
-    struct TempProject(PathBuf);
+    pub(crate) struct TempProject(pub(crate) PathBuf);
 
     impl TempProject {
-        fn new() -> Self {
+        pub(crate) fn new() -> Self {
             let id = COUNTER.fetch_add(1, AtomicOrdering::SeqCst);
             let root =
                 std::env::temp_dir().join(format!("velora-core-test-{}-{id}", std::process::id()));
@@ -730,7 +966,7 @@ mod tests {
             Self(root)
         }
 
-        fn write(&self, relative: &str, content: &[u8]) -> PathBuf {
+        pub(crate) fn write(&self, relative: &str, content: &[u8]) -> PathBuf {
             let path = self.0.join(relative);
             if let Some(parent) = path.parent() {
                 fs::create_dir_all(parent).expect("parent");
@@ -739,7 +975,7 @@ mod tests {
             path
         }
 
-        fn root(&self) -> String {
+        pub(crate) fn root(&self) -> String {
             self.0.to_string_lossy().into_owned()
         }
     }
@@ -869,11 +1105,115 @@ mod tests {
     }
 
     #[test]
-    fn a_plain_folder_is_reported_as_not_a_repository() {
+    fn creation_refuses_names_windows_would_refuse() {
         let project = TempProject::new();
-        project.write("a.txt", b"a");
-        let status = git_status(&project.root()).expect("git status");
-        assert!(!status.is_repository);
-        assert!(status.entries.is_empty());
+        for bad in [
+            "CON",
+            "con.txt",
+            "COM1.rs",
+            "what?.txt",
+            "a:b.txt",
+            "trailing.",
+            "notes/",
+        ] {
+            assert!(
+                create_entry(&project.root(), bad, "file").is_err(),
+                "{bad} should be refused as a file"
+            );
+        }
+        // A folder, though, is exactly what a trailing slash asks for.
+        assert!(create_entry(&project.root(), "docs/guides/", "directory").is_ok());
+        // Backslashes and a leading ./ mean what a person means by them.
+        let nested = create_entry(&project.root(), r".\src\deep\Card.tsx", "file")
+            .expect("nested with backslashes");
+        assert!(Path::new(&nested.path).is_file());
+        assert!(project.0.join("src/deep/Card.tsx").is_file());
+        // A file standing where a folder needs to go gets named.
+        project.write("blocker", b"x");
+        let error = create_entry(&project.root(), "blocker/inner.txt", "file")
+            .expect_err("file in the way");
+        assert!(error.contains("blocker"), "{error}");
+    }
+
+    #[test]
+    fn renaming_stays_in_place_and_inside_the_project() {
+        let project = TempProject::new();
+        let path = project.write("src/old.ts", b"content");
+        let path = path.to_string_lossy().into_owned();
+
+        let renamed = rename_entry(&project.root(), &path, "new.ts").expect("rename");
+        assert!(project.0.join("src/new.ts").is_file());
+        assert_eq!(renamed.size, 7);
+        assert!(renamed.path.ends_with("new.ts"));
+
+        // No moving, no clobbering, no renaming the project itself.
+        project.write("src/other.ts", b"other");
+        assert!(rename_entry(&project.root(), &renamed.path, "../escaped.ts").is_err());
+        assert!(rename_entry(&project.root(), &renamed.path, "sub/name.ts").is_err());
+        assert!(rename_entry(&project.root(), &renamed.path, "other.ts").is_err());
+        assert!(rename_entry(&project.root(), &renamed.path, "new.ts").is_err());
+        assert!(rename_entry(&project.root(), &renamed.path, "NUL").is_err());
+        assert!(rename_entry(&project.root(), &project.root(), "elsewhere").is_err());
+
+        let outside = TempProject::new();
+        let secret = outside.write("secret.txt", b"private");
+        assert!(rename_entry(&project.root(), &secret.to_string_lossy(), "stolen.txt").is_err());
+        assert!(secret.is_file());
+    }
+
+    #[test]
+    fn deleting_removes_trees_but_never_the_project_or_outside() {
+        let project = TempProject::new();
+        project.write("build/out/app.js", b"x");
+        project.write("keep.txt", b"x");
+        let build = project.0.join("build").to_string_lossy().into_owned();
+
+        let deleted = delete_entry(&project.root(), &build).expect("delete tree");
+        assert_eq!(deleted.size, 0);
+        assert!(!project.0.join("build").exists());
+        assert!(project.0.join("keep.txt").is_file());
+
+        assert!(delete_entry(&project.root(), &project.root()).is_err());
+        assert!(delete_entry(&project.root(), &build).is_err()); // already gone
+        let outside = TempProject::new();
+        let secret = outside.write("secret.txt", b"private");
+        assert!(delete_entry(&project.root(), &secret.to_string_lossy()).is_err());
+        assert_eq!(fs::read_to_string(&secret).expect("untouched"), "private");
+    }
+
+    #[test]
+    fn wildcard_backtracking_handles_greedy_stars() {
+        assert!(wildcard_match("*.min.js", "a.min.min.js"));
+        assert!(wildcard_match("a*b*c", "aabbc"));
+        assert!(!wildcard_match("a*b*c", "aabbd"));
+        assert!(wildcard_match("**", ""));
+        assert!(!wildcard_match("?", ""));
+        assert!(wildcard_match("caf?.md", "café.md"));
+        // The shape that makes naive recursion hang.
+        assert!(!wildcard_match("*a*a*a*a*a*b", &"a".repeat(40)));
+    }
+
+    #[test]
+    fn ignore_rules_classify_without_changing_meaning() {
+        let rules = IgnoreRules::from_content(
+            "# comment\n*.log\nsecrets/\n.env\nsrc/generated/*.ts\ndocs/drafts\n!keep.log\n",
+        );
+        assert!(rules.ignores("debug.log", "src/debug.log"));
+        assert!(rules.ignores("secrets", "secrets"));
+        assert!(rules.ignores(".env", "app/.env"));
+        assert!(rules.ignores("api.ts", "src/generated/api.ts"));
+        assert!(!rules.ignores("api.ts", "other/generated/api.ts"));
+        assert!(rules.ignores("drafts", "docs/drafts"));
+        assert!(!rules.ignores("drafts", "notes/drafts"));
+        assert!(!rules.ignores("main.rs", "src/main.rs"));
+    }
+
+    #[test]
+    fn search_columns_survive_unicode_before_the_match() {
+        let project = TempProject::new();
+        project.write("a.ts", "// héllo VELORA here\n".as_bytes());
+        let result = search_workspace(&project.root(), "velora", false).expect("search");
+        assert_eq!(result.hits.len(), 1);
+        assert_eq!(result.hits[0].column, 10);
     }
 }

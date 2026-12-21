@@ -1,11 +1,11 @@
-import { loader } from "@monaco-editor/react";
 import * as monaco from "monaco-editor";
 import editorWorker from "monaco-editor/editor/editor.worker?worker";
 import jsonWorker from "monaco-editor/language/json/json.worker?worker";
 import cssWorker from "monaco-editor/language/css/css.worker?worker";
 import htmlWorker from "monaco-editor/language/html/html.worker?worker";
 import tsWorker from "monaco-editor/language/typescript/ts.worker?worker";
-import type { Accent, Settings } from "./types";
+import type { Settings } from "./types";
+import { ACCENT_HEX } from "./theme";
 
 /**
  * Monaco, bundled rather than fetched. Velora makes no network requests:
@@ -26,7 +26,6 @@ self.MonacoEnvironment = {
   },
 };
 
-loader.config({ monaco });
 
 // The TypeScript service has no view of the project on disk yet, so its
 // "cannot find module" complaints would be noise rather than help. Syntax
@@ -51,17 +50,10 @@ for (const defaults of [
   });
 }
 
-export const ACCENT_HEX: Record<Accent, { dark: string; light: string }> = {
-  iris: { dark: "9d8cff", light: "6a56d6" },
-  champagne: { dark: "eec27f", light: "a8761a" },
-  jade: { dark: "6fd3bd", light: "0e7c68" },
-  rose: { dark: "f0a8bc", light: "c0506f" },
-};
-
 /**
  * Velora's own editor themes. The ground colour matches the sheet the
  * editor sits on exactly, so there is no visible seam where the editor
- * begins - the sheet simply becomes code.
+ * begins — the sheet simply becomes code.
  */
 export function applyEditorTheme(settings: Settings): string {
   const dark = settings.theme === "dark";
@@ -159,6 +151,15 @@ export function applyEditorTheme(settings: Settings): string {
           "editorStickyScrollHover.background": "#1f2338",
           "editorError.foreground": "#f09090",
           "editorWarning.foreground": "#eec27f",
+          "diffEditor.insertedTextBackground": "#7fd1c026",
+          "diffEditor.removedTextBackground": "#e8a2b426",
+          "diffEditor.insertedLineBackground": "#7fd1c014",
+          "diffEditor.removedLineBackground": "#e8a2b414",
+          "diffEditorGutter.insertedLineBackground": "#7fd1c01f",
+          "diffEditorGutter.removedLineBackground": "#e8a2b41f",
+          "diffEditorOverview.insertedForeground": "#7fd1c099",
+          "diffEditorOverview.removedForeground": "#e8a2b499",
+          "diffEditor.border": "#ffffff14",
           focusBorder: "#00000000",
         }
       : {
@@ -195,6 +196,15 @@ export function applyEditorTheme(settings: Settings): string {
           "editorStickyScrollHover.background": "#f1eee4",
           "editorError.foreground": "#c0392b",
           "editorWarning.foreground": "#a8761a",
+          "diffEditor.insertedTextBackground": "#147a6826",
+          "diffEditor.removedTextBackground": "#c45c7826",
+          "diffEditor.insertedLineBackground": "#147a6812",
+          "diffEditor.removedLineBackground": "#c45c7812",
+          "diffEditorGutter.insertedLineBackground": "#147a681c",
+          "diffEditorGutter.removedLineBackground": "#c45c781c",
+          "diffEditorOverview.insertedForeground": "#147a6899",
+          "diffEditorOverview.removedForeground": "#c45c7899",
+          "diffEditor.border": "#2c2a3a14",
           focusBorder: "#00000000",
         },
   });

@@ -1,0 +1,573 @@
+//! A tiny static server for previews, and nothing more.
+//!
+//! HTML preview and Markdown images need relative paths to mean
+//! something — `../assets/logo.png`, `./style.css` — and the honest way
+//! to give them that is a real HTTP origin serving the project folder.
+//! So Velora runs one, on `127.0.0.1` only, on a port the operating
+//! system picks, behind a random token that is the first segment of
+//! every URL.
+//!
+//! The token matters even on localhost. Any program on the machine —
+//! and, through a browser, any website that guesses a port — can talk
+//! to 127.0.0.1, so the port alone must not be the key to someone's
+//! project. Without the token every request is a 404, which also keeps
+//! the server from confirming that it exists.
+//!
+//! This is `std::net` and threads on purpose. The job is GET and HEAD
+//! for files inside one folder; a web framework would bring an async
+//! runtime, a router and a dependency tree to do it, and Velora's core
+//! has stayed small by refusing exactly that trade. The one dependency
+//! is `getrandom`, because the token has to come from the operating
+//! system's random source and std doesn't offer one.
+
+use crate::core::{canonical_root, display_root};
+use serde::Serialize;
+use std::fs;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// Generous for images, fonts and the odd video, while still refusing
+/// to stream something absurd. Files are copied through in chunks, so
+/// this is a sanity bound, not a memory one.
+const MAX_PREVIEW_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_REQUEST_BYTES: usize = 16 * 1024;
+const MAX_CONNECTIONS: usize = 32;
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewServer {
+    /// `http://127.0.0.1:<port>/<token>/` — token included, trailing
+    /// slash included, so the interface only appends a relative path.
+    pub base_url: String,
+    pub port: u16,
+}
+
+struct Running {
+    root_canonical: PathBuf,
+    info: PreviewServer,
+    stop: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+#[derive(Default)]
+pub struct Preview {
+    running: Mutex<Option<Running>>,
+}
+
+fn new_token() -> Result<String, String> {
+    let mut bytes = [0_u8; 24];
+    getrandom::fill(&mut bytes)
+        .map_err(|_| "Velora couldn't get randomness from the operating system, so it won't start a preview server without a proper token.".to_string())?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+impl Preview {
+    /// Start serving a project, or keep serving it if that's already
+    /// happening. A different root replaces the old server outright —
+    /// old listener closed, new token, new port — so a URL from the
+    /// previous project can never quietly serve this one.
+    pub fn start(&self, root: &str) -> Result<PreviewServer, String> {
+        let root_canonical = canonical_root(root)?;
+        let mut running = self.running.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(current) = running.as_ref()
+            && current.root_canonical == root_canonical
+        {
+            return Ok(current.info.clone());
+        }
+        if let Some(previous) = running.take() {
+            stop_running(previous);
+        }
+
+        // Port 0 lets the operating system choose a free one. Nothing
+        // is configured, nothing collides with a dev server.
+        let listener = TcpListener::bind(("127.0.0.1", 0))
+            .map_err(|error| format!("Velora could not open a preview port: {error}"))?;
+        let port = listener
+            .local_addr()
+            .map_err(|error| format!("Velora could not read its preview port: {error}"))?
+            .port();
+        let token = new_token()?;
+        let info = PreviewServer {
+            base_url: format!("http://127.0.0.1:{port}/{token}/"),
+            port,
+        };
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let thread = {
+            let stop = Arc::clone(&stop);
+            let root_display = PathBuf::from(display_root(root));
+            let root_canonical = root_canonical.clone();
+            std::thread::spawn(move || {
+                let active = Arc::new(AtomicUsize::new(0));
+                for stream in listener.incoming() {
+                    if stop.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    let Ok(stream) = stream else { continue };
+                    if active.load(Ordering::SeqCst) >= MAX_CONNECTIONS {
+                        continue; // dropped, which closes it
+                    }
+                    active.fetch_add(1, Ordering::SeqCst);
+                    let active = Arc::clone(&active);
+                    let token = token.clone();
+                    let root_display = root_display.clone();
+                    let root_canonical = root_canonical.clone();
+                    std::thread::spawn(move || {
+                        let _ = handle(stream, &token, &root_display, &root_canonical);
+                        active.fetch_sub(1, Ordering::SeqCst);
+                    });
+                }
+                // The listener drops here, which frees the port.
+            })
+        };
+
+        *running = Some(Running {
+            root_canonical,
+            info: info.clone(),
+            stop,
+            thread: Some(thread),
+        });
+        Ok(info)
+    }
+
+    pub fn stop(&self) {
+        if let Some(previous) = self
+            .running
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        {
+            stop_running(previous);
+        }
+    }
+}
+
+fn stop_running(mut previous: Running) {
+    previous.stop.store(true, Ordering::SeqCst);
+    // The accept loop is blocked in incoming(); one connection to
+    // ourselves wakes it so it can see the flag and leave. Connection
+    // threads are short-lived and timed, so nothing here can keep the
+    // application alive past its exit.
+    let _ = TcpStream::connect(("127.0.0.1", previous.info.port));
+    if let Some(thread) = previous.thread.take() {
+        let _ = thread.join();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// One request
+// ---------------------------------------------------------------------------
+
+fn read_request_head(stream: &mut TcpStream) -> Option<String> {
+    let mut buffer = Vec::new();
+    let mut chunk = [0_u8; 2_048];
+    loop {
+        if buffer.windows(4).any(|w| w == b"\r\n\r\n") || buffer.len() >= MAX_REQUEST_BYTES {
+            break;
+        }
+        match stream.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(read) => buffer.extend_from_slice(&chunk[..read]),
+        }
+    }
+    let text = String::from_utf8_lossy(&buffer).into_owned();
+    text.lines().next().map(str::to_string)
+}
+
+fn respond(stream: &mut TcpStream, status: &str, content_type: &str, body: &[u8], head_only: bool) {
+    let header = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    let _ = stream.write_all(header.as_bytes());
+    if !head_only {
+        let _ = stream.write_all(body);
+    }
+    let _ = stream.flush();
+}
+
+fn not_found(stream: &mut TcpStream, head_only: bool) {
+    // One answer for a wrong token, a missing file and a path that
+    // tried to leave: the server confirms nothing it doesn't have to.
+    respond(
+        stream,
+        "404 Not Found",
+        "text/plain; charset=utf-8",
+        b"Not found.\n",
+        head_only,
+    );
+}
+
+/// Percent-decoding for a URL path. `+` stays a plus — that rule is for
+/// query strings, and files do have pluses in their names.
+fn percent_decode(path: &str) -> Option<String> {
+    let bytes = path.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            let hex = path.get(index + 1..index + 3)?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            index += 3;
+        } else {
+            out.push(bytes[index]);
+            index += 1;
+        }
+    }
+    if out.contains(&0) {
+        return None;
+    }
+    String::from_utf8(out).ok()
+}
+
+fn content_type(path: &Path) -> &'static str {
+    let extension = path
+        .extension()
+        .map(|ext| ext.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    match extension.as_str() {
+        "html" | "htm" => "text/html; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        // text/javascript, because nosniff plus a module script means
+        // the type has to be one browsers accept for modules.
+        "js" | "mjs" | "cjs" => "text/javascript; charset=utf-8",
+        "json" | "map" => "application/json; charset=utf-8",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "avif" => "image/avif",
+        "bmp" => "image/bmp",
+        "ico" => "image/x-icon",
+        "woff" => "font/woff",
+        "woff2" => "font/woff2",
+        "ttf" => "font/ttf",
+        "otf" => "font/otf",
+        "md" | "markdown" => "text/markdown; charset=utf-8",
+        "txt" => "text/plain; charset=utf-8",
+        "xml" => "application/xml; charset=utf-8",
+        "wasm" => "application/wasm",
+        "pdf" => "application/pdf",
+        "mp4" => "video/mp4",
+        "webm" => "video/webm",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        _ => "application/octet-stream",
+    }
+}
+
+/// Turn a URL path into a file inside the project, or nothing.
+///
+/// The token must be the first segment, every later component must be
+/// ordinary, and the canonical target must live inside the canonical
+/// root — the same rule as every other command, so `..`, encoded
+/// variants of it, and symlinks pointing out all end at the same 404.
+/// A folder serves its `index.html` when it has one and is otherwise
+/// simply not found; there is no listing to leak a project's shape.
+enum Resolved {
+    File(PathBuf),
+    /// A folder asked for without its trailing slash. Redirecting
+    /// matters: relative links inside the page resolve against the
+    /// URL, so `/docs` would look for styles in the wrong place.
+    AddSlash,
+}
+
+fn resolve(
+    token: &str,
+    root_display: &Path,
+    root_canonical: &Path,
+    url_path: &str,
+) -> Option<Resolved> {
+    let decoded = percent_decode(url_path)?;
+    let mut segments = decoded.split('/').filter(|segment| !segment.is_empty());
+    if segments.next()? != token {
+        return None;
+    }
+    let mut target = root_display.to_path_buf();
+    for segment in segments {
+        // One segment at a time, so a decoded %2F or a backslash can't
+        // smuggle in structure the component check didn't see.
+        if segment.contains('\\') {
+            return None;
+        }
+        let mut components = Path::new(segment).components();
+        match (components.next(), components.next()) {
+            (Some(Component::Normal(part)), None) => target.push(part),
+            (Some(Component::CurDir), None) => {}
+            _ => return None,
+        }
+    }
+
+    let resolved = fs::canonicalize(&target).ok()?;
+    if !resolved.starts_with(root_canonical) {
+        return None;
+    }
+    if resolved.is_dir() {
+        if !url_path.ends_with('/') {
+            return Some(Resolved::AddSlash);
+        }
+        let index = fs::canonicalize(resolved.join("index.html")).ok()?;
+        // index.html could itself be a symlink out of the project.
+        return (index.starts_with(root_canonical) && index.is_file())
+            .then_some(Resolved::File(index));
+    }
+    resolved.is_file().then_some(Resolved::File(resolved))
+}
+
+fn handle(
+    mut stream: TcpStream,
+    token: &str,
+    root_display: &Path,
+    root_canonical: &Path,
+) -> std::io::Result<()> {
+    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(30)))?;
+    let Some(request_line) = read_request_head(&mut stream) else {
+        return Ok(());
+    };
+    let mut parts = request_line.split_whitespace();
+    let (Some(method), Some(target)) = (parts.next(), parts.next()) else {
+        not_found(&mut stream, false);
+        return Ok(());
+    };
+    let head_only = match method {
+        "GET" => false,
+        "HEAD" => true,
+        _ => {
+            respond(
+                &mut stream,
+                "405 Method Not Allowed",
+                "text/plain; charset=utf-8",
+                b"Velora's preview server only serves GET and HEAD.\n",
+                false,
+            );
+            return Ok(());
+        }
+    };
+
+    // Query strings carry cache-busters, not meaning; no-store already
+    // does that job, so the path is all that counts.
+    let url_path = target.split(['?', '#']).next().unwrap_or_default();
+    let file = match resolve(token, root_display, root_canonical, url_path) {
+        Some(Resolved::File(file)) => file,
+        Some(Resolved::AddSlash) => {
+            let header = format!(
+                "HTTP/1.1 301 Moved Permanently\r\nLocation: {url_path}/\r\nContent-Length: 0\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+            );
+            stream.write_all(header.as_bytes())?;
+            return stream.flush();
+        }
+        None => {
+            not_found(&mut stream, head_only);
+            return Ok(());
+        }
+    };
+    let metadata = match fs::metadata(&file) {
+        Ok(metadata) if metadata.len() <= MAX_PREVIEW_BYTES => metadata,
+        _ => {
+            not_found(&mut stream, head_only);
+            return Ok(());
+        }
+    };
+
+    let header = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+        content_type(&file),
+        metadata.len()
+    );
+    stream.write_all(header.as_bytes())?;
+    if !head_only {
+        // Streamed, not loaded: a 40 MB image costs a buffer, not 40 MB.
+        let mut contents = fs::File::open(&file)?;
+        std::io::copy(&mut contents, &mut stream)?;
+    }
+    stream.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::tests::TempProject;
+
+    /// Raw HTTP over a TcpStream, so the tests need no client dependency
+    /// and see exactly what a browser would.
+    fn request(port: u16, method: &str, path: &str) -> (String, Vec<u8>) {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        write!(
+            stream,
+            "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        let mut raw = Vec::new();
+        stream.read_to_end(&mut raw).unwrap();
+        let split = raw
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+            .map(|at| at + 4)
+            .unwrap_or(raw.len());
+        (
+            String::from_utf8_lossy(&raw[..split]).into_owned(),
+            raw[split..].to_vec(),
+        )
+    }
+
+    fn token_path(info: &PreviewServer, relative: &str) -> String {
+        // baseUrl is http://127.0.0.1:port/token/ ; the path is from the
+        // third slash onward.
+        let after_scheme = info.base_url.split_once("://").unwrap().1;
+        let slash = after_scheme.find('/').unwrap();
+        format!("{}{}", &after_scheme[slash..], relative)
+    }
+
+    #[test]
+    fn files_serve_with_their_types_and_no_caching() {
+        let project = TempProject::new();
+        project.write("index.html", b"<h1>hi</h1>");
+        project.write("css/site.css", b"body{}");
+        project.write("app.mjs", b"export {}");
+        project.write("logo.svg", b"<svg/>");
+        project.write("photo.png", &[0x89, b'P', b'N', b'G']);
+        let preview = Preview::default();
+        let info = preview.start(&project.root()).expect("start");
+        assert!(info.base_url.starts_with("http://127.0.0.1:"));
+        assert!(info.base_url.ends_with('/'));
+
+        for (path, kind) in [
+            ("index.html", "text/html"),
+            ("css/site.css", "text/css"),
+            ("app.mjs", "text/javascript"),
+            ("logo.svg", "image/svg+xml"),
+            ("photo.png", "image/png"),
+        ] {
+            let (head, body) = request(info.port, "GET", &token_path(&info, path));
+            assert!(head.contains("200 OK"), "{path}: {head}");
+            assert!(head.contains(kind), "{path}: {head}");
+            assert!(head.contains("Cache-Control: no-store"), "{path}");
+            assert!(!body.is_empty(), "{path}");
+        }
+
+        // Reload-on-save: the second read is the new file.
+        project.write("index.html", b"<h1>changed</h1>");
+        let (_, body) = request(info.port, "GET", &token_path(&info, "index.html?v=2"));
+        assert_eq!(body, b"<h1>changed</h1>");
+
+        // HEAD answers with headers only.
+        let (head, body) = request(info.port, "HEAD", &token_path(&info, "index.html"));
+        assert!(head.contains("Content-Length: 16"), "{head}");
+        assert!(body.is_empty());
+
+        let (head, _) = request(info.port, "POST", &token_path(&info, "index.html"));
+        assert!(head.contains("405"), "{head}");
+        preview.stop();
+    }
+
+    #[test]
+    fn the_token_and_the_project_boundary_are_both_real() {
+        let project = TempProject::new();
+        project.write("index.html", b"<h1>hi</h1>");
+        project.write("sub/page.html", b"page");
+        let outside = TempProject::new();
+        outside.write("secret.txt", b"private");
+        let preview = Preview::default();
+        let info = preview.start(&project.root()).expect("start");
+
+        for path in [
+            "/index.html".to_string(),
+            "/wrongtoken/index.html".to_string(),
+            "/".to_string(),
+            token_path(&info, "../secret.txt"),
+            token_path(&info, "sub/../../secret.txt"),
+            token_path(&info, "%2e%2e/secret.txt"),
+            token_path(&info, "..%2fsecret.txt"),
+            token_path(&info, "missing.html"),
+            token_path(&info, "sub/"), // a folder with no index, no listing
+        ] {
+            let (head, body) = request(info.port, "GET", &path);
+            assert!(head.contains("404"), "{path}: {head}");
+            assert!(
+                !String::from_utf8_lossy(&body).contains("private"),
+                "{path}"
+            );
+        }
+        preview.stop();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_cannot_smuggle_files_in() {
+        let project = TempProject::new();
+        project.write("index.html", b"hi");
+        let outside = TempProject::new();
+        let secret = outside.write("secret.txt", b"private");
+        std::os::unix::fs::symlink(&secret, project.0.join("linked.txt")).unwrap();
+        std::os::unix::fs::symlink(&outside.0, project.0.join("linked-dir")).unwrap();
+        let preview = Preview::default();
+        let info = preview.start(&project.root()).expect("start");
+        for path in ["linked.txt", "linked-dir/secret.txt"] {
+            let (head, _) = request(info.port, "GET", &token_path(&info, path));
+            assert!(head.contains("404"), "{path}: {head}");
+        }
+        preview.stop();
+    }
+
+    #[test]
+    fn folders_serve_their_index_and_names_decode() {
+        let project = TempProject::new();
+        project.write("index.html", b"root page");
+        project.write("docs/index.html", b"docs page");
+        project.write("my file + notes.md", b"# notes");
+        let preview = Preview::default();
+        let info = preview.start(&project.root()).expect("start");
+
+        let (_, body) = request(info.port, "GET", &token_path(&info, ""));
+        assert_eq!(body, b"root page");
+        let (_, body) = request(info.port, "GET", &token_path(&info, "docs/"));
+        assert_eq!(body, b"docs page");
+        // Without the slash, a redirect keeps relative links honest.
+        let (head, _) = request(info.port, "GET", &token_path(&info, "docs"));
+        assert!(head.contains("301"), "{head}");
+        assert!(head.contains("/docs/"), "{head}");
+        let (head, body) = request(
+            info.port,
+            "GET",
+            &token_path(&info, "my%20file%20+%20notes.md"),
+        );
+        assert!(head.contains("text/markdown"), "{head}");
+        assert_eq!(body, b"# notes");
+        preview.stop();
+    }
+
+    #[test]
+    fn starting_twice_is_idempotent_and_a_new_root_replaces() {
+        let first = TempProject::new();
+        first.write("index.html", b"first");
+        let second = TempProject::new();
+        second.write("index.html", b"second");
+        let preview = Preview::default();
+
+        let info = preview.start(&first.root()).expect("start");
+        let again = preview.start(&first.root()).expect("start again");
+        assert_eq!(info.base_url, again.base_url);
+
+        let moved = preview.start(&second.root()).expect("new root");
+        assert_ne!(info.base_url, moved.base_url);
+        let (_, body) = request(moved.port, "GET", &token_path(&moved, "index.html"));
+        assert_eq!(body, b"second");
+        // The old listener is really gone, not just forgotten. (The port
+        // could in principle be reused by the new server; only assert
+        // when it wasn't.)
+        if moved.port != info.port {
+            assert!(TcpStream::connect(("127.0.0.1", info.port)).is_err());
+        }
+        preview.stop();
+        preview.stop(); // stopping twice is fine
+    }
+}
