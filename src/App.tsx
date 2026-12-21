@@ -1639,18 +1639,18 @@ export default function App() {
           primaryLabel: "Close with recovery copies",
           secondaryLabel: "Stay in Velora",
           onPrimary: async () => {
-            await flushBackups();
+            await Promise.race([flushBackups(), new Promise<void>((resolve) => window.setTimeout(resolve, 2500))]);
             setConfirm(null);
             closingRef.current = true;
-            await getCurrentWindow().close();
+            await getCurrentWindow().destroy();
           },
           onSecondary: () => setConfirm(null),
         });
         return;
       }
-      await flushBackups();
+      await Promise.race([flushBackups(), new Promise<void>((resolve) => window.setTimeout(resolve, 2500))]);
       closingRef.current = true;
-      await getCurrentWindow().close();
+      await getCurrentWindow().destroy();
     }).then((dispose) => { unlisten = dispose; });
     return () => unlisten?.();
   }, []);
