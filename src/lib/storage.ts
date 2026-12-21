@@ -1,4 +1,4 @@
-import {
+﻿import {
   DEFAULT_SETTINGS,
   RecentProjectsSchema,
   SettingsSchema,
@@ -29,7 +29,7 @@ function write(key: string, value: unknown): void {
 
 export function loadSettings(): Settings {
   const parsed = SettingsSchema.safeParse(readJson(SETTINGS_KEY) ?? {});
-  return parsed.success ? parsed.data : DEFAULT_SETTINGS;
+  return parsed.success ? { ...parsed.data, theme: "dark" } : DEFAULT_SETTINGS;
 }
 
 export function saveSettings(settings: Settings): void {
@@ -67,7 +67,7 @@ export function forgetProject(
 export const SCRATCH_SEED = `# Scratch
 
 A quiet page that lives inside Velora. Notes, a function you are
-thinking through, a plan for the evening — write it here, press
+thinking through, a plan for the evening â€” write it here, press
 Ctrl+S, and it will still be here next time.
 
 Nothing on this page touches your projects.

@@ -73,6 +73,7 @@
 }
 
 :root[data-accent="custom"] { --accent: var(--custom-accent, #c8c8c8); --accent-deep: color-mix(in srgb, var(--accent) 78%, #000); --accent-soft: color-mix(in srgb, var(--accent) 18%, transparent); --accent-ink: #111; }
+:root[data-accent="custom"] { --canvas: var(--custom-background, #101010); --ink: var(--custom-text, #f4f4f4); --sheet: var(--custom-surface, #292929); --glass-solid: var(--custom-surface, #292929); }
 :root[data-theme="light"][data-accent="custom"] { --accent-deep: color-mix(in srgb, var(--accent) 70%, #000); --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent); --accent-ink: #fff; }
 
 /* Accents ------------------------------------------------------------ */

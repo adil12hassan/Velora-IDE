@@ -306,6 +306,10 @@ export default function App() {
     document.documentElement.dataset.theme = settings.theme;
     document.documentElement.dataset.accent = settings.accent;
     document.documentElement.style.setProperty("--custom-accent", settings.customAccent);
+    document.documentElement.style.setProperty("--custom-background", settings.customBackground);
+    document.documentElement.style.setProperty("--custom-text", settings.customText);
+    document.documentElement.style.setProperty("--custom-surface", settings.customSurface);
+    document.documentElement.style.zoom = `${settings.uiZoom}%`;
     saveSettings(settings);
     // Monaco and the terminal read these settings themselves, in their
     // own lazy chunks, so the studio shell never imports either engine.
@@ -1210,6 +1214,18 @@ export default function App() {
       return;
     }
     if (inTerminal) return;
+    if (mod && (key === "-" || key === "_")) {
+      take(() => setSettings((current) => ({ ...current, uiZoom: Math.max(70, current.uiZoom - 10) })));
+      return;
+    }
+    if (mod && (key === "+" || key === "=")) {
+      take(() => setSettings((current) => ({ ...current, uiZoom: Math.min(150, current.uiZoom + 10) })));
+      return;
+    }
+    if (mod && key === "0") {
+      take(() => setSettings((current) => ({ ...current, uiZoom: 100 })));
+      return;
+    }
     if (!mod || palette || showSettings || confirm) return;
 
     if (key === "k") take(() => setPalette("commands"));
@@ -1456,21 +1472,6 @@ export default function App() {
     setSideView(view);
     if (view === "git" && workspace) void refreshGit(workspace.path, true);
   };
-
-  const suggested = useMemo(() => {
-    const wanted = ["README.md", "package.json", "Cargo.toml", "src/App.tsx", "src/main.tsx", "src-tauri/src/lib.rs", "index.html", "tsconfig.json"];
-    if (!workspace) return [];
-    const found = wanted.flatMap((name) => {
-      const file = allFiles.find(
-        (item) =>
-          item.path.replace(/\\/g, "/").endsWith(`/${name}`) || item.name === name,
-      );
-      return file ? [file] : [];
-    });
-    return found
-      .filter((file, index, list) => list.indexOf(file) === index)
-      .slice(0, 5);
-  }, [workspace, allFiles]);
 
   const isMarkdown = Boolean(
     active && ["md", "markdown", "mdx"].includes(extensionOf(active.name)),
@@ -2226,51 +2227,16 @@ export default function App() {
                 {!active && !diffView && (
                   <div className="min-w-0 flex-1">
                     {workspace ? (
-                      <div className="flex h-full flex-col items-center justify-center px-10 text-center">
-                        <p className="eyebrow">{workspace.fileCount.toLocaleString()} files, scanned in Rust</p>
-                        <h2
-                          className="font-display mt-3 max-w-[560px] text-ink"
-                          style={{ fontSize: 42, fontWeight: 520, lineHeight: 1.08, letterSpacing: "-0.012em" }}
-                        >
-                          {workspace.name} is open.
-                          <br />
-                          <span className="text-ink3 italic" style={{ fontWeight: 440 }}>
-                            Where shall we start?
-                          </span>
-                        </h2>
-                        <div className="mt-8 flex flex-wrap justify-center gap-2.5">
-                          <button type="button" className="btn-primary" onClick={() => setPalette("files")}>
-                            <Search size={15} /> Open a file
-                            <span className="kbd !bg-black/15 !text-inherit">Ctrl P</span>
-                          </button>
-                          <button type="button" className="btn-quiet" onClick={() => showSide("search")}>
-                            Search the project
-                          </button>
-                          <button type="button" className="btn-quiet" onClick={() => requestCreate("file")}>
-                            <FilePlus2 size={14} /> New file
-                          </button>
-                        </div>
-                        {suggested.length > 0 && (
-                          <div className="mt-12 w-full max-w-[440px] text-left">
-                            <p className="eyebrow text-center">Likely places to begin</p>
-                            <div className="mt-3 space-y-1">
-                              {suggested.map((file) => (
-                                <button
-                                  key={file.path}
-                                  type="button"
-                                  onClick={() => void openFile(file.path, undefined, 1, true)}
-                                  className="flex w-full items-center gap-3 rounded-2xl border border-transparent px-4 py-2.5 text-left transition-all hover:border-line hover:bg-glass-soft"
-                                >
-                                  <span aria-hidden className="h-2 w-2 flex-none rounded-full" style={{ background: dotColour(file.name) }} />
-                                  <span className="text-[13px] font-[580] text-ink">{file.name}</span>
-                                  <span className="min-w-0 flex-1 truncate text-right text-[11px] text-ink3">
-                                    {file.path.replace(/\\/g, "/").split("/").slice(-3).join("/")}
-                                  </span>
-                                </button>
-                              ))}
-                            </div>
+                      <div className="flex h-full items-center justify-center px-8">
+                        <div className="glass-card w-full max-w-lg rounded-[28px] p-8 text-center">
+                          <p className="eyebrow">{workspace.name}</p>
+                          <h2 className="font-display mt-3 text-3xl text-ink">Ready when you are.</h2>
+                          <p className="mt-3 text-sm text-ink3">Open a file from the project, or start a new one.</p>
+                          <div className="mt-6 flex justify-center gap-2">
+                            <button type="button" className="btn-primary" onClick={() => requestCreate("file")}><FilePlus2 size={14} /> New file</button>
+                            <button type="button" className="btn-quiet" onClick={() => setPalette("files")}><Search size={15} /> Open a file</button>
                           </div>
-                        )}
+                        </div>
                       </div>
                     ) : (
                       <Welcome

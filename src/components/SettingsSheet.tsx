@@ -1,4 +1,4 @@
-import { Check, Moon, Sun, X } from "lucide-react";
+import { Check, Moon, X } from "lucide-react";
 import type { Accent, CoreInfo, Settings } from "../lib/types";
 import { VeloraMark } from "./Logo";
 
@@ -59,32 +59,15 @@ export function SettingsSheet({
           <section className="mt-4">
             <p className="eyebrow">Light</p>
             <div className="mt-3 grid grid-cols-2 gap-3">
-              <ThemeCard
-                label="Evening"
-                hint="Deep ink, aurora light"
-                icon={<Moon size={15} />}
-                on={settings.theme === "dark"}
-                onClick={() => set("theme", "dark")}
-                preview="linear-gradient(150deg,#2a2f52 0%,#14172a 55%,#0c0e18 100%)"
-                sheet="#1c2038"
-                lines={["#9d8cff", "#a8dcb8", "#5a5474"]}
-              />
-              <ThemeCard
-                label="Morning"
-                hint="Warm paper, soft colour"
-                icon={<Sun size={15} />}
-                on={settings.theme === "light"}
-                onClick={() => set("theme", "light")}
-                preview="linear-gradient(150deg,#d8cff5 0%,#f0e6da 55%,#e6e2d8 100%)"
-                sheet="#fdfcf8"
-                lines={["#6a56d6", "#1e7a4a", "#c2bccd"]}
-              />
+              <ThemeCard label="Monochrome" hint="Black, white, and your custom colors" icon={<Moon size={15} />} on onClick={() => set("theme", "dark")} preview="linear-gradient(150deg,#343434,#101010)" sheet="#242424" lines={["#ddd", "#999", "#555"]} />
             </div>
           </section>
 
           <section className="mt-7">
-            <p className="eyebrow">Accent</p>
-            <label className="mt-3 flex items-center justify-between rounded-3xl border border-line bg-glass-soft px-4 py-3 text-[12px] text-ink2">Choose your own accent<input aria-label="Custom theme accent" type="color" value={settings.customAccent} onChange={(event) => set("customAccent", event.target.value)} className="h-9 w-12 cursor-pointer rounded-lg border-0 bg-transparent" /></label>
+            <p className="eyebrow">Your theme</p>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              {([['Background', 'customBackground'], ['Text', 'customText'], ['Surface', 'customSurface'], ['Accent', 'customAccent']] as const).map(([label, key]) => <label key={key} className="flex items-center justify-between rounded-2xl border border-line bg-glass-soft px-3 py-2.5 text-[12px] text-ink2">{label}<input aria-label={`Theme ${label.toLowerCase()} color`} type="color" value={settings[key]} onChange={(event) => set(key, event.target.value)} className="h-8 w-10 cursor-pointer rounded-lg border-0 bg-transparent" /></label>)}
+            </div>
             <div className="mt-3 flex gap-3">
               {ACCENTS.map((accent) => {
                 const on = settings.accent === accent.id;
@@ -119,6 +102,9 @@ export function SettingsSheet({
           <section className="mt-7">
             <p className="eyebrow">The editor</p>
             <div className="mt-3 overflow-hidden rounded-3xl border border-line bg-glass-soft">
+              <Row label="Interface zoom" hint={`${settings.uiZoom}% · Ctrl+- / Ctrl++ / Ctrl+0`}>
+                <div className="flex items-center gap-2"><button type="button" className="btn-quiet !px-3 !py-1" aria-label="Zoom out" onClick={() => set("uiZoom", Math.max(70, settings.uiZoom - 10))}>−</button><span className="min-w-10 text-center text-xs tabular-nums text-ink2">{settings.uiZoom}%</span><button type="button" className="btn-quiet !px-3 !py-1" aria-label="Zoom in" onClick={() => set("uiZoom", Math.min(150, settings.uiZoom + 10))}>+</button><button type="button" className="btn-quiet !px-3 !py-1" onClick={() => set("uiZoom", 100)}>Reset</button></div>
+              </Row>
               <Row label="Code size" hint={`${settings.fontSize} pt · JetBrains Mono`}>
                 <div className="flex items-center gap-3">
                   <span className="text-[11px] text-ink3">A</span>
