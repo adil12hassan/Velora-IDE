@@ -305,6 +305,7 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = settings.theme;
     document.documentElement.dataset.accent = settings.accent;
+    document.documentElement.style.setProperty("--custom-accent", settings.customAccent);
     saveSettings(settings);
     // Monaco and the terminal read these settings themselves, in their
     // own lazy chunks, so the studio shell never imports either engine.
@@ -742,18 +743,18 @@ export default function App() {
           current.some((doc) => doc.path === path)
             ? current
             : [
-                ...current,
-                {
-                  path,
-                  name,
-                  source: "disk" as const,
-                  dirty: false,
-                  language: languageFor(name),
-                  size: file.size,
-                  modifiedMs: file.modifiedMs,
-                  lineEnding: file.lineEnding,
-                },
-              ],
+              ...current,
+              {
+                path,
+                name,
+                source: "disk" as const,
+                dirty: false,
+                language: languageFor(name),
+                size: file.size,
+                modifiedMs: file.modifiedMs,
+                lineEnding: file.lineEnding,
+              },
+            ],
         );
         setActivePath(path);
         if (line) setJumpRequest({ path, line, column });
@@ -1025,9 +1026,9 @@ export default function App() {
     (baseUrl: string, path: string) =>
       workspace
         ? `${baseUrl}${relativePath(workspace.path, path)
-            .split("/")
-            .map(encodeURIComponent)
-            .join("/")}`
+          .split("/")
+          .map(encodeURIComponent)
+          .join("/")}`
         : baseUrl,
     [workspace],
   );
@@ -2104,20 +2105,6 @@ export default function App() {
             )}
 
             <div className="flex min-h-0 flex-1 flex-col">
-              {!active && workspace && !diffView && (
-                <div className="flex min-h-0 flex-1 items-center justify-center p-8">
-                  <div className="glass-card max-w-lg rounded-[28px] p-9 text-center">
-                    <p className="eyebrow">{workspace.name}</p>
-                    <h2 className="font-display mt-3 text-3xl text-ink">Ready when you are.</h2>
-                    <p className="mx-auto mt-3 max-w-sm text-sm leading-relaxed text-ink3">Choose a file from the project, or create something new to begin.</p>
-                    <div className="mt-6 flex justify-center gap-2">
-                      <button className="btn-primary" onClick={() => setCreateRequest({ kind: "file", nonce: ++nonce.current })}><FilePlus2 size={15} /> New file</button>
-                      <button className="btn-quiet" onClick={() => setPalette("files")}><Search size={15} /> Open a file</button>
-                    </div>
-                    <p className="mt-5 text-[11px] text-ink3">Extensions <span className="ml-1 rounded-full border border-line px-2 py-0.5">Coming soon</span></p>
-                  </div>
-                </div>
-              )}
               {diffView && (
                 <div className="anim-settle mx-4 mt-2 flex flex-none items-center gap-3 rounded-2xl border border-line bg-glass-soft px-3 py-2">
                   <button
@@ -2204,9 +2191,9 @@ export default function App() {
                         folder={
                           workspace && active.source === "disk"
                             ? relativePath(workspace.path, active.path)
-                                .split("/")
-                                .slice(0, -1)
-                                .join("/")
+                              .split("/")
+                              .slice(0, -1)
+                              .join("/")
                             : ""
                         }
                         onOpenExternal={openExternal}
@@ -2239,62 +2226,62 @@ export default function App() {
                 {!active && !diffView && (
                   <div className="min-w-0 flex-1">
                     {workspace ? (
-                <div className="flex h-full flex-col items-center justify-center px-10 text-center">
-                  <p className="eyebrow">{workspace.fileCount.toLocaleString()} files, scanned in Rust</p>
-                  <h2
-                    className="font-display mt-3 max-w-[560px] text-ink"
-                    style={{ fontSize: 42, fontWeight: 520, lineHeight: 1.08, letterSpacing: "-0.012em" }}
-                  >
-                    {workspace.name} is open.
-                    <br />
-                    <span className="text-ink3 italic" style={{ fontWeight: 440 }}>
-                      Where shall we start?
-                    </span>
-                  </h2>
-                  <div className="mt-8 flex flex-wrap justify-center gap-2.5">
-                    <button type="button" className="btn-primary" onClick={() => setPalette("files")}>
-                      <Search size={15} /> Open a file
-                      <span className="kbd !bg-black/15 !text-inherit">Ctrl P</span>
-                    </button>
-                    <button type="button" className="btn-quiet" onClick={() => showSide("search")}>
-                      Search the project
-                    </button>
-                    <button type="button" className="btn-quiet" onClick={() => requestCreate("file")}>
-                      <FilePlus2 size={14} /> New file
-                    </button>
-                  </div>
-                  {suggested.length > 0 && (
-                    <div className="mt-12 w-full max-w-[440px] text-left">
-                      <p className="eyebrow text-center">Likely places to begin</p>
-                      <div className="mt-3 space-y-1">
-                        {suggested.map((file) => (
-                          <button
-                            key={file.path}
-                            type="button"
-                            onClick={() => void openFile(file.path, undefined, 1, true)}
-                            className="flex w-full items-center gap-3 rounded-2xl border border-transparent px-4 py-2.5 text-left transition-all hover:border-line hover:bg-glass-soft"
-                          >
-                            <span aria-hidden className="h-2 w-2 flex-none rounded-full" style={{ background: dotColour(file.name) }} />
-                            <span className="text-[13px] font-[580] text-ink">{file.name}</span>
-                            <span className="min-w-0 flex-1 truncate text-right text-[11px] text-ink3">
-                              {file.path.replace(/\\/g, "/").split("/").slice(-3).join("/")}
-                            </span>
+                      <div className="flex h-full flex-col items-center justify-center px-10 text-center">
+                        <p className="eyebrow">{workspace.fileCount.toLocaleString()} files, scanned in Rust</p>
+                        <h2
+                          className="font-display mt-3 max-w-[560px] text-ink"
+                          style={{ fontSize: 42, fontWeight: 520, lineHeight: 1.08, letterSpacing: "-0.012em" }}
+                        >
+                          {workspace.name} is open.
+                          <br />
+                          <span className="text-ink3 italic" style={{ fontWeight: 440 }}>
+                            Where shall we start?
+                          </span>
+                        </h2>
+                        <div className="mt-8 flex flex-wrap justify-center gap-2.5">
+                          <button type="button" className="btn-primary" onClick={() => setPalette("files")}>
+                            <Search size={15} /> Open a file
+                            <span className="kbd !bg-black/15 !text-inherit">Ctrl P</span>
                           </button>
-                        ))}
+                          <button type="button" className="btn-quiet" onClick={() => showSide("search")}>
+                            Search the project
+                          </button>
+                          <button type="button" className="btn-quiet" onClick={() => requestCreate("file")}>
+                            <FilePlus2 size={14} /> New file
+                          </button>
+                        </div>
+                        {suggested.length > 0 && (
+                          <div className="mt-12 w-full max-w-[440px] text-left">
+                            <p className="eyebrow text-center">Likely places to begin</p>
+                            <div className="mt-3 space-y-1">
+                              {suggested.map((file) => (
+                                <button
+                                  key={file.path}
+                                  type="button"
+                                  onClick={() => void openFile(file.path, undefined, 1, true)}
+                                  className="flex w-full items-center gap-3 rounded-2xl border border-transparent px-4 py-2.5 text-left transition-all hover:border-line hover:bg-glass-soft"
+                                >
+                                  <span aria-hidden className="h-2 w-2 flex-none rounded-full" style={{ background: dotColour(file.name) }} />
+                                  <span className="text-[13px] font-[580] text-ink">{file.name}</span>
+                                  <span className="min-w-0 flex-1 truncate text-right text-[11px] text-ink3">
+                                    {file.path.replace(/\\/g, "/").split("/").slice(-3).join("/")}
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                       </div>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <Welcome
-                  desktop={isDesktop}
-                  recents={recents}
-                  onOpenFolder={() => void openFolder()}
-                  onOpenRecent={openRecent}
-                  onForgetRecent={(path) => setRecents((current) => forgetProject(current, path))}
-                  onScratch={openScratch}
-                  onCommands={() => setPalette("commands")}
-                />
+                    ) : (
+                      <Welcome
+                        desktop={isDesktop}
+                        recents={recents}
+                        onOpenFolder={() => void openFolder()}
+                        onOpenRecent={openRecent}
+                        onForgetRecent={(path) => setRecents((current) => forgetProject(current, path))}
+                        onScratch={openScratch}
+                        onCommands={() => setPalette("commands")}
+                      />
                     )}
                   </div>
                 )}
@@ -2479,27 +2466,27 @@ export default function App() {
 
       {palette && (
         <Suspense fallback={null}>
-        <Palette
-          mode={palette}
-          commands={commands}
-          files={allFiles}
-          root={workspace?.path ?? null}
-          onClose={() => setPalette(null)}
-          onOpenFile={(path) => void openFile(path, undefined, 1, true)}
-          onSwitchMode={setPalette}
-        />
+          <Palette
+            mode={palette}
+            commands={commands}
+            files={allFiles}
+            root={workspace?.path ?? null}
+            onClose={() => setPalette(null)}
+            onOpenFile={(path) => void openFile(path, undefined, 1, true)}
+            onSwitchMode={setPalette}
+          />
         </Suspense>
       )}
 
       {showSettings && (
         <Suspense fallback={null}>
-        <SettingsSheet
-          settings={settings}
-          core={core}
-          desktop={isDesktop}
-          onChange={setSettings}
-          onClose={() => setShowSettings(false)}
-        />
+          <SettingsSheet
+            settings={settings}
+            core={core}
+            desktop={isDesktop}
+            onChange={setSettings}
+            onClose={() => setShowSettings(false)}
+          />
         </Suspense>
       )}
 

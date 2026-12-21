@@ -13,28 +13,28 @@
 
 :root,
 :root[data-theme="dark"] {
-  --canvas: #0c0e18;
-  --ink: #f2f1f8;
-  --ink-2: rgba(232, 230, 246, 0.68);
-  --ink-3: rgba(232, 230, 246, 0.42);
-  --glass: rgba(30, 33, 52, 0.58);
-  --glass-strong: rgba(34, 38, 62, 0.9);
-  --glass-solid: #232740;
+  --canvas: #101010;
+  --ink: #f4f4f4;
+  --ink-2: rgba(240, 240, 240, 0.68);
+  --ink-3: rgba(240, 240, 240, 0.42);
+  --glass: rgba(38, 38, 38, 0.62);
+  --glass-strong: rgba(40, 40, 40, 0.94);
+  --glass-solid: #292929;
   --glass-soft: rgba(255, 255, 255, 0.055);
   --glass-hover: rgba(255, 255, 255, 0.09);
   --line: rgba(255, 255, 255, 0.09);
   --line-strong: rgba(255, 255, 255, 0.16);
-  --sheet: #151827;
+  --sheet: #191919;
   --sheet-edge: rgba(255, 255, 255, 0.1);
   --shadow-card: 0 24px 60px -18px rgba(0, 0, 0, 0.62), 0 4px 16px rgba(0, 0, 0, 0.3),
     inset 0 1px 0 rgba(255, 255, 255, 0.09);
   --shadow-float: 0 18px 44px -12px rgba(0, 0, 0, 0.6), 0 2px 10px rgba(0, 0, 0, 0.28),
     inset 0 1px 0 rgba(255, 255, 255, 0.11);
   --shadow-lift: 0 8px 22px -6px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  --aurora-a: rgba(124, 108, 240, 0.34);
-  --aurora-b: rgba(45, 160, 170, 0.2);
-  --aurora-c: rgba(232, 162, 180, 0.16);
-  --aurora-d: rgba(242, 213, 167, 0.1);
+  --aurora-a: rgba(255, 255, 255, 0.1);
+  --aurora-b: rgba(210, 210, 210, 0.06);
+  --aurora-c: rgba(160, 160, 160, 0.05);
+  --aurora-d: rgba(255, 255, 255, 0.035);
   --grain-opacity: 0.5;
   --amber: #eec27f;
   --rose: #e8a2b4;
@@ -43,18 +43,18 @@
 }
 
 :root[data-theme="light"] {
-  --canvas: #ece9e2;
-  --ink: #23222e;
-  --ink-2: rgba(40, 38, 56, 0.68);
-  --ink-3: rgba(40, 38, 56, 0.44);
-  --glass: rgba(255, 255, 252, 0.62);
-  --glass-strong: rgba(255, 255, 252, 0.93);
-  --glass-solid: #fffdf7;
+  --canvas: #eeeeee;
+  --ink: #171717;
+  --ink-2: rgba(25, 25, 25, 0.7);
+  --ink-3: rgba(25, 25, 25, 0.46);
+  --glass: rgba(255, 255, 255, 0.68);
+  --glass-strong: rgba(255, 255, 255, 0.95);
+  --glass-solid: #fafafa;
   --glass-soft: rgba(35, 34, 46, 0.05);
   --glass-hover: rgba(35, 34, 46, 0.085);
   --line: rgba(35, 34, 46, 0.1);
   --line-strong: rgba(35, 34, 46, 0.18);
-  --sheet: #fdfcf8;
+  --sheet: #fafafa;
   --sheet-edge: rgba(35, 34, 46, 0.1);
   --shadow-card: 0 24px 56px -20px rgba(74, 66, 96, 0.35), 0 4px 14px rgba(74, 66, 96, 0.1),
     inset 0 1px 0 rgba(255, 255, 255, 0.9);
@@ -71,6 +71,9 @@
   --jade: #147a68;
   color-scheme: light;
 }
+
+:root[data-accent="custom"] { --accent: var(--custom-accent, #c8c8c8); --accent-deep: color-mix(in srgb, var(--accent) 78%, #000); --accent-soft: color-mix(in srgb, var(--accent) 18%, transparent); --accent-ink: #111; }
+:root[data-theme="light"][data-accent="custom"] { --accent-deep: color-mix(in srgb, var(--accent) 70%, #000); --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent); --accent-ink: #fff; }
 
 /* Accents ------------------------------------------------------------ */
 :root,

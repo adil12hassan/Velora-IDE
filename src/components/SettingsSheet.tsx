@@ -84,6 +84,7 @@ export function SettingsSheet({
 
           <section className="mt-7">
             <p className="eyebrow">Accent</p>
+            <label className="mt-3 flex items-center justify-between rounded-3xl border border-line bg-glass-soft px-4 py-3 text-[12px] text-ink2">Choose your own accent<input aria-label="Custom theme accent" type="color" value={settings.customAccent} onChange={(event) => set("customAccent", event.target.value)} className="h-9 w-12 cursor-pointer rounded-lg border-0 bg-transparent" /></label>
             <div className="mt-3 flex gap-3">
               {ACCENTS.map((accent) => {
                 const on = settings.accent === accent.id;

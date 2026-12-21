@@ -1,4 +1,4 @@
-import { z } from "zod";
+﻿import { z } from "zod";
 
 /**
  * Every value that crosses a boundary - Rust IPC responses, persisted
@@ -149,12 +149,13 @@ export type CoreInfo = z.infer<typeof CoreInfoSchema>;
 
 // --- Persisted preferences -------------------------------------------
 
-export const AccentSchema = z.enum(["iris", "champagne", "jade", "rose"]);
+export const AccentSchema = z.enum(["iris", "champagne", "jade", "rose", "custom"]);
 export type Accent = z.infer<typeof AccentSchema>;
 
 export const SettingsSchema = z.object({
   theme: z.enum(["dark", "light"]).default("dark"),
-  accent: AccentSchema.default("iris"),
+  accent: AccentSchema.default("custom"),
+  customAccent: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#c8c8c8"),
   fontSize: z.number().min(11).max(22).default(14),
   wordWrap: z.boolean().default(false),
   minimap: z.boolean().default(false),
