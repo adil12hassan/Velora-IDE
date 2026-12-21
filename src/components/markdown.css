@@ -1,5 +1,5 @@
 /* Velora's markdown typography: Fraunces carries the headings, Inter the
-   prose, JetBrains Mono the code — the same voices as the rest of the
+   prose, JetBrains Mono the code - the same voices as the rest of the
    studio, on the same sheet. */
 
 .velora-md {
@@ -221,3 +221,18 @@
 .velora-md summary { cursor: pointer; color: var(--ink); font-weight: 600; }
 .velora-md del { color: var(--ink-3); }
 .velora-md sup, .velora-md sub { font-size: 0.75em; }
+.velora-md [data-line] {
+  position: relative;
+}
+
+.velora-md .velora-md-cursor::before {
+  position: absolute;
+  top: 0.2em;
+  bottom: 0.2em;
+  left: -1.15rem;
+  width: 2px;
+  border-radius: 999px;
+  background: var(--accent);
+  content: "";
+  opacity: 0.72;
+}

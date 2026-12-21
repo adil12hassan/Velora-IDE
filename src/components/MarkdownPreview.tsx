@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Marked } from "marked";
 import DOMPurify from "dompurify";
+import type { MonacoEditor } from "./EditorPane";
+import type { Settings } from "../lib/types";
+import { interpolateScroll, type ScrollPoint } from "../lib/markdown-sync";
 import "./markdown.css";
-import { documentContent, useDocumentVersion } from "../lib/documents";
+import { documentContent, useCursorLine, useDocumentVersion } from "../lib/documents";
 
 interface MarkdownPreviewProps {
   path: string;
@@ -13,6 +16,9 @@ interface MarkdownPreviewProps {
   onOpenExternal: (url: string) => void;
   /** A relative link, resolved to a project-relative path plus fragment. */
   onOpenProjectFile: (relative: string) => void;
+  editor: MonacoEditor | null;
+  settings: Settings;
+  onOpenLine: (line: number) => void;
 }
 
 const marked = new Marked({ gfm: true, breaks: false });
@@ -48,14 +54,14 @@ function resolveRelative(folder: string, target: string): string {
  * A README the way Velora would typeset it.
  *
  * The pipeline is a security boundary, not a convenience: marked turns
- * the text into HTML, DOMPurify strips anything that could run — scripts,
- * event handlers, iframes, javascript: URLs — and only then does Velora
+ * the text into HTML, DOMPurify strips anything that could run - scripts,
+ * event handlers, iframes, javascript: URLs - and only then does Velora
  * touch the result, pointing relative images at the local preview server
  * and making sure the only inputs left standing are disabled checkboxes.
  * A hostile README is just an ugly document here.
  *
  * It renders the document store, not the disk, so unsaved edits appear
- * as you type them (a beat later — rendering on every keystroke would
+ * as you type them (a beat later - rendering on every keystroke would
  * be rude to the editor sharing the thread).
  */
 export default function MarkdownPreview({
@@ -64,10 +70,17 @@ export default function MarkdownPreview({
   folder,
   onOpenExternal,
   onOpenProjectFile,
+  editor,
+  settings,
+  onOpenLine,
 }: MarkdownPreviewProps) {
   const version = useDocumentVersion(path);
   const [settled, setSettled] = useState(version);
   const hostRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const cursorLine = useCursorLine();
+  const syncing = useRef(false);
+  const lastSourceLine = useRef(1);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setSettled(version), 160);
@@ -87,6 +100,16 @@ export default function MarkdownPreview({
     });
 
     const doc = new DOMParser().parseFromString(clean, "text/html");
+    const tokens = marked.lexer(source).filter((token) => token.type !== "space" && token.type !== "def");
+    let sourceOffset = 0;
+    const blocks = [...doc.body.children];
+    for (let index = 0; index < Math.min(tokens.length, blocks.length); index += 1) {
+      const token = tokens[index];
+      const at = token.raw ? source.indexOf(token.raw, sourceOffset) : -1;
+      if (at >= 0) sourceOffset = at + token.raw.length;
+      const line = at >= 0 ? source.slice(0, at).split("\n").length : 1;
+      blocks[index]?.setAttribute("data-line", String(line));
+    }
     for (const input of doc.querySelectorAll("input")) {
       if (input.getAttribute("type") !== "checkbox") input.remove();
       else {
@@ -101,7 +124,9 @@ export default function MarkdownPreview({
       if (/^(https?:|data:)/i.test(src)) continue;
       if (baseUrl && src) {
         const [target, fragment] = src.split("#");
-        const relative = resolveRelative(folder, decodeURIComponent(target ?? ""));
+        let decodedTarget = target ?? "";
+        try { decodedTarget = decodeURIComponent(decodedTarget); } catch { img.removeAttribute("src"); continue; }
+        const relative = resolveRelative(folder, decodedTarget);
         img.setAttribute(
           "src",
           `${baseUrl}${relative.split("/").map(encodeURIComponent).join("/")}${fragment ? `#${fragment}` : ""}`,
@@ -115,11 +140,65 @@ export default function MarkdownPreview({
     for (const table of doc.querySelectorAll("table")) {
       const frame = doc.createElement("div");
       frame.className = "table-frame";
+      const line = table.getAttribute("data-line");
+      if (line && /^\d+$/.test(line)) frame.setAttribute("data-line", line);
       table.replaceWith(frame);
       frame.appendChild(table);
     }
     return doc.body.innerHTML;
   }, [path, settled, baseUrl, folder]);
+
+  useEffect(() => {
+    const container = scrollRef.current;
+    const editorScroll = editor?.onDidScrollChange(() => {
+      if (!settings.markdownSyncEditorToPreview || syncing.current || !container || !editor) return;
+      const line = editor.getVisibleRanges()[0]?.startLineNumber ?? editor.getPosition()?.lineNumber ?? 1;
+      lastSourceLine.current = line;
+      const containerTop = container.getBoundingClientRect().top;
+      const points: ScrollPoint[] = [...(hostRef.current?.querySelectorAll<HTMLElement>("[data-line]") ?? [])].map((node) => ({ line: Number(node.dataset.line), top: node.getBoundingClientRect().top - containerTop + container.scrollTop })).filter((point) => Number.isFinite(point.line));
+      if (points.length) {
+        syncing.current = true;
+        container.scrollTop = interpolateScroll(line, points, "line", "top");
+        window.setTimeout(() => { syncing.current = false; }, 80);
+      }
+    });
+    const onPreviewScroll = () => {
+      if (!settings.markdownSyncPreviewToEditor || syncing.current || !container || !editor) return;
+      const containerTop = container.getBoundingClientRect().top;
+      const points: ScrollPoint[] = [...(hostRef.current?.querySelectorAll<HTMLElement>("[data-line]") ?? [])].map((node) => ({ line: Number(node.dataset.line), top: node.getBoundingClientRect().top - containerTop + container.scrollTop })).filter((point) => Number.isFinite(point.line));
+      if (points.length) {
+        const line = Math.max(1, Math.round(interpolateScroll(container.scrollTop, points, "top", "line")));
+        if (Number.isFinite(line)) {
+          lastSourceLine.current = line;
+          syncing.current = true;
+          editor.setScrollTop(editor.getTopForLineNumber(line));
+          window.setTimeout(() => { syncing.current = false; }, 80);
+        }
+      }
+    };
+    container?.addEventListener("scroll", onPreviewScroll, { passive: true });
+    return () => { editorScroll?.dispose(); container?.removeEventListener("scroll", onPreviewScroll); };
+  }, [editor, settings.markdownSyncEditorToPreview, settings.markdownSyncPreviewToEditor, html]);
+
+  useEffect(() => {
+    const container = scrollRef.current;
+    if (!container) return;
+    const target = hostRef.current?.querySelector<HTMLElement>(`[data-line="${lastSourceLine.current}"]`)
+      ?? [...(hostRef.current?.querySelectorAll<HTMLElement>("[data-line]") ?? [])].reverse().find((node) => Number(node.dataset.line) <= lastSourceLine.current);
+    if (target) container.scrollTop += target.getBoundingClientRect().top - container.getBoundingClientRect().top;
+  }, [html]);
+
+  useEffect(() => {
+    if (!settings.markdownCursorMarker) return;
+    const nodes = hostRef.current?.querySelectorAll<HTMLElement>("[data-line]");
+    if (!nodes) return;
+    let nearest: HTMLElement | null = null;
+    for (const node of nodes) {
+      node.classList.remove("velora-md-cursor");
+      if (Number(node.dataset.line) <= cursorLine) nearest = node;
+    }
+    nearest?.classList.add("velora-md-cursor");
+  }, [cursorLine, html, settings.markdownCursorMarker]);
 
   const onClick = (event: React.MouseEvent) => {
     const anchor = (event.target as HTMLElement).closest("a");
@@ -143,7 +222,11 @@ export default function MarkdownPreview({
   };
 
   return (
-    <div className="soft-scroll h-full overflow-y-auto" onClick={onClick}>
+    <div ref={scrollRef} className="soft-scroll h-full overflow-y-auto" onClick={onClick} onDoubleClick={(event) => {
+      const block = (event.target as HTMLElement).closest<HTMLElement>("[data-line]");
+      const line = Number(block?.dataset.line);
+      if (Number.isFinite(line) && line > 0) onOpenLine(line);
+    }}>
       <article
         ref={hostRef}
         className="velora-md mx-auto max-w-[760px] px-10 py-9"
