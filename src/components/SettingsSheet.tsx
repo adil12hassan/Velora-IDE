@@ -1,0 +1,265 @@
+import { Check, Moon, Sun, X } from "lucide-react";
+import type { Accent, CoreInfo, Settings } from "../lib/types";
+import { VeloraMark } from "./Logo";
+
+interface SettingsSheetProps {
+  settings: Settings;
+  core: CoreInfo | null;
+  desktop: boolean;
+  onChange: (settings: Settings) => void;
+  onClose: () => void;
+}
+
+const ACCENTS: { id: Accent; name: string; swatch: string }[] = [
+  { id: "iris", name: "Iris", swatch: "linear-gradient(135deg,#c4b5fd,#7c6cf0)" },
+  { id: "champagne", name: "Champagne", swatch: "linear-gradient(135deg,#f4dcb0,#d9a84e)" },
+  { id: "jade", name: "Jade", swatch: "linear-gradient(135deg,#a8e8d8,#2fae93)" },
+  { id: "rose", name: "Rose", swatch: "linear-gradient(135deg,#f6c8d4,#e07a99)" },
+];
+
+/**
+ * Preferences as a sheet that rises over the canvas. Every control here
+ * changes something real and persists immediately - there are no decorative
+ * toggles in Velora.
+ */
+export function SettingsSheet({
+  settings,
+  core,
+  desktop,
+  onChange,
+  onClose,
+}: SettingsSheetProps) {
+  const set = <K extends keyof Settings>(key: K, value: Settings[K]) =>
+    onChange({ ...settings, [key]: value });
+
+  return (
+    <div
+      className="scrim anim-fade fixed inset-0 z-50 flex items-center justify-center p-6"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className="glass-island anim-sheet soft-scroll max-h-[88vh] w-full max-w-[560px] overflow-y-auto rounded-[32px]">
+        <header className="flex items-start justify-between px-7 pt-6 pb-2">
+          <div>
+            <p className="eyebrow">Velora</p>
+            <h2
+              className="font-display mt-1.5 text-ink"
+              style={{ fontSize: 30, fontWeight: 540, letterSpacing: "-0.01em" }}
+            >
+              Preferences
+            </h2>
+          </div>
+          <button type="button" className="icon-btn border border-line bg-glass-soft" onClick={onClose} aria-label="Close preferences">
+            <X size={15} />
+          </button>
+        </header>
+
+        <div className="px-7 pb-7">
+          <section className="mt-4">
+            <p className="eyebrow">Light</p>
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              <ThemeCard
+                label="Evening"
+                hint="Deep ink, aurora light"
+                icon={<Moon size={15} />}
+                on={settings.theme === "dark"}
+                onClick={() => set("theme", "dark")}
+                preview="linear-gradient(150deg,#2a2f52 0%,#14172a 55%,#0c0e18 100%)"
+                sheet="#1c2038"
+                lines={["#9d8cff", "#a8dcb8", "#5a5474"]}
+              />
+              <ThemeCard
+                label="Morning"
+                hint="Warm paper, soft colour"
+                icon={<Sun size={15} />}
+                on={settings.theme === "light"}
+                onClick={() => set("theme", "light")}
+                preview="linear-gradient(150deg,#d8cff5 0%,#f0e6da 55%,#e6e2d8 100%)"
+                sheet="#fdfcf8"
+                lines={["#6a56d6", "#1e7a4a", "#c2bccd"]}
+              />
+            </div>
+          </section>
+
+          <section className="mt-7">
+            <p className="eyebrow">Accent</p>
+            <div className="mt-3 flex gap-3">
+              {ACCENTS.map((accent) => {
+                const on = settings.accent === accent.id;
+                return (
+                  <button
+                    key={accent.id}
+                    type="button"
+                    onClick={() => set("accent", accent.id)}
+                    className="flex flex-1 flex-col items-center gap-2 rounded-3xl border px-2 py-3.5 transition-all duration-200"
+                    style={{
+                      borderColor: on ? "var(--accent)" : "var(--line)",
+                      background: on ? "var(--accent-soft)" : "var(--glass-soft)",
+                    }}
+                    aria-pressed={on}
+                  >
+                    <span
+                      className="flex h-8 w-8 items-center justify-center rounded-full"
+                      style={{
+                        background: accent.swatch,
+                        boxShadow: "0 6px 14px -4px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.5)",
+                      }}
+                    >
+                      {on && <Check size={15} strokeWidth={3} color="#fff" />}
+                    </span>
+                    <span className="text-[11.5px] font-[580] text-ink2">{accent.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="mt-7">
+            <p className="eyebrow">The editor</p>
+            <div className="mt-3 overflow-hidden rounded-3xl border border-line bg-glass-soft">
+              <Row label="Code size" hint={`${settings.fontSize} pt · JetBrains Mono`}>
+                <div className="flex items-center gap-3">
+                  <span className="text-[11px] text-ink3">A</span>
+                  <input
+                    type="range"
+                    className="velora-range"
+                    min={11}
+                    max={22}
+                    step={1}
+                    value={settings.fontSize}
+                    onChange={(event) => set("fontSize", Number(event.target.value))}
+                    aria-label="Code size"
+                  />
+                  <span className="text-[16px] text-ink3">A</span>
+                </div>
+              </Row>
+              <Row label="Wrap long lines" hint="Soft-wrap instead of scrolling sideways">
+                <Switch on={settings.wordWrap} onClick={() => set("wordWrap", !settings.wordWrap)} label="Wrap long lines" />
+              </Row>
+              <Row label="Line numbers" hint="Quiet, in the margin">
+                <Switch on={settings.lineNumbers} onClick={() => set("lineNumbers", !settings.lineNumbers)} label="Line numbers" />
+              </Row>
+              <Row label="Minimap" hint="Off by default - Velora prefers the outline">
+                <Switch on={settings.minimap} onClick={() => set("minimap", !settings.minimap)} label="Minimap" />
+              </Row>
+              <Row label="Context card" hint="File facts and outline on the right" last>
+                <Switch on={settings.inspector} onClick={() => set("inspector", !settings.inspector)} label="Context card" />
+              </Row>
+            </div>
+          </section>
+
+          <section className="mt-7 flex items-center gap-4 rounded-3xl border border-line bg-glass-soft p-5">
+            <VeloraMark size={46} />
+            <div className="min-w-0 text-[12.5px] leading-relaxed text-ink2">
+              <p className="text-[13.5px] font-[620] text-ink">
+                Velora {core?.version ?? "0.1.0"} · by ARQYON Tech
+              </p>
+              <p className="mt-0.5">
+                {desktop && core
+                  ? `Rust core running natively on ${core.platform} (${core.arch}). No network, no telemetry, no account.`
+                  : "Browser preview - the Rust core joins when you run the desktop app. No network, no telemetry, no account."}
+              </p>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ThemeCard(props: {
+  label: string;
+  hint: string;
+  icon: React.ReactNode;
+  on: boolean;
+  onClick: () => void;
+  preview: string;
+  sheet: string;
+  lines: string[];
+}) {
+  return (
+    <button
+      type="button"
+      onClick={props.onClick}
+      aria-pressed={props.on}
+      className="overflow-hidden rounded-3xl border text-left transition-all duration-200"
+      style={{
+        borderColor: props.on ? "var(--accent)" : "var(--line)",
+        background: "var(--glass-soft)",
+        boxShadow: props.on ? "0 0 0 3px var(--accent-soft)" : "none",
+      }}
+    >
+      <span className="block p-3" style={{ background: props.preview }}>
+        <span
+          className="block rounded-[14px] p-3"
+          style={{ background: props.sheet, boxShadow: "0 10px 22px -8px rgba(0,0,0,0.35)" }}
+        >
+          <span className="mb-2.5 flex gap-1.5">
+            <span className="h-2 w-9 rounded-full" style={{ background: props.lines[0], opacity: 0.85 }} />
+            <span className="h-2 w-7 rounded-full" style={{ background: props.lines[2], opacity: 0.7 }} />
+          </span>
+          {[86, 64, 76, 48].map((width, index) => (
+            <span
+              key={width}
+              className="mb-1.5 block h-[5px] rounded-full"
+              style={{
+                width: `${width}%`,
+                marginLeft: index === 1 || index === 2 ? 12 : 0,
+                background: props.lines[index % 3],
+                opacity: index === 3 ? 0.55 : 0.8,
+              }}
+            />
+          ))}
+        </span>
+      </span>
+      <span className="flex items-center gap-2 px-4 py-3">
+        <span className="text-accent">{props.icon}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13px] font-[620] text-ink">{props.label}</span>
+          <span className="block truncate text-[11px] text-ink3">{props.hint}</span>
+        </span>
+        {props.on && <Check size={15} className="flex-none text-accent" strokeWidth={3} />}
+      </span>
+    </button>
+  );
+}
+
+function Row({
+  label,
+  hint,
+  last,
+  children,
+}: {
+  label: string;
+  hint: string;
+  last?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      className="flex items-center gap-4 px-5 py-3.5"
+      style={{ borderBottom: last ? "none" : "1px solid var(--line)" }}
+    >
+      <div className="min-w-0 flex-1">
+        <p className="text-[13.5px] font-[580] text-ink">{label}</p>
+        <p className="text-[11.5px] text-ink3">{hint}</p>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function Switch({
+  on,
+  onClick,
+  label,
+}: {
+  on: boolean;
+  onClick: () => void;
+  label: string;
+}) {
+  return (
+    <button type="button" className="switch" data-on={on} onClick={onClick} aria-label={label} aria-pressed={on} />
+  );
+}
