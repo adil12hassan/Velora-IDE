@@ -78,7 +78,7 @@ export function Welcome({
             </span>
           </h1>
           <p className="mt-5 max-w-[520px] text-[14.5px] leading-relaxed text-ink2">
-            Velora is your own editor — a quiet canvas, a Rust core that does
+            Velora is your own editor - a quiet canvas, a Rust core that does
             the heavy work, and nothing on screen that you did not ask for.
           </p>
 
@@ -201,7 +201,9 @@ export function Welcome({
             <p className="mt-5 border-t border-line pt-4 text-[12px] leading-relaxed text-ink3">
               Coming later, and not pretended at today: extensions, proper
               C++ project configuration, language servers for real
-              diagnostics and go-to-definition, and GitHub pull requests.
+              diagnostics and go-to-definition, a background file watcher,
+              local history, external formatters, preview request logs, and
+              as-you-type HTML preview.
             </p>
           </section>
         </div>

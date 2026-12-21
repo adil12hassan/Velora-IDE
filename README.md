@@ -6,7 +6,7 @@
 
 **A quiet studio for code.**
 
-A personal, premium desktop editor with a native Rust core — designed from
+A personal, premium desktop editor with a native Rust core - designed from
 scratch rather than borrowed from another editor. By ARQYON Tech.
 
 </div>
@@ -19,7 +19,7 @@ to disk, searches the whole tree in milliseconds, runs the file in front of you 
 terminal, previews your pages and READMEs, and does git properly instead of
 just reporting on it. There is no account and no telemetry. The editor engine,
 every language worker, and all three typefaces ship inside it; the only network
-requests Velora makes are ones you asked for — a page in the browser card, a
+requests Velora makes are ones you asked for - a page in the browser card, a
 badge in a README, a git pull.
 
 It is also deliberately not a clone. You will not find an activity bar glued to
@@ -29,7 +29,7 @@ along the bottom, because none of those things had to exist.
 ## The design
 
 Velora's interface is a **studio canvas**. A deep, quiet backdrop is lit by
-slow aurora colour — iris, rose, jade, a little champagne — with a fine grain
+slow aurora colour - iris, rose, jade, a little champagne - with a fine grain
 over it so the room never feels printed. Everything you work with floats on
 that canvas as frosted glass with large radii, hairline borders and soft
 shadows. Nothing touches an edge of the window.
@@ -45,8 +45,8 @@ shadows. Nothing touches an edge of the window.
 
 Typography does a lot of the work. **Fraunces**, a warm display serif, handles
 headings and the welcome screen; **Inter** handles the interface; **JetBrains
-Mono** handles code, with ligatures on. Two lights are available — *Evening*,
-deep ink with aurora colour, and *Morning*, warm paper with soft colour — along
+Mono** handles code, with ligatures on. Two lights are available - *Evening*,
+deep ink with aurora colour, and *Morning*, warm paper with soft colour - along
 with four accents: Iris, Champagne, Jade and Rose. Motion is short and physical,
 and it respects `prefers-reduced-motion`.
 
@@ -69,15 +69,19 @@ Everything in this list is real. Anything that isn't built yet is labelled
   `Ctrl+S` writes to disk through the Rust core.
 - **Unsaved work is protected.** Dirty documents show an amber dot in the pill,
   the tree and the save button. Closing one, or opening another project over
-  the top of one, asks you first.
-- **Command palette and quick open** — `Ctrl+K` for commands, `Ctrl+P` for
+  the top of one, asks you first. Crash recovery copies are stored under
+  Velora's app data folder and offered on the next project open.
+- **Autosave is opt-in.** Choose a delay, leaving a document, or leaving the
+  window. It defaults off. Disk changes are checked before saving and can be
+  compared, overwritten explicitly, or reverted.
+- **Command palette and quick open** - `Ctrl+K` for commands, `Ctrl+P` for
   files, `Tab` to switch between them. Fuzzy matching favours file names and
   word starts, so a few letters are usually enough.
 - **Project search in Rust** (`Ctrl+Shift+F`), with case sensitivity, matches
   grouped by file, real timings, and a click that lands you on the exact line
   and column.
-- **A real terminal** (`Ctrl+\``). A proper pseudo-terminal in Rust — ConPTY on
-  Windows, PowerShell by default, your project as the working directory — with
+- **A real terminal** (`Ctrl+\``). A proper pseudo-terminal in Rust - ConPTY on
+  Windows, PowerShell by default, your project as the working directory - with
   sessions as pills, colours intact, and shells that keep running while the
   card is hidden. When a dev server prints its localhost address, Velora
   offers to open it in the browser card.
@@ -85,7 +89,7 @@ Everything in this list is real. Anything that isn't built yet is labelled
   really installed, and runs the right command in the terminal: Node, a local
   `tsx`/`ts-node` for TypeScript, Python, `cargo run` or a lone `rustc`, Go,
   Java, PHP, PowerShell, and a simple single-file compile for C/C++. Proper
-  C++ configuration — include paths, build tasks, a debugger — is planned
+  C++ configuration - include paths, build tasks, a debugger - is planned
   next, not pretended at now.
 - **Git that acts.** Stage and unstage per file or all, discard with a
   confirmation, commit, switch and create branches, pull and push with git's
@@ -93,13 +97,14 @@ Everything in this list is real. Anything that isn't built yet is labelled
   explicit arguments, never a shell string.
 - **Markdown preview**, in Velora's own type, with source / split / preview.
   The HTML is sanitised, so a README from someone else's repo can't run script
-  here, and relative images resolve through a localhost preview server.
+  here, and relative images resolve through a localhost preview server. Split
+  view can sync scrolling, mark the current block and jump back to source.
 - **An in-app browser and one-click HTML preview.** The address bar understands
   a bare port number, HTML files preview with their CSS, JS and images and
-  reload on save, and a site that refuses to be framed gets a plain explanation
+  reload on save while restoring scroll position, and a site that refuses to be framed gets a plain explanation
   and an "open externally" button rather than a blank card.
-- **An outline** read from the document in front of you — functions, types,
-  classes, constants, Markdown headings, TOML sections — highlighting where
+- **An outline** read from the document in front of you - functions, types,
+  classes, constants, Markdown headings, TOML sections - highlighting where
   your cursor currently sits.
 - **Files the VS Code way.** New file and folder land inside whatever's
   selected in the tree, typed in place at the right indentation, with nested
@@ -145,11 +150,11 @@ the rest behave the way your fingers already expect.
 
 ### Prerequisites
 
-1. **Node.js 22 or newer** — <https://nodejs.org>
-2. **Rust** — <https://rustup.rs> (accept the default MSVC toolchain)
-3. **Microsoft C++ Build Tools** — the "Desktop development with C++" workload.
+1. **Node.js 22 or newer** - <https://nodejs.org>
+2. **Rust** - <https://rustup.rs> (accept the default MSVC toolchain)
+3. **Microsoft C++ Build Tools** - the "Desktop development with C++" workload.
    If you already build Tauri apps on this machine, you have this.
-4. **WebView2** — already present on Windows 11.
+4. **WebView2** - already present on Windows 11.
 5. **Git** on your PATH, if you want the git card to have anything to say.
 
 Tauri's own prerequisite page is the reference if something looks off:
@@ -167,7 +172,7 @@ npm run tauri dev
 ```
 
 The first run compiles the Rust core and Tauri itself, so give it a few minutes
-and let it finish — it isn't stuck. After that, `npm run tauri dev` starts in
+and let it finish - it isn't stuck. After that, `npm run tauri dev` starts in
 seconds, and pulling new changes is just:
 
 ```powershell
@@ -191,7 +196,7 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 ```
 
 CI runs all of these on every push: the interface on Ubuntu, and the Rust core
-— formatting, `cargo check`, clippy and the tests — on Windows, which is where
+- formatting, `cargo check`, clippy and the tests - on Windows, which is where
 Velora actually runs.
 
 ## How it's put together
@@ -208,18 +213,19 @@ src/
     files.ts              paths, languages, fuzzy matching
     storage.ts            preferences, recent projects, the scratch note
   index.css               the design system
-src-tauri/src/
+  src-tauri/src/
   lib.rs                  a thin shell that names the commands
   core.rs                 filesystem and search, with tests
   git.rs                  all of git, explicit arguments only
   terminal.rs             PTY sessions (ConPTY on Windows)
   runner.rs               run-command detection and quoting
   preview.rs              127.0.0.1 static server for previews
+  backup.rs               app-data recovery copies and manifests
 ```
 
 **Stack:** Tauri 2, React 19, TypeScript in strict mode with no `any`, Vite,
 Tailwind CSS v4, Zod, Monaco, xterm.js, marked + DOMPurify, and Rust for the
-core. Heavy panels — editor, terminal, Markdown, browser — all lazy-load, so
+core. Heavy panels - editor, terminal, Markdown, browser - all lazy-load, so
 startup doesn't pay for what you never open: the initial bundle dropped from
 4.5 MB to about 420 kB in 0.2.0, and a 12,000-file project scan went from
 473 ms to 31 ms.
@@ -230,7 +236,7 @@ React never touches the filesystem. Scanning a project, reading and writing
 files, searching across a tree and asking git where things stand all run
 natively in `core.rs`, on Tauri's async runtime so the window never freezes
 while a large project is read. Velora doesn't even ship Tauri's general
-filesystem plugin — the folder picker is the only plugin in the app, because
+filesystem plugin - the folder picker is the only plugin in the app, because
 every disk operation should go through a checked command.
 
 ### The rules the core enforces
@@ -259,9 +265,17 @@ wildcards, but not negations or nested `.gitignore` files; and the content
 security policy is still Tauri's scaffold default, which is worth tightening
 before Velora is distributed to anyone else.
 
+Save conflict detection compares file size and modification time. A rewrite
+with identical size and timestamp granularity can evade that check. There is
+no background file watcher; checks happen when documents are activated, the
+window regains focus, and before running a file. Save replacement uses a
+temporary file in the same folder, then the platform's rename operation.
+As-you-type preview, preview request logging, language servers, external
+formatters, extensions and local history are not implemented yet.
+
 ## A note on naming things
 
-*Velora* comes from *velum* — a veil, a sail — and the light that moves across
+*Velora* comes from *velum* - a veil, a sail - and the light that moves across
 one. The interface is built on exactly that idea: glass over moving colour,
 with the work itself kept calm and opaque in the middle.
 
@@ -271,7 +285,7 @@ MIT. See [LICENSE](LICENSE).
 
 <div align="center">
 
-Built by **ARQYON Tech** — engineering intelligent, secure and scalable
+Built by **ARQYON Tech** - engineering intelligent, secure and scalable
 digital solutions.
 
 </div>

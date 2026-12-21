@@ -4,10 +4,39 @@ All notable changes to Velora are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Velora has no release yet. It gets its first one when it's genuinely ready to
-be someone's daily editor, not because a build happened to pass.
+Velora's first public release was v0.0.1. This changelog records the later
+development releases as well as the original release history.
 
-## [0.2.0] — 21 December 2026
+## [0.3.0] - 21 December 2026
+
+### Added
+
+- Crash recovery copies stored in Velora's app data folder, per-document
+  recovery prompts, and close-time backup flushing. Recovery copies remain
+  separate from project files.
+- Opt-in autosave after a delay, on document focus change, or when the app
+  loses focus. The default remains off. Manual save participants can trim
+  trailing spaces and manage final newlines; formatting is manual-save only.
+- Atomic same-folder save attempts, disk baseline checks, and compare,
+  overwrite, revert, missing-file recovery and read-only messaging.
+- Markdown source-line markers, two-way scroll sync, a cursor marker,
+  double-click navigation to source, and a split-preview palette command.
+- Token-guarded local HTML preview reload signals with scroll restoration.
+
+### Changed
+
+- Markdown rendering still sanitizes before adding its own numeric line
+  markers. HTML reload injection is added only to in-memory HTML responses.
+- CRLF files are normalized to LF in Monaco and written back with CRLF.
+
+### Not yet
+
+Extensions, proper C++ configuration, language servers, a real file watcher,
+local history, external formatters, preview request logging, and as-you-type
+HTML preview remain future work. Disk checks run at document activation,
+window focus and before run instead of using a filesystem watcher.
+
+## [0.2.0] - 21 December 2026
 
 Adil ran 0.1.0, liked the premium feel, and asked for the working parts. The
 design didn't change; everything below was built to look like it always
@@ -19,9 +48,9 @@ belonged on the canvas.
   Windows, PowerShell by default), session pills, shells that survive hiding
   the card, and a chip that opens a dev server's localhost address in the
   browser card.
-- **Run the current file** (`F5`) with honest toolchain detection — Node,
+- **Run the current file** (`F5`) with honest toolchain detection - Node,
   local tsx/ts-node, Python, cargo/rustc, Go, Java, PHP, PowerShell, simple
-  C/C++ single-file compile — and plain words when something isn't installed.
+  C/C++ single-file compile - and plain words when something isn't installed.
 - **Git that acts**: stage/unstage, discard with confirmation, commit,
   branches, pull/push with git's own output, side-by-side diffs, init.
 - **Markdown preview** (source / split / preview), sanitised with DOMPurify,
@@ -34,7 +63,7 @@ belonged on the canvas.
   inline at the right indentation, nested paths included; inline rename,
   confirmed delete, glass context menu, tree keyboard navigation.
 
-### Changed — speed, measured
+### Changed - speed, measured
 
 - Project scan on a synthetic 12,001-file tree: 473 ms → 31 ms (ignore
   patterns classified once instead of wildcard-matching every pattern against
@@ -45,7 +74,7 @@ belonged on the canvas.
 - Typing no longer re-renders the studio (0 tree/dock mutations across 55
   keystrokes, measured), the tree windows large projects (39 rows in the DOM
   for 10,000), and the aurora stopped asking WebView2 for a 90px blur per
-  frame — same look, plain compositor work.
+  frame - same look, plain compositor work.
 
 ### Not yet
 
@@ -56,7 +85,7 @@ executed for real, WebView2) still needs Adil's machine; the full crate
 type-checks and passes clippy for the Windows target, and CI runs the tests
 there.
 
-## [0.1.0] — 21 December 2026, the first build
+## [0.1.0] - 21 December 2026, the first build
 
 The whole editor, from an empty folder:
 
@@ -74,7 +103,7 @@ The whole editor, from an empty folder:
   anything unsaved could be lost.
 - **The command island**, with a palette that holds commands and files in one
   floating sheet, plus keyboard shortcuts for everything that matters.
-- **The project card** — tree, search and git behind a segmented control, all
+- **The project card** - tree, search and git behind a segmented control, all
   three kept mounted so their state survives a glance elsewhere.
 - **The context card**, with real file facts and a document outline that
   follows your cursor.
