@@ -1629,6 +1629,24 @@ export default function App() {
   useEffect(() => {
     if (!isDesktop) return;
     let unlisten: (() => void) | undefined;
+    // Registering this listener routes every OS close through here:
+    // Tauri prevents the native close and expects us to destroy the
+    // window ourselves, which needs core:window:allow-destroy in the
+    // capability file. Without that permission the destroy call is
+    // denied over IPC and the window silently stays open, which is
+    // exactly what shipped in 0.3.0.
+    const closeNow = async () => {
+      await Promise.race([flushBackups(), new Promise<void>((resolve) => window.setTimeout(resolve, 2500))]);
+      closingRef.current = true;
+      try {
+        await getCurrentWindow().destroy();
+      } catch (cause) {
+        // Never stay stuck: a failed destroy must leave the next close
+        // request free to try again, and say what happened.
+        closingRef.current = false;
+        fail(cause, "Velora could not close its window");
+      }
+    };
     void getCurrentWindow().onCloseRequested(async (event) => {
       if (closingRef.current) return;
       event.preventDefault();
@@ -1639,18 +1657,14 @@ export default function App() {
           primaryLabel: "Close with recovery copies",
           secondaryLabel: "Stay in Velora",
           onPrimary: async () => {
-            await Promise.race([flushBackups(), new Promise<void>((resolve) => window.setTimeout(resolve, 2500))]);
             setConfirm(null);
-            closingRef.current = true;
-            await getCurrentWindow().destroy();
+            await closeNow();
           },
           onSecondary: () => setConfirm(null),
         });
         return;
       }
-      await Promise.race([flushBackups(), new Promise<void>((resolve) => window.setTimeout(resolve, 2500))]);
-      closingRef.current = true;
-      await getCurrentWindow().destroy();
+      await closeNow();
     }).then((dispose) => { unlisten = dispose; });
     return () => unlisten?.();
   }, []);
