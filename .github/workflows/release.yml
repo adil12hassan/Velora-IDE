@@ -1,0 +1,65 @@
+name: Release Velora for Windows
+
+# Put this file at .github/workflows/release.yml in the velora-ide
+# repository. It runs only when a version tag like v0.4.0 is pushed.
+# Ordinary commits to main still run the existing CI checks, but they
+# do not create a public release or a new installer.
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+# The built-in GITHUB_TOKEN needs permission to create the release and
+# upload its installer files. No personal access token is needed.
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    name: Build Windows installers
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out the tagged code
+        uses: actions/checkout@v4
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build files
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      # Tauri's official action runs the production build, creates the
+      # GitHub Release for the pushed tag, and uploads the installers
+      # produced by the bundle settings in tauri.conf.json.
+      - name: Build Velora and publish the release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: "Velora ${{ github.ref_name }}"
+          releaseBody: |
+            Velora ${{ github.ref_name }} for Windows.
+
+            Download the setup `.exe` for the normal installation, or use
+            the `.msi` if you prefer Windows Installer. The full release
+            notes and project links are also available on Velora's website.
+          releaseDraft: false
+          prerelease: false
