@@ -171,6 +171,7 @@ export const SettingsSchema = z.object({
   markdownSyncPreviewToEditor: z.boolean().default(true),
   markdownCursorMarker: z.boolean().default(true),
   previewRefresh: z.enum(["onSave", "never"]).default("onSave"),
+  previewRequestLogs: z.boolean().default(false),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 
@@ -225,3 +226,11 @@ export const PreviewServerSchema = z.object({
   port: z.number().int().positive(),
 });
 export type PreviewServer = z.infer<typeof PreviewServerSchema>;
+
+export const PreviewRequestLogSchema = z.object({
+  id: z.number().int().nonnegative(),
+  method: z.string().max(16),
+  path: z.string().max(4096),
+  status: z.number().int().min(100).max(599),
+});
+export type PreviewRequestLog = z.infer<typeof PreviewRequestLogSchema>;

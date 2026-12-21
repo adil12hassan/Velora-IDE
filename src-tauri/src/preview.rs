@@ -22,7 +22,7 @@
 
 use crate::core::{canonical_root, display_root};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -37,6 +37,37 @@ use std::time::Duration;
 const MAX_PREVIEW_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_REQUEST_BYTES: usize = 16 * 1024;
 const MAX_CONNECTIONS: usize = 32;
+const MAX_REQUEST_LOGS: usize = 200;
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewRequestLog {
+    pub id: u64,
+    pub method: String,
+    pub path: String,
+    pub status: u16,
+}
+
+#[derive(Default)]
+struct RequestLogs {
+    next_id: u64,
+    entries: VecDeque<PreviewRequestLog>,
+}
+
+impl RequestLogs {
+    fn push(&mut self, method: &str, path: &str, status: u16) {
+        self.next_id = self.next_id.wrapping_add(1).max(1);
+        self.entries.push_back(PreviewRequestLog {
+            id: self.next_id,
+            method: method.to_string(),
+            path: path.to_string(),
+            status,
+        });
+        while self.entries.len() > MAX_REQUEST_LOGS {
+            self.entries.pop_front();
+        }
+    }
+}
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -53,6 +84,7 @@ struct Running {
     stop: Arc<AtomicBool>,
     reload: Arc<ReloadSignal>,
     connections: Arc<Mutex<HashMap<usize, TcpStream>>>,
+    request_logs: Arc<Mutex<RequestLogs>>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -127,11 +159,13 @@ impl Preview {
         let stop = Arc::new(AtomicBool::new(false));
         let reload = Arc::new(ReloadSignal::new());
         let connections = Arc::new(Mutex::new(HashMap::new()));
+        let request_logs = Arc::new(Mutex::new(RequestLogs::default()));
         let next_connection = Arc::new(AtomicUsize::new(0));
         let thread = {
             let stop = Arc::clone(&stop);
             let reload = Arc::clone(&reload);
             let connections = Arc::clone(&connections);
+            let request_logs = Arc::clone(&request_logs);
             let next_connection = Arc::clone(&next_connection);
             let root_display = PathBuf::from(display_root(root));
             let root_canonical = root_canonical.clone();
@@ -153,6 +187,7 @@ impl Preview {
                     let reload = Arc::clone(&reload);
                     let stop = Arc::clone(&stop);
                     let connections = Arc::clone(&connections);
+                    let request_logs = Arc::clone(&request_logs);
                     let connection_id = next_connection.fetch_add(1, Ordering::Relaxed);
                     if let Ok(tracked) = stream.try_clone() {
                         connections
@@ -168,6 +203,7 @@ impl Preview {
                             &root_canonical,
                             &reload,
                             &stop,
+                            &request_logs,
                         );
                         connections
                             .lock()
@@ -186,6 +222,7 @@ impl Preview {
             stop,
             reload,
             connections,
+            request_logs,
             thread: Some(thread),
         });
         Ok(info)
@@ -211,6 +248,25 @@ impl Preview {
         {
             running.reload.notify();
         }
+    }
+
+    pub fn request_logs(&self, since: u64) -> Vec<PreviewRequestLog> {
+        self.running
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .as_ref()
+            .map(|running| {
+                running
+                    .request_logs
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .entries
+                    .iter()
+                    .filter(|entry| entry.id > since)
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 }
 
@@ -403,6 +459,7 @@ fn handle(
     root_canonical: &Path,
     reload: &ReloadSignal,
     stop: &AtomicBool,
+    request_logs: &Mutex<RequestLogs>,
 ) -> std::io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     stream.set_write_timeout(Some(Duration::from_secs(30)))?;
@@ -411,10 +468,18 @@ fn handle(
     };
     let mut parts = request_line.split_whitespace();
     let (Some(method), Some(target)) = (parts.next(), parts.next()) else {
+        record_request(request_logs, "?", "/", 404);
         not_found(&mut stream, false);
         return Ok(());
     };
     let url_path = target.split(['?', '#']).next().unwrap_or_default();
+    let request_path = url_path.strip_prefix(&format!("/{token}")).unwrap_or("/");
+    let request_path = if request_path.is_empty() {
+        "/"
+    } else {
+        request_path
+    };
+    let record = |status| record_request(request_logs, method, request_path, status);
     if percent_decode(url_path)
         .and_then(|path| {
             path.split('/')
@@ -424,6 +489,7 @@ fn handle(
         .as_deref()
         != Some(token)
     {
+        record(404);
         not_found(&mut stream, method == "HEAD");
         return Ok(());
     }
@@ -431,6 +497,7 @@ fn handle(
         "GET" => false,
         "HEAD" => true,
         _ => {
+            record(405);
             respond(
                 &mut stream,
                 "405 Method Not Allowed",
@@ -472,11 +539,13 @@ fn handle(
             body.as_bytes(),
             head_only,
         );
+        record(200);
         return Ok(());
     }
     let file = match resolve(token, root_display, root_canonical, url_path) {
         Some(Resolved::File(file)) => file,
         Some(Resolved::AddSlash) => {
+            record(301);
             let header = format!(
                 "HTTP/1.1 301 Moved Permanently\r\nLocation: {url_path}/\r\nContent-Length: 0\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
             );
@@ -484,6 +553,7 @@ fn handle(
             return stream.flush();
         }
         None => {
+            record(404);
             not_found(&mut stream, head_only);
             return Ok(());
         }
@@ -491,6 +561,7 @@ fn handle(
     let metadata = match fs::metadata(&file) {
         Ok(metadata) if metadata.len() <= MAX_PREVIEW_BYTES => metadata,
         _ => {
+            record(404);
             not_found(&mut stream, head_only);
             return Ok(());
         }
@@ -536,7 +607,15 @@ fn handle(
             std::io::copy(&mut contents, &mut stream)?;
         }
     }
-    stream.flush()
+    stream.flush()?;
+    record(200);
+    Ok(())
+}
+
+fn record_request(logs: &Mutex<RequestLogs>, method: &str, path: &str, status: u16) {
+    logs.lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .push(method, path, status);
 }
 
 #[cfg(test)]
@@ -616,6 +695,15 @@ mod tests {
 
         let (head, _) = request(info.port, "POST", &token_path(&info, "index.html"));
         assert!(head.contains("405"), "{head}");
+        let logs = preview.request_logs(0);
+        assert!(logs.len() >= 8);
+        assert!(logs.iter().any(|entry| {
+            entry.method == "GET" && entry.path == "/css/site.css" && entry.status == 200
+        }));
+        assert!(
+            logs.iter()
+                .any(|entry| entry.method == "POST" && entry.status == 405)
+        );
         preview.stop();
     }
 
@@ -724,7 +812,26 @@ mod tests {
         preview.reload();
         let (_, sequence) = waiting.join().unwrap();
         assert_eq!(sequence, b"2");
+        let logs = preview.request_logs(0);
+        assert!(logs.iter().any(|entry| {
+            entry.method == "GET" && entry.path == "/index.html" && entry.status == 200
+        }));
+        assert!(logs.iter().any(|entry| entry.status == 404));
         preview.stop();
+    }
+
+    #[test]
+    fn request_logs_are_bounded_and_can_be_read_incrementally() {
+        let mut logs = RequestLogs::default();
+        for _ in 0..(MAX_REQUEST_LOGS + 20) {
+            logs.push("GET", "/asset.css", 200);
+        }
+        assert_eq!(logs.entries.len(), MAX_REQUEST_LOGS);
+        let first_id = logs.entries.front().unwrap().id;
+        assert_eq!(first_id, 21);
+        let newer = logs.entries.iter().filter(|entry| entry.id > 220).count();
+        assert_eq!(newer, 0);
+        assert_eq!(logs.entries.back().unwrap().id, 220);
     }
 
     #[test]

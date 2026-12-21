@@ -59,6 +59,7 @@ import {
   planRun,
   previewServerStart,
   previewServerReload,
+  previewServerLogs,
   readFile,
   renameEntry,
   statFiles,
@@ -221,6 +222,7 @@ export default function App() {
   const saveQueued = useRef(new Set<string>());
   const autoFailures = useRef(new Map<string, string>());
   const previewReloadTimer = useRef<number | undefined>(undefined);
+  const previewLogCursor = useRef(0);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const workspaceRef = useRef(workspace);
@@ -269,6 +271,34 @@ export default function App() {
     },
     [log, notify],
   );
+
+  useEffect(() => {
+    previewLogCursor.current = 0;
+    if (!isDesktop || !settings.previewRequestLogs || !previewServer) return;
+    let cancelled = false;
+    let timer: number | undefined;
+    const poll = async () => {
+      try {
+        const entries = await previewServerLogs(previewLogCursor.current);
+        for (const entry of entries) {
+          previewLogCursor.current = Math.max(previewLogCursor.current, entry.id);
+          log(
+            entry.status >= 400 ? "warn" : "info",
+            `Preview ${entry.method} ${entry.path} - ${entry.status}`,
+          );
+        }
+      } catch (cause) {
+        if (!cancelled) log("warn", `Preview request log stopped: ${describeError(cause)}`);
+        return;
+      }
+      if (!cancelled) timer = window.setTimeout(() => void poll(), 750);
+    };
+    void poll();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [settings.previewRequestLogs, previewServer, log]);
 
   // --- Preferences ----------------------------------------------------
 

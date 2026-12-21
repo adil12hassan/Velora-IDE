@@ -103,6 +103,8 @@ Everything in this list is real. Anything that isn't built yet is labelled
   a bare port number, HTML files preview with their CSS, JS and images and
   reload on save while restoring scroll position, and a site that refuses to be framed gets a plain explanation
   and an "open externally" button rather than a blank card.
+- **Preview request logging**, opt-in in Preferences and shown in Output. The
+  bounded 200-request log includes response codes, so missing assets are visible.
 - **An outline** read from the document in front of you - functions, types,
   classes, constants, Markdown headings, TOML sections - highlighting where
   your cursor currently sits.
@@ -111,7 +113,8 @@ Everything in this list is real. Anything that isn't built yet is labelled
   paths like `src/lib/util.ts` creating their folders along the way. Inline
   rename, delete with a real confirmation, and a glass right-click menu.
 - **Preferences that all do something**: light, accent, code size, wrapping,
-  line numbers, minimap, context card. They persist immediately.
+  line numbers, minimap, context card, saving, Markdown sync and preview logs.
+  They persist immediately.
 - **Recent projects** on the welcome screen, plus a scratch note that lives
   inside Velora and survives restarts.
 - **Real output** (`Ctrl+J`): what Velora has actually done this session, with
@@ -270,8 +273,8 @@ with identical size and timestamp granularity can evade that check. There is
 no background file watcher; checks happen when documents are activated, the
 window regains focus, and before running a file. Save replacement uses a
 temporary file in the same folder, then the platform's rename operation.
-As-you-type preview, preview request logging, language servers, external
-formatters, extensions and local history are not implemented yet.
+As-you-type preview, language servers, external formatters, extensions and
+local history are not implemented yet.
 
 ## A note on naming things
 

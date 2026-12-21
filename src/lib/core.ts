@@ -8,6 +8,7 @@ import {
   GitOutputSchema,
   GitStatusSchema,
   PreviewServerSchema,
+  PreviewRequestLogSchema,
   RunPlanSchema,
   SavedFileSchema,
   SearchResultSchema,
@@ -22,6 +23,7 @@ import {
   type GitOutput,
   type GitStatus,
   type PreviewServer,
+  type PreviewRequestLog,
   type RunPlan,
   type SavedFile,
   type SearchResult,
@@ -272,6 +274,10 @@ export function previewServerStop(): Promise<void> {
 }
 
 export function previewServerReload(): Promise<void> { return callVoid("preview_server_reload", {}); }
+
+export function previewServerLogs(since: number): Promise<PreviewRequestLog[]> {
+  return call("preview_server_logs", { since }, z.array(PreviewRequestLogSchema).max(200));
+}
 
 export function openExternalUrl(url: string): Promise<void> {
   return callVoid("open_external_url", { url });

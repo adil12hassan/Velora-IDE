@@ -18,7 +18,7 @@ mod terminal;
 
 use core::{CoreInfo, FileBaseline, FileContent, SavedFile, SearchResult, Workspace, WriteOutcome};
 use git::{GitDiff, GitOutput, GitStatus};
-use preview::{Preview, PreviewServer};
+use preview::{Preview, PreviewRequestLog, PreviewServer};
 use runner::RunPlan;
 use serde::Serialize;
 use std::sync::Arc;
@@ -262,6 +262,11 @@ fn preview_server_reload(preview: State<'_, Preview>) {
     preview.reload();
 }
 
+#[tauri::command]
+fn preview_server_logs(since: u64, preview: State<'_, Preview>) -> Vec<PreviewRequestLog> {
+    preview.request_logs(since)
+}
+
 // ---------------------------------------------------------------------------
 // Terminal
 // ---------------------------------------------------------------------------
@@ -368,6 +373,7 @@ pub fn run() {
             preview_server_start,
             preview_server_stop,
             preview_server_reload,
+            preview_server_logs,
             terminal_create,
             terminal_write,
             terminal_resize,
