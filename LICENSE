@@ -19,3 +19,68 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+--------------------------------------------------------------------------------
+
+ABOUT THIS LICENCE
+
+Everything above the line is the MIT License itself, word for word. Everything
+below it is a plain-language explanation to help people understand what the
+licence means for Velora. The explanation is not part of the licence, it adds
+no conditions, and it doesn't change anyone's rights. If the two ever seem to
+disagree, the licence above is the one that counts.
+
+What you may do
+
+  * Use Velora for anything, including paid and commercial work.
+  * Copy it, fork it, and change it as much as you like.
+  * Ship your changed version, give it away, or sell it.
+  * Keep your changes private. MIT doesn't ask you to publish anything.
+  * Use parts of the code inside a completely different project, open or
+    closed source.
+
+The one condition
+
+  Keep the copyright notice and the permission notice in any copy or
+  substantial portion of the Software. In practice, that usually means
+  leaving this LICENSE file in the project, or reproducing the notice in
+  your own notices file if you've taken a substantial part of the code into
+  something else.
+
+What isn't promised
+
+  Velora comes as it is. There's no warranty that it works, that it suits a
+  particular purpose, or that it doesn't infringe anything, and the authors
+  aren't liable for claims or damages that come from using it. It's a
+  personal IDE that's shared openly, so please keep backups of work that
+  matters to you, the same way you would with any editor.
+
+Names and trademarks
+
+  The MIT License covers the code, not the name. "Velora" and "ARQYON Tech"
+  aren't licensed for use as your product's name or in a way that suggests
+  ARQYON Tech endorses your version. Fork freely, and give your fork its own
+  name if you distribute it as a product.
+
+Third-party software
+
+  Velora builds on open-source libraries, and each one keeps its own licence
+  and copyright. That includes Tauri, Monaco (from Microsoft's VS Code
+  project), React, xterm.js, portable-pty, marked, DOMPurify, Zod, Tailwind
+  CSS, and the Fraunces, Inter, and JetBrains Mono typefaces. Their licences
+  travel with their code; see package.json and src-tauri/Cargo.toml for the
+  full list, and each package for its own terms.
+
+  Velora isn't a fork of VS Code or RSCode, and no code from either editor
+  was copied into this repository. Their behaviour was studied, and the
+  implementation here is original.
+
+Contributions
+
+  Unless a contributor says otherwise in writing, contributions to Velora
+  are offered under this same MIT License, so the project stays simple for
+  everyone who uses it. Contributors keep the copyright in their own work,
+  and they're credited in CONTRIBUTORS.md.
+
+Questions about licensing can go in a GitHub issue on
+https://github.com/adil12hassan/velora-ide
