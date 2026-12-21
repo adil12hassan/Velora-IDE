@@ -860,7 +860,7 @@ export default function App() {
 
   // --- Keyboard -------------------------------------------------------
 
-  const shortcutRef = useRef<(event: KeyboardEvent) => void>(() => {});
+  const shortcutRef = useRef<(event: KeyboardEvent) => void>(() => { });
   shortcutRef.current = (event: KeyboardEvent) => {
     const mod = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
