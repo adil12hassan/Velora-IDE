@@ -1,14 +1,14 @@
 //! A tiny static server for previews, and nothing more.
 //!
 //! HTML preview and Markdown images need relative paths to mean
-//! something — `../assets/logo.png`, `./style.css` — and the honest way
+//! something - `../assets/logo.png`, `./style.css` - and the honest way
 //! to give them that is a real HTTP origin serving the project folder.
 //! So Velora runs one, on `127.0.0.1` only, on a port the operating
 //! system picks, behind a random token that is the first segment of
 //! every URL.
 //!
-//! The token matters even on localhost. Any program on the machine —
-//! and, through a browser, any website that guesses a port — can talk
+//! The token matters even on localhost. Any program on the machine -
+//! and, through a browser, any website that guesses a port - can talk
 //! to 127.0.0.1, so the port alone must not be the key to someone's
 //! project. Without the token every request is a 404, which also keeps
 //! the server from confirming that it exists.
@@ -22,12 +22,13 @@
 
 use crate::core::{canonical_root, display_root};
 use serde::Serialize;
+use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 /// Generous for images, fonts and the odd video, while still refusing
@@ -40,7 +41,7 @@ const MAX_CONNECTIONS: usize = 32;
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewServer {
-    /// `http://127.0.0.1:<port>/<token>/` — token included, trailing
+    /// `http://127.0.0.1:<port>/<token>/` - token included, trailing
     /// slash included, so the interface only appends a relative path.
     pub base_url: String,
     pub port: u16,
@@ -50,7 +51,34 @@ struct Running {
     root_canonical: PathBuf,
     info: PreviewServer,
     stop: Arc<AtomicBool>,
+    reload: Arc<ReloadSignal>,
+    connections: Arc<Mutex<HashMap<usize, TcpStream>>>,
     thread: Option<std::thread::JoinHandle<()>>,
+}
+
+struct ReloadSignal {
+    sequence: Mutex<u64>,
+    changed: Condvar,
+}
+
+impl ReloadSignal {
+    fn new() -> Self {
+        Self {
+            sequence: Mutex::new(0),
+            changed: Condvar::new(),
+        }
+    }
+    fn notify(&self) {
+        let mut sequence = self
+            .sequence
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        *sequence = sequence.wrapping_add(1);
+        self.changed.notify_all();
+    }
+    fn wake(&self) {
+        self.changed.notify_all();
+    }
 }
 
 #[derive(Default)]
@@ -67,8 +95,8 @@ fn new_token() -> Result<String, String> {
 
 impl Preview {
     /// Start serving a project, or keep serving it if that's already
-    /// happening. A different root replaces the old server outright —
-    /// old listener closed, new token, new port — so a URL from the
+    /// happening. A different root replaces the old server outright -
+    /// old listener closed, new token, new port - so a URL from the
     /// previous project can never quietly serve this one.
     pub fn start(&self, root: &str) -> Result<PreviewServer, String> {
         let root_canonical = canonical_root(root)?;
@@ -97,8 +125,14 @@ impl Preview {
         };
 
         let stop = Arc::new(AtomicBool::new(false));
+        let reload = Arc::new(ReloadSignal::new());
+        let connections = Arc::new(Mutex::new(HashMap::new()));
+        let next_connection = Arc::new(AtomicUsize::new(0));
         let thread = {
             let stop = Arc::clone(&stop);
+            let reload = Arc::clone(&reload);
+            let connections = Arc::clone(&connections);
+            let next_connection = Arc::clone(&next_connection);
             let root_display = PathBuf::from(display_root(root));
             let root_canonical = root_canonical.clone();
             std::thread::spawn(move || {
@@ -116,8 +150,29 @@ impl Preview {
                     let token = token.clone();
                     let root_display = root_display.clone();
                     let root_canonical = root_canonical.clone();
+                    let reload = Arc::clone(&reload);
+                    let stop = Arc::clone(&stop);
+                    let connections = Arc::clone(&connections);
+                    let connection_id = next_connection.fetch_add(1, Ordering::Relaxed);
+                    if let Ok(tracked) = stream.try_clone() {
+                        connections
+                            .lock()
+                            .unwrap_or_else(|error| error.into_inner())
+                            .insert(connection_id, tracked);
+                    }
                     std::thread::spawn(move || {
-                        let _ = handle(stream, &token, &root_display, &root_canonical);
+                        let _ = handle(
+                            stream,
+                            &token,
+                            &root_display,
+                            &root_canonical,
+                            &reload,
+                            &stop,
+                        );
+                        connections
+                            .lock()
+                            .unwrap_or_else(|error| error.into_inner())
+                            .remove(&connection_id);
                         active.fetch_sub(1, Ordering::SeqCst);
                     });
                 }
@@ -129,6 +184,8 @@ impl Preview {
             root_canonical,
             info: info.clone(),
             stop,
+            reload,
+            connections,
             thread: Some(thread),
         });
         Ok(info)
@@ -144,10 +201,30 @@ impl Preview {
             stop_running(previous);
         }
     }
+
+    pub fn reload(&self) {
+        if let Some(running) = self
+            .running
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .as_ref()
+        {
+            running.reload.notify();
+        }
+    }
 }
 
 fn stop_running(mut previous: Running) {
     previous.stop.store(true, Ordering::SeqCst);
+    previous.reload.wake();
+    for stream in previous
+        .connections
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .values()
+    {
+        let _ = stream.shutdown(std::net::Shutdown::Both);
+    }
     // The accept loop is blocked in incoming(); one connection to
     // ourselves wakes it so it can see the flag and leave. Connection
     // threads are short-lived and timed, so nothing here can keep the
@@ -202,7 +279,7 @@ fn not_found(stream: &mut TcpStream, head_only: bool) {
     );
 }
 
-/// Percent-decoding for a URL path. `+` stays a plus — that rule is for
+/// Percent-decoding for a URL path. `+` stays a plus - that rule is for
 /// query strings, and files do have pluses in their names.
 fn percent_decode(path: &str) -> Option<String> {
     let bytes = path.as_bytes();
@@ -265,7 +342,7 @@ fn content_type(path: &Path) -> &'static str {
 ///
 /// The token must be the first segment, every later component must be
 /// ordinary, and the canonical target must live inside the canonical
-/// root — the same rule as every other command, so `..`, encoded
+/// root - the same rule as every other command, so `..`, encoded
 /// variants of it, and symlinks pointing out all end at the same 404.
 /// A folder serves its `index.html` when it has one and is otherwise
 /// simply not found; there is no listing to leak a project's shape.
@@ -324,6 +401,8 @@ fn handle(
     token: &str,
     root_display: &Path,
     root_canonical: &Path,
+    reload: &ReloadSignal,
+    stop: &AtomicBool,
 ) -> std::io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     stream.set_write_timeout(Some(Duration::from_secs(30)))?;
@@ -335,6 +414,19 @@ fn handle(
         not_found(&mut stream, false);
         return Ok(());
     };
+    let url_path = target.split(['?', '#']).next().unwrap_or_default();
+    if percent_decode(url_path)
+        .and_then(|path| {
+            path.split('/')
+                .find(|segment| !segment.is_empty())
+                .map(str::to_string)
+        })
+        .as_deref()
+        != Some(token)
+    {
+        not_found(&mut stream, method == "HEAD");
+        return Ok(());
+    }
     let head_only = match method {
         "GET" => false,
         "HEAD" => true,
@@ -352,7 +444,36 @@ fn handle(
 
     // Query strings carry cache-busters, not meaning; no-store already
     // does that job, so the path is all that counts.
-    let url_path = target.split(['?', '#']).next().unwrap_or_default();
+    let route = url_path.trim_matches('/').split('/').collect::<Vec<_>>();
+    if route.len() == 3 && route[0] == token && route[1] == "__velora" && route[2] == "reload" {
+        let since = target
+            .split_once("since=")
+            .and_then(|(_, value)| value.split('&').next())
+            .and_then(|value| value.parse::<i64>().ok())
+            .unwrap_or(-1);
+        let mut sequence = reload
+            .sequence
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if (*sequence as i64) <= since && !stop.load(Ordering::SeqCst) {
+            let waited =
+                reload
+                    .changed
+                    .wait_timeout_while(sequence, Duration::from_secs(20), |current| {
+                        (*current as i64) <= since && !stop.load(Ordering::SeqCst)
+                    });
+            sequence = waited.unwrap_or_else(|error| error.into_inner()).0;
+        }
+        let body = sequence.to_string();
+        respond(
+            &mut stream,
+            "200 OK",
+            "text/plain; charset=utf-8",
+            body.as_bytes(),
+            head_only,
+        );
+        return Ok(());
+    }
     let file = match resolve(token, root_display, root_canonical, url_path) {
         Some(Resolved::File(file)) => file,
         Some(Resolved::AddSlash) => {
@@ -375,16 +496,45 @@ fn handle(
         }
     };
 
+    let mut html = None;
+    if content_type(&file).starts_with("text/html")
+        && metadata.len() <= 5 * 1024 * 1024
+        && let Ok(mut contents) = fs::read(&file)
+    {
+        let marker = b"<!-- velora-live-reload -->";
+        if !contents
+            .windows(marker.len())
+            .any(|window| window == marker)
+        {
+            let client = r#"<!-- velora-live-reload --><script>(()=>{if(document.documentElement.hasAttribute('data-server-no-reload'))return;const base=location.pathname.replace(/[^/]*$/, '');let seq=-1;const key='velora-preview-scroll:'+location.pathname;try{const saved=sessionStorage.getItem(key);if(saved){sessionStorage.removeItem(key);addEventListener('load',()=>scrollTo(0,Number(saved)),{once:true})}}catch{}async function poll(){try{const r=await fetch(base+'__velora/reload?since='+seq,{cache:'no-store'});const n=Number(await r.text());if(seq>=0&&n!==seq){try{sessionStorage.setItem(key,String(scrollY))}catch{}location.reload();return}seq=n}catch{}setTimeout(poll,400)}poll()})();</script>"#;
+            let insert = contents
+                .windows(7)
+                .rposition(|window| window.eq_ignore_ascii_case(b"</body>"));
+            if let Some(index) = insert {
+                contents.splice(index..index, client.as_bytes().iter().copied());
+            } else {
+                contents.extend_from_slice(client.as_bytes());
+            }
+        }
+        html = Some(contents);
+    }
+    let length = html
+        .as_ref()
+        .map_or(metadata.len(), |contents| contents.len() as u64);
     let header = format!(
         "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
         content_type(&file),
-        metadata.len()
+        length
     );
     stream.write_all(header.as_bytes())?;
     if !head_only {
         // Streamed, not loaded: a 40 MB image costs a buffer, not 40 MB.
-        let mut contents = fs::File::open(&file)?;
-        std::io::copy(&mut contents, &mut stream)?;
+        if let Some(contents) = html {
+            stream.write_all(&contents)?;
+        } else {
+            let mut contents = fs::File::open(&file)?;
+            std::io::copy(&mut contents, &mut stream)?;
+        }
     }
     stream.flush()
 }
@@ -457,11 +607,11 @@ mod tests {
         // Reload-on-save: the second read is the new file.
         project.write("index.html", b"<h1>changed</h1>");
         let (_, body) = request(info.port, "GET", &token_path(&info, "index.html?v=2"));
-        assert_eq!(body, b"<h1>changed</h1>");
+        assert!(body.starts_with(b"<h1>changed</h1>"));
 
         // HEAD answers with headers only.
         let (head, body) = request(info.port, "HEAD", &token_path(&info, "index.html"));
-        assert!(head.contains("Content-Length: 16"), "{head}");
+        assert!(head.contains("Content-Length:"), "{head}");
         assert!(body.is_empty());
 
         let (head, _) = request(info.port, "POST", &token_path(&info, "index.html"));
@@ -528,9 +678,9 @@ mod tests {
         let info = preview.start(&project.root()).expect("start");
 
         let (_, body) = request(info.port, "GET", &token_path(&info, ""));
-        assert_eq!(body, b"root page");
+        assert!(body.starts_with(b"root page"));
         let (_, body) = request(info.port, "GET", &token_path(&info, "docs/"));
-        assert_eq!(body, b"docs page");
+        assert!(body.starts_with(b"docs page"));
         // Without the slash, a redirect keeps relative links honest.
         let (head, _) = request(info.port, "GET", &token_path(&info, "docs"));
         assert!(head.contains("301"), "{head}");
@@ -542,6 +692,38 @@ mod tests {
         );
         assert!(head.contains("text/markdown"), "{head}");
         assert_eq!(body, b"# notes");
+        preview.stop();
+    }
+
+    #[test]
+    fn reload_route_is_token_guarded_and_html_injection_stays_in_memory() {
+        let project = TempProject::new();
+        let original = b"<!doctype html><html><body><h1>Velora</h1></body></html>";
+        project.write("index.html", original);
+        project.write("style.css", b"body { color: red; }");
+        let preview = Preview::default();
+        let info = preview.start(&project.root()).expect("start");
+        let (_, html) = request(info.port, "GET", &token_path(&info, "index.html"));
+        let html = String::from_utf8(html).unwrap();
+        assert_eq!(html.matches("velora-live-reload").count(), 1);
+        assert!(html.contains("__velora/reload"));
+        assert_eq!(fs::read(project.0.join("index.html")).unwrap(), original);
+        let (_, css) = request(info.port, "GET", &token_path(&info, "style.css"));
+        assert!(!String::from_utf8_lossy(&css).contains("velora-live-reload"));
+        let (authorized, _) = request(info.port, "GET", &token_path(&info, "__velora/reload"));
+        assert!(authorized.contains("200 OK"));
+        let (unauthorized, _) = request(info.port, "GET", "/wrongtoken/__velora/reload");
+        assert!(unauthorized.contains("404"));
+        preview.reload();
+        let (_, sequence) = request(info.port, "GET", &token_path(&info, "__velora/reload"));
+        assert_eq!(sequence, b"1");
+        let port = info.port;
+        let long_poll_path = format!("{}?since=1", token_path(&info, "__velora/reload"));
+        let waiting = std::thread::spawn(move || request(port, "GET", &long_poll_path));
+        std::thread::sleep(Duration::from_millis(60));
+        preview.reload();
+        let (_, sequence) = waiting.join().unwrap();
+        assert_eq!(sequence, b"2");
         preview.stop();
     }
 
@@ -560,7 +742,7 @@ mod tests {
         let moved = preview.start(&second.root()).expect("new root");
         assert_ne!(info.base_url, moved.base_url);
         let (_, body) = request(moved.port, "GET", &token_path(&moved, "index.html"));
-        assert_eq!(body, b"second");
+        assert!(body.starts_with(b"second"));
         // The old listener is really gone, not just forgotten. (The port
         // could in principle be reused by the new server; only assert
         // when it wasn't.)
