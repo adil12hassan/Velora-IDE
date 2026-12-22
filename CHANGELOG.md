@@ -11,6 +11,14 @@ development releases as well as the original release history.
 
 ### Added
 
+- Code font picker: ten bundled free fonts (JetBrains Mono, Fira
+  Code, Cascadia Code, Monaspace Neon, Geist Mono, Hack, IBM Plex
+  Mono, Source Code Pro, Iosevka, Victor Mono) with live previews in
+  Preferences, applied to editor and terminal, remembered across
+  restarts, lazy-loaded so launch stays fast. Ligatures toggle and
+  a custom system font name are included. Licence texts are in
+  docs/font-licences/.
+
 - Session restore: launching Velora reopens the last project through the
   same Rust workspace validation as a hand-picked folder, with open tabs,
   active file, cursor/scroll positions, sidebar view and width, bottom
