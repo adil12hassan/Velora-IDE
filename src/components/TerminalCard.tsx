@@ -9,7 +9,6 @@ import {
   Globe,
   Play,
   Plus,
-  SquareTerminal,
   X,
 } from "lucide-react";
 import {
@@ -57,6 +56,8 @@ interface TerminalCardProps {
   settings: Settings;
   root: string | null;
   runRequest: RunRequest | null;
+  /** Bumped by Ctrl+Shift+` - every bump is one new shell. */
+  newTerminalNonce: number;
   onHide: () => void;
   onLog: (kind: LogKind, message: string) => void;
   onOpenBrowser: (url: string) => void;
@@ -78,6 +79,7 @@ export default function TerminalCard({
   settings,
   root,
   runRequest,
+  newTerminalNonce,
   onHide,
   onLog,
   onOpenBrowser,
@@ -86,10 +88,6 @@ export default function TerminalCard({
   const [sessions, setSessions] = useState<Session[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [detected, setDetected] = useState<string | null>(null);
-  const [height, setHeight] = useState(() => {
-    const saved = Number(localStorage.getItem("velora.terminalHeight"));
-    return saved >= 150 && saved <= 900 ? saved : 288;
-  });
   const [problem, setProblem] = useState<string | null>(null);
 
   const instances = useRef(new Map<string, Instance>());
@@ -249,6 +247,15 @@ export default function TerminalCard({
     void createSession("shell", rootRef.current);
   }, [visible, createSession, runRequest]);
 
+  // Ctrl+Shift+`: a new shell on every press, however many already run.
+  const handledNewTerminal = useRef(0);
+  useEffect(() => {
+    if (newTerminalNonce === 0 || newTerminalNonce === handledNewTerminal.current) return;
+    handledNewTerminal.current = newTerminalNonce;
+    booted.current = true;
+    if (isDesktop) void createSession("shell", rootRef.current);
+  }, [newTerminalNonce, createSession]);
+
   const closeSession = useCallback((id: string) => {
     const session = sessionsRef.current.find((item) => item.id === id);
     if (session && !session.exited) void terminalClose(id).catch(() => {});
@@ -400,46 +407,12 @@ export default function TerminalCard({
     };
   }, [fitSession]);
 
-  // --- Resizing the card -----------------------------------------------------
-
-  const startDrag = (event: React.PointerEvent) => {
-    event.preventDefault();
-    const startY = event.clientY;
-    const startHeight = height;
-    const move = (pointer: PointerEvent) => {
-      const next = Math.max(
-        150,
-        Math.min(window.innerHeight * 0.75, startHeight + (startY - pointer.clientY)),
-      );
-      setHeight(next);
-    };
-    const up = (pointer: PointerEvent) => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      const next = Math.max(
-        150,
-        Math.min(window.innerHeight * 0.75, startHeight + (startY - pointer.clientY)),
-      );
-      localStorage.setItem("velora.terminalHeight", String(Math.round(next)));
-      fitSession(activeRef.current);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-  };
-
   if (!isDesktop) {
     return (
       <section
-        className="glass-card anim-sheet flex h-[170px] flex-none flex-col overflow-hidden"
+        className="flex min-h-0 flex-1 flex-col overflow-hidden"
         style={{ display: visible ? undefined : "none" }}
       >
-        <header className="flex flex-none items-center gap-3 px-5 pt-3.5 pb-2">
-          <SquareTerminal size={14.5} className="text-accent" />
-          <h2 className="text-[13px] font-[620] text-ink">Terminal</h2>
-          <button type="button" className="icon-btn ml-auto !h-7 !w-7" title="Hide terminal (Ctrl+`)" onClick={onHide}>
-            <X size={14} />
-          </button>
-        </header>
         <p className="px-5 py-4 text-[12.5px] leading-relaxed text-ink3">
           The terminal is a real shell in the Rust core, so it needs the
           desktop app. Run{" "}
@@ -455,23 +428,11 @@ export default function TerminalCard({
   return (
     <section
       data-velora-terminal
-      className="glass-card anim-sheet relative flex flex-none flex-col overflow-hidden"
-      style={{ height, display: visible ? undefined : "none" }}
+      className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
+      style={{ display: visible ? undefined : "none" }}
       aria-label="Terminal"
     >
-      {/* The handle: a small capsule on the top edge, like a sheet you pull. */}
-      <div
-        role="separator"
-        aria-label="Resize terminal"
-        onPointerDown={startDrag}
-        className="group absolute inset-x-0 top-0 z-10 flex h-[14px] cursor-ns-resize items-start justify-center"
-      >
-        <span className="mt-[5px] h-[4px] w-11 rounded-full bg-line-strong transition-colors group-hover:bg-accent" />
-      </div>
-
-      <header className="flex flex-none items-center gap-2.5 px-4.5 pt-4 pb-2.5">
-        <SquareTerminal size={14.5} className="flex-none text-accent" />
-        <h2 className="flex-none text-[13px] font-[620] text-ink">Terminal</h2>
+      <header className="flex flex-none items-center gap-2.5 px-4.5 pt-1.5 pb-2.5">
 
         <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
           {sessions.map((session) => {
@@ -565,7 +526,7 @@ export default function TerminalCard({
         <button
           type="button"
           className="icon-btn flex-none !h-7 !w-7"
-          title="Hide terminal (Ctrl+`) - sessions keep running"
+          title="Hide panel (Ctrl+J) - sessions keep running"
           onClick={onHide}
         >
           <X size={14} />

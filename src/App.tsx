@@ -189,7 +189,11 @@ export default function App() {
   const [activePath, setActivePath] = useState<string | null>(null);
   const [sideView, setSideView] = useState<SideView>("project");
   const [showProject, setShowProjectState] = useState(() => loadSettings().sidebarOpen);
-  const [showOutput, setShowOutput] = useState(false);
+  // One bottom panel, two tabs: Terminal and Output share a single
+  // sheet, the way Ctrl+J behaves in the editors people know.
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [panelTab, setPanelTab] = useState<"terminal" | "output">("terminal");
+  const [newTerminalNonce, setNewTerminalNonce] = useState(0);
   const [palette, setPalette] = useState<"commands" | "files" | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showExtensions, setShowExtensions] = useState(false);
@@ -200,8 +204,9 @@ export default function App() {
     kind: "file" | "directory";
     nonce: number;
   } | null>(null);
-  const [showTerminal, setShowTerminal] = useState(false);
   const [terminalMounted, setTerminalMounted] = useState(false);
+  const showTerminal = panelOpen && panelTab === "terminal";
+  const showOutput = panelOpen && panelTab === "output";
   const [runRequest, setRunRequest] = useState<RunRequest | null>(null);
   const [runBusy, setRunBusy] = useState(false);
   const [showBrowser, setShowBrowser] = useState(false);
@@ -1131,19 +1136,47 @@ export default function App() {
 
   // --- Terminal, browser, previews ---------------------------------------
 
+  const openPanel = useCallback((tab: "terminal" | "output") => {
+    if (tab === "terminal") setTerminalMounted(true);
+    setPanelTab(tab);
+    setPanelOpen(true);
+  }, []);
+
+  const closePanel = useCallback(() => {
+    setPanelOpen(false);
+    // Commands change files. Closing the panel is a cheap, natural
+    // moment to ask git where things stand now.
+    if (workspace) void refreshGit(workspace.path, true);
+  }, [workspace, refreshGit]);
+
+  /** Ctrl+J: the whole bottom panel, whichever tab it was left on. */
+  const togglePanel = useCallback(() => {
+    if (panelOpen) closePanel();
+    else openPanel(panelTab);
+  }, [panelOpen, panelTab, openPanel, closePanel]);
+
+  /** Ctrl+`: the terminal tab specifically. */
   const toggleTerminal = useCallback(
     (next?: boolean) => {
-      setShowTerminal((current) => {
-        const value = next ?? !current;
-        if (value) setTerminalMounted(true);
-        // Commands change files. Hiding the terminal is a cheap, natural
-        // moment to ask git where things stand now.
-        else if (workspace) void refreshGit(workspace.path, true);
-        return value;
-      });
+      const value = next ?? !showTerminal;
+      if (value) openPanel("terminal");
+      else closePanel();
     },
-    [workspace, refreshGit],
+    [showTerminal, openPanel, closePanel],
   );
+
+  const toggleOutput = useCallback(() => {
+    if (showOutput) closePanel();
+    else openPanel("output");
+  }, [showOutput, openPanel, closePanel]);
+
+  /** Ctrl+Shift+`: a brand-new terminal, every single press. */
+  const newTerminal = useCallback(() => {
+    setTerminalMounted(true);
+    setPanelTab("terminal");
+    setPanelOpen(true);
+    setNewTerminalNonce((value) => value + 1);
+  }, []);
 
   const openBrowser = useCallback((request: Omit<BrowserRequest, "nonce">) => {
     setBrowserMounted(true);
@@ -1218,8 +1251,7 @@ export default function App() {
       const plan = await planRun(workspace.path, doc.path);
       if (plan.kind === "terminal" && plan.command) {
         log("info", `Run: ${plan.label} - ${plan.command}`);
-        setTerminalMounted(true);
-        setShowTerminal(true);
+        openPanel("terminal");
         setRunRequest({
           nonce: ++nonce.current,
           command: plan.command,
@@ -1233,14 +1265,14 @@ export default function App() {
           plan.message ?? `Velora doesn't know how to run ${doc.name} yet.`;
         log("warn", `Run ${doc.name}: ${message}`);
         notify("info", message);
-        setShowOutput(true);
+        openPanel("output");
       }
     } catch (cause) {
       fail(cause, `Could not run ${doc.name}`);
     } finally {
       setRunBusy(false);
     }
-  }, [workspace, activePath, notify, previewHtml, saveDocument, log, fail, checkOpenFiles]);
+  }, [workspace, activePath, notify, previewHtml, saveDocument, log, fail, checkOpenFiles, openPanel]);
 
   const openDiff = useCallback(
     async (path: string, staged: boolean, deleted: boolean) => {
@@ -1381,7 +1413,11 @@ export default function App() {
       (event.target as HTMLElement | null)?.closest?.("[data-velora-terminal]"),
     );
     if (mod && event.code === "Backquote") {
-      take(() => toggleTerminal());
+      take(() => (event.shiftKey ? newTerminal() : toggleTerminal()));
+      return;
+    }
+    if (mod && !event.shiftKey && key === "j") {
+      take(() => togglePanel());
       return;
     }
     if (event.key === "F5") {
@@ -1414,7 +1450,6 @@ export default function App() {
         if (active) void saveDocument(active);
       });
     else if (key === "b") take(() => setShowProject((value) => !value));
-    else if (key === "j") take(() => setShowOutput((value) => !value));
     else if (key === "f" && event.shiftKey)
       take(() => {
         setShowProject(true);
@@ -1579,6 +1614,22 @@ export default function App() {
       run: () => toggleTerminal(),
     },
     {
+      id: "new-terminal",
+      label: "New terminal",
+      hint: "Another shell, alongside the ones already running",
+      keys: ["Ctrl", "\u21e7", "`"],
+      icon: <SquareTerminal size={15} />,
+      run: () => newTerminal(),
+    },
+    {
+      id: "panel",
+      label: panelOpen ? "Hide the bottom panel" : "Show the bottom panel",
+      hint: "Terminal and output, one sheet",
+      keys: ["Ctrl", "J"],
+      icon: <ScrollText size={15} />,
+      run: () => togglePanel(),
+    },
+    {
       id: "run",
       label: active && active.source === "disk" ? `Run ${active.name}` : "Run this file",
       hint: "Saves first, then runs it in the terminal - or previews HTML",
@@ -1635,9 +1686,8 @@ export default function App() {
       id: "output",
       label: showOutput ? "Hide output" : "Show output",
       hint: "What Velora has actually done this session",
-      keys: ["Ctrl", "J"],
       icon: <ScrollText size={15} />,
-      run: () => setShowOutput((value) => !value),
+      run: () => toggleOutput(),
     },
     {
       id: "theme",
@@ -2668,25 +2718,35 @@ export default function App() {
           )}
         </main>
 
-        {terminalMounted && (
-          <Suspense fallback={null}>
-            <TerminalCard
-              visible={showTerminal}
-              settings={settings}
-              root={workspace?.path ?? null}
-              runRequest={runRequest}
-              onHide={() => toggleTerminal(false)}
-              onLog={log}
-              onOpenBrowser={(url) => openBrowser({ url, kind: "page" })}
-              onSessionExit={() => {
-                if (workspace) void refreshGit(workspace.path, true);
-              }}
-            />
-          </Suspense>
-        )}
-
-        {showOutput && (
-          <OutputCard logs={logs} onClear={() => setLogs([])} onClose={() => setShowOutput(false)} />
+        {(panelOpen || terminalMounted) && (
+          <BottomPanel
+            open={panelOpen}
+            tab={panelTab}
+            onTab={openPanel}
+            onClose={closePanel}
+            outputCount={logs.length}
+            onClearOutput={() => setLogs([])}
+            terminal={
+              terminalMounted ? (
+                <Suspense fallback={null}>
+                  <TerminalCard
+                    visible={showTerminal}
+                    settings={settings}
+                    root={workspace?.path ?? null}
+                    runRequest={runRequest}
+                    newTerminalNonce={newTerminalNonce}
+                    onHide={closePanel}
+                    onLog={log}
+                    onOpenBrowser={(url) => openBrowser({ url, kind: "page" })}
+                    onSessionExit={() => {
+                      if (workspace) void refreshGit(workspace.path, true);
+                    }}
+                  />
+                </Suspense>
+              ) : null
+            }
+            output={<OutputPane logs={logs} />}
+          />
         )}
 
         {/* Bottom: a dock, with a quiet capsule on either side. */}
@@ -2761,7 +2821,7 @@ export default function App() {
             >
               <Globe size={17} />
             </DockButton>
-            <DockButton label="Output" on={showOutput} onClick={() => setShowOutput((value) => !value)}>
+            <DockButton label="Output" on={showOutput} onClick={() => toggleOutput()}>
               <ScrollText size={17} />
             </DockButton>
             <DockButton
@@ -2966,15 +3026,7 @@ function DockButton({
  * including git's own words when a push or a commit had something to say.
  * The terminal is its own card now, and this stays the honest log.
  */
-function OutputCard({
-  logs,
-  onClear,
-  onClose,
-}: {
-  logs: LogEntry[];
-  onClear: () => void;
-  onClose: () => void;
-}) {
+function OutputPane({ logs }: { logs: LogEntry[] }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const node = scrollRef.current;
@@ -2989,41 +3041,143 @@ function OutputCard({
   };
 
   return (
-    <section className="glass-card anim-sheet flex h-[190px] flex-none flex-col overflow-hidden">
-      <header className="flex flex-none items-center gap-3 px-5 pt-3.5 pb-2">
-        <ScrollText size={14.5} className="text-accent" />
-        <h2 className="text-[13px] font-[620] text-ink">Output</h2>
-        <span className="ml-auto text-[11px] text-ink3">
-          {logs.length} event{logs.length === 1 ? "" : "s"} this session
-        </span>
-        <button type="button" className="icon-btn !h-7 !w-7" title="Clear output" onClick={onClear}>
-          <Eraser size={13.5} />
-        </button>
-        <button type="button" className="icon-btn !h-7 !w-7" title="Hide output (Ctrl+J)" onClick={onClose}>
+    <div ref={scrollRef} className="soft-scroll min-h-0 flex-1 overflow-y-auto px-5 py-3">
+      {logs.length === 0 ? (
+        <p className="py-6 text-center text-[12px] text-ink3">
+          Quiet so far. Opening, saving and searching will leave a line here.
+        </p>
+      ) : (
+        logs.map((entry) => (
+          <p key={entry.id} className="flex gap-3 py-[3px] font-mono text-[11.5px] leading-relaxed">
+            <span className="flex-none text-ink3 tabular-nums">
+              {entry.at.toLocaleTimeString(undefined, { hour12: false })}
+            </span>
+            <span
+              aria-hidden
+              className="mt-[6px] h-[6px] w-[6px] flex-none rounded-full"
+              style={{ background: colours[entry.kind] }}
+            />
+            <span className="text-ink2 break-words whitespace-pre-wrap select-text">{entry.message}</span>
+          </p>
+        ))
+      )}
+    </div>
+  );
+}
+
+/**
+ * The bottom panel: Terminal and Output in one sheet, Ctrl+J to
+ * toggle, drag the top edge to resize. The terminal stays mounted
+ * while hidden, so sessions and scrollback survive; output is the
+ * honest session log. No Problems tab until real diagnostics exist.
+ */
+function BottomPanel({
+  open,
+  tab,
+  onTab,
+  onClose,
+  outputCount,
+  onClearOutput,
+  terminal,
+  output,
+}: {
+  open: boolean;
+  tab: "terminal" | "output";
+  onTab: (tab: "terminal" | "output") => void;
+  onClose: () => void;
+  outputCount: number;
+  onClearOutput: () => void;
+  terminal: React.ReactNode;
+  output: React.ReactNode;
+}) {
+  const [height, setHeight] = useState(() => {
+    const saved = Number(
+      localStorage.getItem("velora.bottomPanelHeight") ??
+        localStorage.getItem("velora.terminalHeight"),
+    );
+    return saved >= 150 && saved <= 900 ? saved : 300;
+  });
+
+  const startDrag = (event: React.PointerEvent) => {
+    event.preventDefault();
+    const startY = event.clientY;
+    const startHeight = height;
+    const clamp = (value: number) =>
+      Math.max(150, Math.min(window.innerHeight * 0.75, value));
+    const move = (pointer: PointerEvent) =>
+      setHeight(clamp(startHeight + (startY - pointer.clientY)));
+    const up = (pointer: PointerEvent) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      localStorage.setItem(
+        "velora.bottomPanelHeight",
+        String(Math.round(clamp(startHeight + (startY - pointer.clientY)))),
+      );
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+
+  const tabButton = (value: "terminal" | "output", label: string, icon: React.ReactNode) => (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={tab === value}
+      onClick={() => onTab(value)}
+      className="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12.5px] transition-colors"
+      style={{
+        background: tab === value ? "var(--accent-soft)" : "transparent",
+        color: tab === value ? "var(--ink)" : "var(--ink-2)",
+        fontWeight: tab === value ? 620 : 500,
+        boxShadow: tab === value ? "inset 0 0 0 1px var(--line-strong)" : undefined,
+      }}
+    >
+      {icon}
+      {label}
+    </button>
+  );
+
+  return (
+    <section
+      className="glass-card anim-sheet relative flex flex-none flex-col overflow-hidden"
+      style={{ height, display: open ? undefined : "none" }}
+      aria-label="Bottom panel"
+    >
+      <div
+        role="separator"
+        aria-label="Resize bottom panel"
+        onPointerDown={startDrag}
+        className="group absolute inset-x-0 top-0 z-10 flex h-[14px] cursor-ns-resize items-start justify-center"
+      >
+        <span className="mt-[5px] h-[4px] w-11 rounded-full bg-line-strong transition-colors group-hover:bg-accent" />
+      </div>
+      <header className="flex flex-none items-center gap-1.5 px-4.5 pt-3.5 pb-1.5" role="tablist" aria-label="Bottom panel tabs">
+        {tabButton("terminal", "Terminal", <SquareTerminal size={13.5} className="text-accent" />)}
+        {tabButton("output", "Output", <ScrollText size={13.5} className="text-accent" />)}
+        {tab === "output" && (
+          <>
+            <span className="ml-2 text-[11px] text-ink3">
+              {outputCount} event{outputCount === 1 ? "" : "s"} this session
+            </span>
+            <button type="button" className="icon-btn !h-7 !w-7" title="Clear output" onClick={onClearOutput}>
+              <Eraser size={13.5} />
+            </button>
+          </>
+        )}
+        <button
+          type="button"
+          className="icon-btn ml-auto !h-7 !w-7"
+          title="Hide panel (Ctrl+J)"
+          aria-label="Hide bottom panel"
+          onClick={onClose}
+        >
           <X size={14} />
         </button>
       </header>
-      <div ref={scrollRef} className="soft-scroll min-h-0 flex-1 overflow-y-auto px-5 pb-4">
-        {logs.length === 0 ? (
-          <p className="py-6 text-center text-[12px] text-ink3">
-            Quiet so far. Opening, saving and searching will leave a line here.
-          </p>
-        ) : (
-          logs.map((entry) => (
-            <p key={entry.id} className="flex gap-3 py-[3px] font-mono text-[11.5px] leading-relaxed">
-              <span className="flex-none text-ink3 tabular-nums">
-                {entry.at.toLocaleTimeString(undefined, { hour12: false })}
-              </span>
-              <span
-                aria-hidden
-                className="mt-[6px] h-[6px] w-[6px] flex-none rounded-full"
-                style={{ background: colours[entry.kind] }}
-              />
-              <span className="text-ink2 break-words whitespace-pre-wrap select-text">{entry.message}</span>
-            </p>
-          ))
-        )}
+      <div className="flex min-h-0 flex-1 flex-col" style={{ display: tab === "terminal" ? undefined : "none" }}>
+        {terminal}
       </div>
+      {tab === "output" && output}
     </section>
   );
 }
