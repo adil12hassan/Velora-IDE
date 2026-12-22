@@ -94,6 +94,15 @@ fn open_extensions_folder(app: AppHandle) -> Result<String, String> {
 }
 
 #[tauri::command]
+fn uninstall_extension(app: AppHandle, folder: String) -> Result<(), String> {
+    let app_data = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("Velora could not find its data folder: {error}"))?;
+    extensions::uninstall_user_extension(&app_data, &folder)
+}
+
+#[tauri::command]
 fn core_info() -> CoreInfo {
     core::core_info(env!("CARGO_PKG_VERSION"))
 }
@@ -830,7 +839,8 @@ pub fn run() {
             watch_files,
             watch_stop,
             list_extensions,
-            open_extensions_folder
+            open_extensions_folder,
+            uninstall_extension
         ])
         .build(tauri::generate_context!())
         .expect("error while building Velora");

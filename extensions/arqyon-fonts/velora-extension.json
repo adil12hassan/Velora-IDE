@@ -1,0 +1,22 @@
+{
+  "id": "arqyon.fonts",
+  "name": "Fonts",
+  "publisher": "ARQYON Tech",
+  "version": "1.0.0",
+  "description": "Official code fonts bundled with Velora: JetBrains Mono, Fira Code, Cascadia Code, Monaspace Neon, Geist Mono, Hack, IBM Plex Mono, Source Code Pro, Iosevka and Victor Mono. Free fonts, licences in docs/font-licences/.",
+  "permissions": [],
+  "contributes": {
+    "fonts": [
+      { "id": "jetbrains-mono", "label": "JetBrains Mono", "family": "JetBrains Mono Variable", "note": "Tall, bold and clean. The default.", "ligatures": true },
+      { "id": "fira-code", "label": "Fira Code", "family": "Fira Code", "note": "The richest ligatures. No italic.", "ligatures": true },
+      { "id": "cascadia-code", "label": "Cascadia Code", "family": "Cascadia Code", "note": "Microsoft's, narrow, more code on screen.", "ligatures": true },
+      { "id": "monaspace-neon", "label": "Monaspace Neon", "family": "Monaspace Neon", "note": "GitHub's modern take, premium feel.", "ligatures": true },
+      { "id": "geist-mono", "label": "Geist Mono", "family": "Geist Mono", "note": "Vercel's, clean and minimal.", "ligatures": true },
+      { "id": "hack", "label": "Hack", "family": "Hack", "note": "Plain characters, terminal clarity.", "ligatures": false },
+      { "id": "ibm-plex-mono", "label": "IBM Plex Mono", "family": "IBM Plex Mono", "note": "Professional, comments read well.", "ligatures": false },
+      { "id": "source-code-pro", "label": "Source Code Pro", "family": "Source Code Pro Variable", "note": "Adobe's, quiet and dependable.", "ligatures": false },
+      { "id": "iosevka", "label": "Iosevka", "family": "Iosevka", "note": "Narrowest, most columns on screen.", "ligatures": true },
+      { "id": "victor-mono", "label": "Victor Mono", "family": "Victor Mono", "note": "Cursive italic, lovely comments.", "ligatures": true }
+    ]
+  }
+}

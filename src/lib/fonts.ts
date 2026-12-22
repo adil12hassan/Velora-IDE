@@ -1,4 +1,5 @@
 import type { Settings } from "./types";
+import { extensionActive, FONTS_EXTENSION_ID } from "./extensions";
 
 /**
  * The code fonts Velora ships, researched from the measured 2026
@@ -178,12 +179,25 @@ const FALLBACK = '"JetBrains Mono Variable", "Cascadia Code", Consolas, monospac
  * The user's font choice always wins, including over theme
  * extensions, which never set the font family.
  */
+/** Bundled fonts come from the official Fonts extension. When it is
+ * disabled or uninstalled, Velora falls back to JetBrains Mono, the
+ * built-in default. A custom system font is the person's own and
+ * keeps working either way. */
+export function bundledFontsAvailable(settings: Settings): boolean {
+  return extensionActive(
+    FONTS_EXTENSION_ID,
+    settings.disabledExtensions,
+    settings.uninstalledExtensions,
+  );
+}
+
 export function codeFontStack(settings: Settings): string {
   if (settings.codeFont === "custom") {
     const name = settings.customCodeFont.trim().replace(/[";{}]/g, "");
     if (name) return `"${name}", ${FALLBACK}`;
     return FALLBACK;
   }
+  if (!bundledFontsAvailable(settings)) return FALLBACK;
   const font = CODE_FONTS.find((item) => item.id === settings.codeFont);
   if (!font || font.id === "jetbrains-mono") return FALLBACK;
   return `"${font.family}", ${FALLBACK}`;
@@ -193,5 +207,6 @@ export function codeFontLabel(settings: Settings): string {
   if (settings.codeFont === "custom") {
     return settings.customCodeFont.trim() || "System font";
   }
+  if (!bundledFontsAvailable(settings)) return "JetBrains Mono (Fonts extension off)";
   return CODE_FONTS.find((item) => item.id === settings.codeFont)?.label ?? "JetBrains Mono";
 }

@@ -397,3 +397,8 @@ export function listExtensions(): Promise<ExtensionInfo[]> {
 export function openExtensionsFolder(): Promise<string> {
   return call("open_extensions_folder", {}, z.string());
 }
+
+/** Uninstall a user extension folder (Recycle Bin, in Rust). */
+export function uninstallExtension(folder: string): Promise<void> {
+  return callVoid("uninstall_extension", { folder });
+}

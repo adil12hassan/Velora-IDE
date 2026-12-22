@@ -109,7 +109,7 @@ import {
   saveSession,
   saveSettings,
 } from "./lib/storage";
-import { loadCodeFont } from "./lib/fonts";
+import { bundledFontsAvailable, loadCodeFont } from "./lib/fonts";
 import type {
   CoreInfo,
   FileNode,
@@ -447,7 +447,9 @@ export default function App() {
     document.documentElement.style.zoom = `${settings.uiZoom}%`;
     saveSettings(settings);
     // Only the chosen code font loads, and only when it changes.
-    void loadCodeFont(settings.codeFont);
+    // Bundled fonts belong to the official Fonts extension; when it
+    // is off, the built-in default needs no loading at all.
+    if (bundledFontsAvailable(settings)) void loadCodeFont(settings.codeFont);
     // Monaco and the terminal read these settings themselves, in their
     // own lazy chunks, so the studio shell never imports either engine.
   }, [settings]);
@@ -473,7 +475,7 @@ export default function App() {
   // Enabled declarative contributions go live immediately: language
   // packs re-detect open documents, snippets read the registry.
   useEffect(() => {
-    publishExtensions(extensions, settings.disabledExtensions);
+    publishExtensions(extensions, settings.disabledExtensions, settings.uninstalledExtensions);
     setDocuments((docs) =>
       docs.map((doc) =>
         doc.source === "disk" && doc.kind !== "image"
@@ -481,7 +483,7 @@ export default function App() {
           : doc,
       ),
     );
-  }, [extensions, settings.disabledExtensions]);
+  }, [extensions, settings.disabledExtensions, settings.uninstalledExtensions]);
 
   useEffect(() => {
     if (booted.current) return;

@@ -17,12 +17,28 @@ export interface SnippetItem {
 
 let snippetsByLanguage: Record<string, SnippetItem[]> = {};
 
+export const FONTS_EXTENSION_ID = "arqyon.fonts";
+export const THEMES_EXTENSION_ID = "arqyon.themes";
+
+/** Installed and enabled: the only state whose contributions apply. */
+export function extensionActive(
+  id: string,
+  disabledIds: string[],
+  uninstalledIds: string[],
+): boolean {
+  return !disabledIds.includes(id) && !uninstalledIds.includes(id);
+}
+
 export function publishExtensions(
   extensions: ExtensionInfo[],
   disabledIds: string[],
+  uninstalledIds: string[] = [],
 ): void {
   const enabled = extensions.filter(
-    (ext) => !ext.error && ext.id && !disabledIds.includes(ext.id),
+    (ext) =>
+      !ext.error &&
+      ext.id &&
+      extensionActive(ext.id, disabledIds, uninstalledIds),
   );
   const languages: Record<string, string> = {};
   const snippets: Record<string, SnippetItem[]> = {};
@@ -52,6 +68,7 @@ export function contributionSummary(ext: ExtensionInfo): string {
   if (ext.themes.length) parts.push(`${ext.themes.length} theme${ext.themes.length > 1 ? "s" : ""}`);
   const snippetCount = ext.snippets.reduce((n, g) => n + g.items.length, 0);
   if (snippetCount) parts.push(`${snippetCount} snippets`);
+  if (ext.fonts.length) parts.push(`${ext.fonts.length} code fonts`);
   if (ext.languages.length) {
     const exts = ext.languages.flatMap((l) => l.extensions.map((e) => `.${e}`));
     parts.push(`file types ${exts.join(" ")}`);

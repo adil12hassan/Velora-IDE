@@ -1,4 +1,4 @@
-//! Declarative extensions: themes, snippets and language packs.
+//! Declarative extensions: themes, fonts, snippets and language packs.
 //!
 //! An extension is a folder with a `velora-extension.json` manifest.
 //! Step 1 extensions declare contributions; they never run code. This
@@ -54,6 +54,8 @@ struct Contributes {
     snippets: Vec<SnippetRef>,
     #[serde(default)]
     languages: Vec<LanguageRef>,
+    #[serde(default)]
+    fonts: Vec<FontRef>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -76,6 +78,21 @@ struct SnippetRef {
 struct LanguageRef {
     id: String,
     extensions: Vec<String>,
+}
+
+/// A bundled code font an extension offers. The font files ship with
+/// the app (official Fonts extension); a manifest only declares the
+/// choice, it cannot point Velora at arbitrary font files on disk.
+#[derive(Debug, Deserialize, Serialize, Clone)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FontRef {
+    pub id: String,
+    pub label: String,
+    pub family: String,
+    #[serde(default)]
+    pub note: String,
+    #[serde(default)]
+    pub ligatures: bool,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
@@ -140,6 +157,7 @@ pub struct ExtensionInfo {
     pub themes: Vec<ExtensionTheme>,
     pub snippets: Vec<ExtensionSnippets>,
     pub languages: Vec<ExtensionLanguage>,
+    pub fonts: Vec<FontRef>,
     pub error: Option<String>,
 }
 
@@ -157,6 +175,7 @@ fn invalid(folder: &str, source: &str, reason: String) -> ExtensionInfo {
         themes: Vec::new(),
         snippets: Vec::new(),
         languages: Vec::new(),
+        fonts: Vec::new(),
         error: Some(reason),
     }
 }
@@ -214,7 +233,8 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), String> {
         }
     }
     let c = &manifest.contributes;
-    if c.themes.len() > 20 || c.snippets.len() > 50 || c.languages.len() > 50 {
+    if c.themes.len() > 20 || c.snippets.len() > 50 || c.languages.len() > 50 || c.fonts.len() > 50
+    {
         return Err("This extension declares more contributions than Velora allows.".to_string());
     }
     for language in &c.languages {
@@ -235,6 +255,31 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), String> {
             {
                 return Err(format!("File extension \"{ext}\" is not valid."));
             }
+        }
+    }
+    for font in &c.fonts {
+        let clean_id = !font.id.is_empty()
+            && font.id.len() <= 60
+            && font
+                .id
+                .chars()
+                .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-');
+        if !clean_id || font.label.trim().is_empty() || font.label.len() > 80 {
+            return Err(format!("Font \"{}\" is not valid.", font.id));
+        }
+        // Family names become a CSS font stack in the interface, so
+        // keep them to plain name characters.
+        if font.family.trim().is_empty()
+            || font.family.len() > 80
+            || !font
+                .family
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == ' ' || ch == '-')
+        {
+            return Err(format!("Font family \"{}\" is not valid.", font.family));
+        }
+        if font.note.len() > 200 {
+            return Err(format!("Font note for \"{}\" is too long.", font.id));
         }
     }
     Ok(())
@@ -413,6 +458,7 @@ fn build_info(
         themes,
         snippets,
         languages,
+        fonts: manifest.contributes.fonts.clone(),
         error: None,
     })
 }
@@ -431,12 +477,31 @@ type BuiltinPack = (
 fn builtin_extensions() -> Vec<ExtensionInfo> {
     let packs: &[BuiltinPack] = &[
         (
-            "arqyon-aurora-dusk",
-            include_str!("../../extensions/arqyon-aurora-dusk/velora-extension.json"),
-            &[(
-                "theme.json",
-                include_str!("../../extensions/arqyon-aurora-dusk/theme.json"),
-            )],
+            "arqyon-themes",
+            include_str!("../../extensions/arqyon-themes/velora-extension.json"),
+            &[
+                (
+                    "aurora-dusk.json",
+                    include_str!("../../extensions/arqyon-themes/aurora-dusk.json"),
+                ),
+                (
+                    "jade-studio.json",
+                    include_str!("../../extensions/arqyon-themes/jade-studio.json"),
+                ),
+                (
+                    "champagne-evening.json",
+                    include_str!("../../extensions/arqyon-themes/champagne-evening.json"),
+                ),
+                (
+                    "rose-quartz.json",
+                    include_str!("../../extensions/arqyon-themes/rose-quartz.json"),
+                ),
+            ],
+        ),
+        (
+            "arqyon-fonts",
+            include_str!("../../extensions/arqyon-fonts/velora-extension.json"),
+            &[],
         ),
         (
             "arqyon-everyday-snippets",
@@ -511,6 +576,30 @@ pub fn list_extensions(app_data: &Path) -> Vec<ExtensionInfo> {
     out
 }
 
+/// Uninstall a user extension: its folder goes to the Recycle Bin,
+/// never a permanent delete. The folder name is a single path
+/// component inside the extensions folder - anything else is refused,
+/// and built-in official extensions have no folder here to remove.
+pub fn uninstall_user_extension(app_data: &Path, folder: &str) -> Result<(), String> {
+    let clean = safe_relative(folder)?;
+    if clean.components().count() != 1 {
+        return Err("That extension folder is not valid.".to_string());
+    }
+    let dir = extensions_dir(app_data);
+    let target = dir.join(&clean);
+    let canonical_dir = dir
+        .canonicalize()
+        .map_err(|_| "The extensions folder could not be resolved.".to_string())?;
+    let canonical = target
+        .canonicalize()
+        .map_err(|_| "That extension is not installed.".to_string())?;
+    if canonical.parent() != Some(canonical_dir.as_path()) || !canonical.is_dir() {
+        return Err("That extension folder is not valid.".to_string());
+    }
+    trash::delete(&canonical)
+        .map_err(|error| format!("Velora could not uninstall that extension: {error}"))
+}
+
 /// Open the extensions folder in the OS file manager so a person can
 /// drop a custom extension folder in. Argument arrays only, no shell.
 pub fn open_extensions_folder(app_data: &Path) -> Result<String, String> {
@@ -567,7 +656,7 @@ mod tests {
     #[test]
     fn builtin_extensions_are_valid_and_official() {
         let builtins = builtin_extensions();
-        assert_eq!(builtins.len(), 3);
+        assert_eq!(builtins.len(), 4);
         for ext in &builtins {
             assert!(ext.error.is_none(), "{:?}", ext.error);
             assert!(ext.official);
@@ -576,6 +665,16 @@ mod tests {
         assert!(builtins.iter().any(|e| !e.themes.is_empty()));
         assert!(builtins.iter().any(|e| !e.snippets.is_empty()));
         assert!(builtins.iter().any(|e| !e.languages.is_empty()));
+        let fonts = builtins
+            .iter()
+            .find(|e| e.id.as_deref() == Some("arqyon.fonts"))
+            .expect("official Fonts extension");
+        assert_eq!(fonts.fonts.len(), 10);
+        let themes = builtins
+            .iter()
+            .find(|e| e.id.as_deref() == Some("arqyon.themes"))
+            .expect("official Themes extension");
+        assert_eq!(themes.themes.len(), 4);
     }
 
     #[test]
@@ -590,6 +689,17 @@ mod tests {
         .unwrap();
         let info = load_user_extension(&ext_dir);
         assert!(info.error.is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn uninstall_refuses_paths_outside_extensions_folder() {
+        let dir = std::env::temp_dir().join(format!("velora-ext-uninstall-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(extensions_dir(&dir)).unwrap();
+        assert!(uninstall_user_extension(&dir, "../outside").is_err());
+        assert!(uninstall_user_extension(&dir, "nested/folder").is_err());
+        assert!(uninstall_user_extension(&dir, "missing").is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

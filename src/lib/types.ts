@@ -265,6 +265,10 @@ export const SettingsSchema = z.object({
   markdownCursorMarker: z.boolean().default(true),
   previewRefresh: z.enum(["onSave", "never"]).default("onSave"),
   disabledExtensions: z.array(z.string()).default([]),
+  /** Built-in official extensions the person uninstalled. They move
+   * to Available and can be installed again; their files ship with
+   * the app, so nothing is deleted from disk. */
+  uninstalledExtensions: z.array(z.string()).default([]),
   extensionTheme: z.object({
     id: z.string(), label: z.string(),
     accent: z.string(), background: z.string(), text: z.string(), surface: z.string(),
@@ -314,7 +318,7 @@ export const SessionStateSchema = z.object({
   projectPath: z.string().min(1).max(4096).nullable().default(null),
   documents: z.array(SessionDocumentSchema).max(100).default([]),
   activePath: z.string().min(1).max(4096).nullable().default(null),
-  sideView: z.enum(["project", "search", "git"]).default("project"),
+  sideView: z.enum(["project", "search", "git", "extensions", "upcoming"]).default("project"),
   sidebarOpen: z.boolean().default(true),
   panelOpen: z.boolean().default(false),
   panelTab: z.enum(["terminal", "output"]).default("terminal"),
@@ -368,7 +372,7 @@ export interface LogEntry {
   message: string;
 }
 
-export type SideView = "project" | "search" | "git";
+export type SideView = "project" | "search" | "git" | "extensions" | "upcoming";
 
 export const PreviewServerSchema = z.object({
   baseUrl: z.string(),
@@ -410,6 +414,10 @@ export const ExtensionInfoSchema = z.object({
     })),
   })),
   languages: z.array(z.object({ id: z.string(), extensions: z.array(z.string()) })),
+  fonts: z.array(z.object({
+    id: z.string(), label: z.string(), family: z.string(),
+    note: z.string().default(""), ligatures: z.boolean().default(false),
+  })).default([]),
   error: z.string().nullable(),
 });
 export type ExtensionInfo = z.infer<typeof ExtensionInfoSchema>;

@@ -1,0 +1,16 @@
+{
+  "id": "arqyon.themes",
+  "name": "Themes",
+  "publisher": "ARQYON Tech",
+  "version": "1.0.0",
+  "description": "Official Velora themes: Aurora Dusk, Jade Studio, Champagne Evening and Rose Quartz. The built-in Evening and Morning light stays available without this extension.",
+  "permissions": [],
+  "contributes": {
+    "themes": [
+      { "id": "aurora-dusk", "label": "Aurora Dusk", "path": "aurora-dusk.json" },
+      { "id": "jade-studio", "label": "Jade Studio", "path": "jade-studio.json" },
+      { "id": "champagne-evening", "label": "Champagne Evening", "path": "champagne-evening.json" },
+      { "id": "rose-quartz", "label": "Rose Quartz", "path": "rose-quartz.json" }
+    ]
+  }
+}

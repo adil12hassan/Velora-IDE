@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { Check, Moon, X } from "lucide-react";
-import { CODE_FONTS, codeFontLabel, loadAllCodeFonts } from "../lib/fonts";
+import { bundledFontsAvailable, CODE_FONTS, codeFontLabel, loadAllCodeFonts } from "../lib/fonts";
 import type { Accent, CoreInfo, Settings } from "../lib/types";
 import { VeloraMark } from "./Logo";
 
@@ -36,9 +36,10 @@ export function SettingsSheet({
 
   // Preview lines need every bundled font; they load when
   // Preferences opens, never at launch.
+  const fontsAvailable = bundledFontsAvailable(settings);
   useEffect(() => {
-    void loadAllCodeFonts();
-  }, []);
+    if (fontsAvailable) void loadAllCodeFonts();
+  }, [fontsAvailable]);
 
   return (
     <div
@@ -132,13 +133,18 @@ export function SettingsSheet({
 
               <div className="border-b border-line px-5 py-4">
                 <p className="text-[13px] font-[580] text-ink">Code font</p>
-                <p className="mt-0.5 text-[11.5px] text-ink3">Bundled with Velora, free to use. Applies to the editor and terminal.</p>
+                <p className="mt-0.5 text-[11.5px] text-ink3">From the official Fonts extension. Applies to the editor and terminal.</p>
+                {!fontsAvailable && (
+                  <p className="mt-2 rounded-2xl bg-glass-soft px-3.5 py-2.5 text-[11.5px] leading-relaxed text-ink2">
+                    The Fonts extension is disabled or uninstalled, so Velora is using the built-in JetBrains Mono. Install or enable Fonts in Extensions to choose again. Your own system font below still works.
+                  </p>
+                )}
                 <div className="mt-3 grid grid-cols-1 gap-2">
                   {CODE_FONTS.map((font) => {
                     const on = settings.codeFont === font.id;
                     return (
-                      <button key={font.id} type="button" aria-pressed={on} onClick={() => set("codeFont", font.id)}
-                        className="rounded-2xl border px-4 py-3 text-left transition-all duration-200"
+                      <button key={font.id} type="button" aria-pressed={on} disabled={!fontsAvailable} onClick={() => set("codeFont", font.id)}
+                        className="rounded-2xl border px-4 py-3 text-left transition-all duration-200 disabled:opacity-45"
                         style={{ borderColor: on ? "var(--accent)" : "var(--line)", background: on ? "var(--accent-soft)" : "transparent" }}>
                         <span className="flex items-baseline justify-between gap-3">
                           <span className="text-[12.5px] font-[620] text-ink">{font.label}</span>
