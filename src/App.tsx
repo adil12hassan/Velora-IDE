@@ -133,7 +133,8 @@ import type {
 } from "./lib/types";
 import { runSaveParticipants } from "./lib/save-participants";
 import { extensionActive, publishExtensions } from "./lib/extensions";
-import { ExtensionsPanel } from "./components/ExtensionsPanel";
+import { ExtensionsPanel, extensionKey } from "./components/ExtensionsPanel";
+import { ExtensionDetail } from "./components/ExtensionDetail";
 import { UpcomingPanel } from "./components/UpcomingPanel";
 import { FileTree } from "./components/FileTree";
 import { GitPanel } from "./components/GitPanel";
@@ -211,6 +212,11 @@ export default function App() {
   const [extensions, setExtensions] = useState<ExtensionInfo[]>([]);
   const [extensionsLoading, setExtensionsLoading] = useState(false);
   const [extensionsError, setExtensionsError] = useState<string | null>(null);
+  // Extension pages open in the editor sheet like files, one pill
+  // each. They are not part of the saved session: on relaunch the
+  // project and its documents return, extension pages do not.
+  const [extensionTabs, setExtensionTabs] = useState<{ key: string; name: string }[]>([]);
+  const [activeExtensionKey, setActiveExtensionKey] = useState<string | null>(null);
   const [createRequest, setCreateRequest] = useState<{
     kind: "file" | "directory";
     nonce: number;
@@ -312,6 +318,10 @@ export default function App() {
   const closingRef = useRef(false);
 
   const active = documents.find((doc) => doc.path === activePath) ?? null;
+  const activeExtension = activeExtensionKey
+    ? (extensions.find((ext) => extensionKey(ext) === activeExtensionKey) ?? null)
+    : null;
+  const showingExtension = activeExtensionKey !== null;
   const dirtyDocuments = documents.filter((doc) => doc.dirty);
   const allFiles = useMemo(
     () => (workspace ? flattenFiles(workspace.tree) : []),
@@ -1267,6 +1277,7 @@ export default function App() {
   const openFile = useCallback(
     async (path: string, line?: number, column = 1, focus = false) => {
       setDiffView(null);
+      setActiveExtensionKey(null);
       const existing = documentsRef.current.find((doc) => doc.path === path);
       if (existing) {
         setActivePath(path);
@@ -1371,6 +1382,29 @@ export default function App() {
     },
     [saveDocument],
   );
+
+  const openExtension = useCallback((ext: ExtensionInfo) => {
+    const key = extensionKey(ext);
+    setExtensionTabs((current) =>
+      current.some((tab) => tab.key === key)
+        ? current.map((tab) => (tab.key === key ? { key, name: ext.name } : tab))
+        : [...current, { key, name: ext.name }],
+    );
+    setDiffView(null);
+    setActiveExtensionKey(key);
+  }, []);
+
+  const closeExtensionTab = useCallback((key: string) => {
+    setExtensionTabs((current) => {
+      const index = current.findIndex((tab) => tab.key === key);
+      const next = current.filter((tab) => tab.key !== key);
+      setActiveExtensionKey((activeKey) => {
+        if (activeKey !== key) return activeKey;
+        return next[Math.min(index, next.length - 1)]?.key ?? null;
+      });
+      return next;
+    });
+  }, []);
 
   // --- Files that change shape -----------------------------------------
   // The tree decides where and asks in place; these do the disk work and
@@ -2045,11 +2079,18 @@ export default function App() {
     },
     {
       id: "close",
-      label: active ? `Close ${active.name}` : "Close document",
+      label: showingExtension
+        ? "Close extension page"
+        : active
+          ? `Close ${active.name}`
+          : "Close document",
       keys: ["Ctrl", "W"],
       icon: <X size={15} />,
-      disabled: !active,
-      run: () => active && closeDocument(active),
+      disabled: !active && !showingExtension,
+      run: () => {
+        if (activeExtensionKey) closeExtensionTab(activeExtensionKey);
+        else if (active) closeDocument(active);
+      },
     },
     {
       id: "project-card",
@@ -2636,22 +2677,13 @@ export default function App() {
                     error={extensionsError}
                     desktop={isDesktop}
                     settings={settings}
-                    onChange={setSettings}
+                    openKey={activeExtensionKey}
+                    onOpenExtension={openExtension}
                     onRefresh={() => void refreshExtensions()}
                     onOpenFolder={() => {
                       void openExtensionsFolder()
                         .then((path) => log("info", `Extensions folder: ${path}`))
                         .catch((cause: unknown) => setExtensionsError(describeError(cause)));
-                    }}
-                    onUninstallUser={async (ext) => {
-                      try {
-                        await uninstallExtension(ext.folder);
-                        log("success", `Uninstalled ${ext.name}; its folder went to the Recycle Bin.`);
-                        await refreshExtensions();
-                      } catch (cause) {
-                        setExtensionsError(describeError(cause));
-                        throw cause;
-                      }
                     }}
                     onPublishRequest={() => {
                       void openExternalUrl("https://github.com/adil12hassan/velora-ide/issues/new").catch((cause: unknown) =>
@@ -2754,11 +2786,11 @@ export default function App() {
               display: showBrowser && browserMaximized ? "none" : undefined,
             }}
           >
-            {documents.length > 0 && (
+            {(documents.length > 0 || extensionTabs.length > 0) && (
               <div className="flex flex-none items-center gap-2 px-4 pt-3.5">
                 <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-1">
                   {documents.map((doc) => {
-                    const isActive = doc.path === activePath;
+                    const isActive = !showingExtension && doc.path === activePath;
                     const dirty = doc.dirty;
                     return (
                       <div
@@ -2778,6 +2810,7 @@ export default function App() {
                           type="button"
                           onClick={() => {
                             setDiffView(null);
+                            setActiveExtensionKey(null);
                             setActivePath(doc.path);
                           }}
                           className="flex items-center gap-2"
@@ -2826,6 +2859,61 @@ export default function App() {
                       </div>
                     );
                   })}
+                  {extensionTabs.map((tab) => {
+                    const isActive = tab.key === activeExtensionKey;
+                    return (
+                      <div
+                        key={tab.key}
+                        className="group flex flex-none items-center gap-2 rounded-full py-1.5 pr-1.5 pl-3.5 transition-all duration-200"
+                        style={{
+                          background: isActive ? "var(--accent-soft)" : "var(--glass-soft)",
+                          boxShadow: isActive
+                            ? "inset 0 0 0 1px var(--line-strong), var(--shadow-lift)"
+                            : "inset 0 0 0 1px var(--line)",
+                        }}
+                        onAuxClick={(event) => {
+                          if (event.button === 1) closeExtensionTab(tab.key);
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDiffView(null);
+                            setActiveExtensionKey(tab.key);
+                          }}
+                          className="flex items-center gap-2"
+                          title={`${tab.name} extension`}
+                        >
+                          <Blocks size={13} className="flex-none text-accent" />
+                          <span
+                            className="max-w-[170px] truncate text-[12.5px]"
+                            style={{
+                              color: isActive ? "var(--ink)" : "var(--ink-2)",
+                              fontWeight: isActive ? 620 : 500,
+                            }}
+                          >
+                            {tab.name}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Close ${tab.name} extension page`}
+                          title="Close"
+                          onClick={() => closeExtensionTab(tab.key)}
+                          className="relative flex h-5 w-5 flex-none items-center justify-center rounded-full text-ink3 transition-colors hover:bg-glass-hover hover:text-ink"
+                        >
+                          <X
+                            size={12}
+                            className={
+                              isActive
+                                ? "opacity-70"
+                                : "opacity-0 transition-opacity group-hover:opacity-70"
+                            }
+                          />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
                 <button
                   type="button"
@@ -2838,7 +2926,7 @@ export default function App() {
               </div>
             )}
 
-            {active && (
+            {active && !showingExtension && (
               <div className="flex flex-none items-center gap-1.5 px-6 pt-2 pb-1 text-[11.5px] text-ink3">
                 <>
                     <span className="font-[580] text-ink2">{workspace?.name}</span>
@@ -3020,7 +3108,7 @@ export default function App() {
               )}
 
               <div className="flex min-h-0 flex-1">
-                {active && active.loaded === false && !diffView && (
+                {active && active.loaded === false && !diffView && !showingExtension && (
                   <div className="flex min-w-0 flex-1 items-center justify-center px-8">
                     {active.loadError ? (
                       <div className="glass-card w-full max-w-lg rounded-[28px] p-8 text-center">
@@ -3046,7 +3134,7 @@ export default function App() {
                     className="min-w-0 flex-1"
                     style={{
                       display:
-                        diffView || active.kind === "image" || (showingMarkdown && markdownMode === "preview") || (showingSvg && svgMode === "preview") || (showingLicense && licenseMode === "preview")
+                        showingExtension || diffView || active.kind === "image" || (showingMarkdown && markdownMode === "preview") || (showingSvg && svgMode === "preview") || (showingLicense && licenseMode === "preview")
                           ? "none"
                           : undefined,
                     }}
@@ -3073,7 +3161,7 @@ export default function App() {
                   </div>
                 )}
 
-                {active?.kind === "image" && active.loaded !== false && !diffView && (
+                {active?.kind === "image" && active.loaded !== false && !diffView && !showingExtension && (
                   <div className="min-w-0 flex-1">
                     <ImagePane
                       document={active}
@@ -3086,19 +3174,19 @@ export default function App() {
                   </div>
                 )}
 
-                {showingSvg && active && active.loaded !== false && (
+                {showingSvg && active && active.loaded !== false && !showingExtension && (
                   <div className={`min-w-0 flex-1 ${svgMode === "split" ? "border-l border-line" : ""}`}>
                     <SvgPreview path={active.path} name={active.name} />
                   </div>
                 )}
 
-                {showingLicense && active && active.loaded !== false && (
+                {showingLicense && active && active.loaded !== false && !showingExtension && (
                   <div className={`min-w-0 flex-1 ${licenseMode === "split" ? "border-l border-line" : ""}`}>
                     <LicensePreview path={active.path} name={active.name} />
                   </div>
                 )}
 
-                {showingMarkdown && active && active.loaded !== false && (
+                {showingMarkdown && active && active.loaded !== false && !showingExtension && (
                   <div
                     className={`min-w-0 flex-1 ${markdownMode === "split" ? "border-l border-line" : ""}`}
                   >
@@ -3133,7 +3221,7 @@ export default function App() {
                   </div>
                 )}
 
-                {diffView && (
+                {diffView && !showingExtension && (
                   <div className="min-w-0 flex-1 pt-2">
                     <Suspense fallback={<SheetLoading label="Laying out the diff…" />}>
                       <DiffPane
@@ -3145,7 +3233,29 @@ export default function App() {
                   </div>
                 )}
 
-                {!active && !diffView && (
+                {showingExtension && activeExtensionKey && (
+                  <div className="min-w-0 flex-1">
+                    <ExtensionDetail
+                      extension={activeExtension}
+                      extensions={extensions}
+                      settings={settings}
+                      onChange={setSettings}
+                      onUninstallUser={async (ext) => {
+                        try {
+                          await uninstallExtension(ext.folder);
+                          log("success", `Uninstalled ${ext.name}; its folder went to the Recycle Bin.`);
+                          await refreshExtensions();
+                        } catch (cause) {
+                          setExtensionsError(describeError(cause));
+                          throw cause;
+                        }
+                      }}
+                      onClose={() => closeExtensionTab(activeExtensionKey)}
+                    />
+                  </div>
+                )}
+
+                {!active && !diffView && !showingExtension && (
                   <div className="min-w-0 flex-1">
                     {workspace ? (
                       <div className="flex h-full items-center justify-center px-8">
@@ -3200,7 +3310,7 @@ export default function App() {
             </div>
           )}
 
-          {settings.inspector && active && active.loaded !== false && !showBrowser && !diffView && (
+          {settings.inspector && active && active.loaded !== false && !showBrowser && !diffView && !showingExtension && (
             <aside className="glass-card anim-rise w-[266px] flex-none overflow-hidden" style={{ animationDelay: "80ms" }}>
               <Inspector
                 document={active}
