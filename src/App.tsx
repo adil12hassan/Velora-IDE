@@ -25,6 +25,7 @@ import {
   LoaderCircle,
   Map as MapIcon,
   Moon,
+  PanelLeftClose,
   PanelRight,
   Play,
   Plus,
@@ -232,8 +233,7 @@ export default function App() {
   const previewLogCursor = useRef(0);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
-  const sidebarRef = useRef<HTMLElement | null>(null);
-  const sidebarDrag = useRef<{ startX: number; startWidth: number; width: number; frame: number } | null>(null);
+  const sidebarRef = useRef<HTMLDivElement | null>(null);
   const setShowProject = useCallback((value: boolean | ((current: boolean) => boolean)) => {
     setShowProjectState((current) => {
       const next = typeof value === "function" ? value(current) : value;
@@ -1838,11 +1838,12 @@ export default function App() {
         {/* Middle: the cards */}
         <main className="flex min-h-0 flex-1 gap-3">
           {workspace && showProject && (
-            <aside
+            <div
               ref={sidebarRef}
-              className="glass-card anim-rise relative flex flex-none flex-col overflow-hidden"
+              className="relative flex-none"
               style={{ width: settings.sidebarWidth, maxWidth: "45vw" }}
             >
+            <aside className="glass-card anim-rise flex h-full flex-col overflow-hidden">
               <div className="flex-none px-4.5 pt-4.5 pb-3">
                 <div className="flex items-baseline justify-between gap-2">
                   <h2 className="font-display truncate text-[19px] font-[560] text-ink">
@@ -1854,6 +1855,9 @@ export default function App() {
                   </h2>
                   {sideView === "project" && (
                     <div className="flex flex-none gap-0.5">
+                      <button type="button" className="icon-btn !h-7 !w-7" title="Hide the sidebar (Ctrl+B)" aria-label="Hide the sidebar" onClick={() => setShowProject(false)}>
+                        <PanelLeftClose size={14} />
+                      </button>
                       <button type="button" className="icon-btn !h-7 !w-7" title="New file" onClick={() => requestCreate("file")}>
                         <FilePlus2 size={14} />
                       </button>
@@ -1987,59 +1991,60 @@ export default function App() {
                   </span>
                 </button>
               )}
-              <div
-                role="separator"
-                aria-orientation="vertical"
-                aria-label="Resize the project card. Drag to resize, double-click to reset."
-                title="Drag to resize - double-click to reset"
-                className="group absolute top-0 right-0 z-10 flex h-full w-[10px] cursor-col-resize touch-none items-center justify-center"
-                onDoubleClick={() => setSettings((prev) => ({ ...prev, sidebarWidth: 288 }))}
-                onPointerDown={(event) => {
-                  if (event.button !== 0) return;
-                  event.preventDefault();
-                  event.currentTarget.setPointerCapture(event.pointerId);
-                  sidebarDrag.current = {
-                    startX: event.clientX,
-                    startWidth: sidebarRef.current?.getBoundingClientRect().width ?? settingsRef.current.sidebarWidth,
-                    width: settingsRef.current.sidebarWidth,
-                    frame: 0,
-                  };
-                  document.body.style.cursor = "col-resize";
-                  document.body.style.userSelect = "none";
-                }}
-                onPointerMove={(event) => {
-                  const drag = sidebarDrag.current;
-                  if (!drag) return;
-                  const max = Math.min(520, Math.floor(window.innerWidth * 0.45));
-                  drag.width = Math.round(Math.min(max, Math.max(220, drag.startWidth + event.clientX - drag.startX)));
-                  if (drag.frame) return;
-                  drag.frame = requestAnimationFrame(() => {
-                    drag.frame = 0;
-                    if (sidebarRef.current) sidebarRef.current.style.width = `${drag.width}px`;
-                  });
-                }}
-                onPointerUp={(event) => {
-                  const drag = sidebarDrag.current;
-                  if (!drag) return;
-                  if (drag.frame) cancelAnimationFrame(drag.frame);
-                  sidebarDrag.current = null;
-                  document.body.style.cursor = "";
-                  document.body.style.userSelect = "";
-                  try { event.currentTarget.releasePointerCapture(event.pointerId); } catch { /* already released */ }
-                  setSettings((prev) => (prev.sidebarWidth === drag.width ? prev : { ...prev, sidebarWidth: drag.width }));
-                }}
-                onPointerCancel={() => {
-                  const drag = sidebarDrag.current;
-                  if (drag?.frame) cancelAnimationFrame(drag.frame);
-                  sidebarDrag.current = null;
-                  document.body.style.cursor = "";
-                  document.body.style.userSelect = "";
-                  if (sidebarRef.current) sidebarRef.current.style.width = `${settingsRef.current.sidebarWidth}px`;
-                }}
-              >
-                <span className="h-10 w-[3px] rounded-full bg-line-strong opacity-0 transition-opacity duration-150 group-hover:opacity-100" aria-hidden />
-              </div>
             </aside>
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize the sidebar. Drag to resize, double-click to reset."
+              title="Drag to resize the sidebar - double-click to reset"
+              className="group absolute top-0 -right-[8px] z-30 flex h-full w-[16px] cursor-col-resize touch-none items-center justify-center"
+              onDoubleClick={() => setSettings((prev) => ({ ...prev, sidebarWidth: 288 }))}
+              onPointerDown={(event) => {
+                if (event.button !== 0) return;
+                event.preventDefault();
+                const startX = event.clientX;
+                const startWidth = sidebarRef.current?.getBoundingClientRect().width ?? settingsRef.current.sidebarWidth;
+                let width = startWidth;
+                let frame = 0;
+                document.body.style.cursor = "col-resize";
+                document.body.style.userSelect = "none";
+                const move = (moveEvent: PointerEvent) => {
+                  const max = Math.min(520, Math.floor(window.innerWidth * 0.45));
+                  width = Math.round(Math.min(max, Math.max(220, startWidth + moveEvent.clientX - startX)));
+                  if (frame) return;
+                  frame = requestAnimationFrame(() => {
+                    frame = 0;
+                    if (sidebarRef.current) sidebarRef.current.style.width = `${width}px`;
+                  });
+                };
+                const finish = (commit: boolean) => {
+                  window.removeEventListener("pointermove", move);
+                  window.removeEventListener("pointerup", up);
+                  window.removeEventListener("pointercancel", cancel);
+                  if (frame) cancelAnimationFrame(frame);
+                  document.body.style.cursor = "";
+                  document.body.style.userSelect = "";
+                  if (commit) {
+                    if (sidebarRef.current) sidebarRef.current.style.width = `${width}px`;
+                    setSettings((prev) => (prev.sidebarWidth === width ? prev : { ...prev, sidebarWidth: width }));
+                  } else if (sidebarRef.current) {
+                    sidebarRef.current.style.width = `${settingsRef.current.sidebarWidth}px`;
+                  }
+                };
+                const up = () => finish(true);
+                const cancel = () => finish(false);
+                window.addEventListener("pointermove", move);
+                window.addEventListener("pointerup", up);
+                window.addEventListener("pointercancel", cancel);
+              }}
+            >
+              <span
+                className="h-14 w-[4px] rounded-full opacity-45 shadow-sm transition-all duration-150 group-hover:h-20 group-hover:opacity-100"
+                style={{ background: "var(--accent)" }}
+                aria-hidden
+              />
+            </div>
+            </div>
           )}
 
           {/* The sheet */}
