@@ -17,6 +17,15 @@ development releases as well as the original release history.
   and crash recovery never touch them. Images above 25 MB are refused
   with a plain message.
 
+### Added
+
+- The rest of everyday Git: fetch, merge, rebase, stash push/pop/list,
+  branch delete, history, remote add/remove, and force-push with a lease
+  behind a confirmation. A paused merge or rebase shows its conflicted
+  files with Continue and Abort. When origin is on GitHub, the panel
+  opens the real repository in the browser; sign-in, pull requests and
+  issues remain coming, labelled as such.
+
 ## [0.3.0] - 21 December 2026
 
 ### Added

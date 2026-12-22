@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   CoreInfoSchema,
   FileContentSchema,
+  GitCommitInfoSchema,
   GitDiffSchema,
   GitOutputSchema,
   GitStatusSchema,
@@ -20,6 +21,7 @@ import {
   WorkspaceSchema,
   type CoreInfo,
   type FileContent,
+  type GitCommitInfo,
   type GitDiff,
   type GitOutput,
   type GitStatus,
@@ -268,6 +270,18 @@ export function gitDiff(
 ): Promise<GitDiff> {
   return call("git_diff", { root, path, staged }, GitDiffSchema);
 }
+
+export function gitFetch(root: string): Promise<GitOutput> { return call("git_fetch", { root }, GitOutputSchema); }
+export function gitPushForce(root: string): Promise<GitOutput> { return call("git_push_force", { root }, GitOutputSchema); }
+export function gitBranchDelete(root: string, name: string, force: boolean): Promise<GitOutput> { return call("git_branch_delete", { root, name, force }, GitOutputSchema); }
+export function gitMerge(root: string, branch: string): Promise<GitOutput> { return call("git_merge", { root, branch }, GitOutputSchema); }
+export function gitRebase(root: string, branch: string): Promise<GitOutput> { return call("git_rebase", { root, branch }, GitOutputSchema); }
+export function gitOperation(root: string, action: "continue" | "abort"): Promise<GitOutput> { return call("git_operation", { root, action }, GitOutputSchema); }
+export function gitStash(root: string, action: "push" | "pop" | "list", message = ""): Promise<GitOutput> { return call("git_stash", { root, action, message }, GitOutputSchema); }
+export function gitLog(root: string, limit = 30): Promise<GitCommitInfo[]> { return call("git_log", { root, limit }, z.array(GitCommitInfoSchema)); }
+export function gitRemoteAdd(root: string, name: string, url: string): Promise<GitOutput> { return call("git_remote_add", { root, name, url }, GitOutputSchema); }
+export function gitRemoteRemove(root: string, name: string): Promise<GitOutput> { return call("git_remote_remove", { root, name }, GitOutputSchema); }
+export function gitGithubUrl(root: string, path: string | null): Promise<string | null> { return call("git_github_url", { root, path }, z.string().nullable()); }
 
 // --- Preview server & external links ---------------------------------------
 

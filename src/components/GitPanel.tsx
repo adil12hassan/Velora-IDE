@@ -17,7 +17,19 @@ import {
 import {
   describeError,
   gitBranchCreate,
+  gitBranchDelete,
   gitBranchSwitch,
+  gitFetch,
+  gitGithubUrl,
+  gitLog,
+  gitMerge,
+  gitOperation,
+  gitPushForce,
+  gitRebase,
+  gitRemoteAdd,
+  gitRemoteRemove,
+  gitStash,
+  openExternalUrl,
   gitCommit,
   gitDiscard,
   gitInit,
@@ -27,7 +39,7 @@ import {
   gitUnstage,
 } from "../lib/core";
 import { baseName, dotColour } from "../lib/files";
-import type { GitEntry, GitStatus, LogKind } from "../lib/types";
+import type { GitCommitInfo, GitEntry, GitStatus, LogKind } from "../lib/types";
 import type { ConfirmState } from "./Overlays";
 
 interface GitPanelProps {
@@ -88,6 +100,19 @@ export function GitPanel({
   const [note, setNote] = useState<{ kind: "success" | "error"; text: string } | null>(null);
   const [branchesOpen, setBranchesOpen] = useState(false);
   const [newBranch, setNewBranch] = useState("");
+  const [integrateBranch, setIntegrateBranch] = useState("");
+  const [history, setHistory] = useState<GitCommitInfo[]>([]);
+  const [remoteName, setRemoteName] = useState("origin");
+  const [remoteUrl, setRemoteUrl] = useState("");
+  const [githubUrl, setGithubUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!status?.isRepository) { setHistory([]); setGithubUrl(null); return; }
+    let live = true;
+    void gitLog(root, 20).then((items) => { if (live) setHistory(items); }).catch(() => undefined);
+    void gitGithubUrl(root, null).then((url) => { if (live) setGithubUrl(url); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [root, status?.isRepository, status?.entries.length, status?.branch]);
 
   useEffect(() => {
     setMessage("");
@@ -425,6 +450,30 @@ export function GitPanel({
               )}
             </button>
           </div>
+          <div className="mt-2 flex gap-2">
+            <button type="button" className="btn-quiet flex-1 justify-center !px-3 !py-[6px] !text-[11.5px]" disabled={busy !== null || status.remotes.length === 0}
+              title="Fetch every remote without changing your files"
+              onClick={() => void act("fetch", () => gitFetch(root), { done: "Fetched." })}>
+              {busy === "fetch" ? <LoaderCircle size={12.5} className="animate-spin" /> : <RefreshCw size={12.5} />} Fetch
+            </button>
+            {githubUrl && (
+              <button type="button" className="btn-quiet flex-1 justify-center !px-3 !py-[6px] !text-[11.5px]"
+                title="Open this repository on GitHub"
+                onClick={() => void openExternalUrl(githubUrl).catch((cause: unknown) => onLog("error", describeError(cause)))}>
+                <ExternalLink size={12.5} /> GitHub
+              </button>
+            )}
+            <button type="button" className="btn-quiet justify-center !px-3 !py-[6px] !text-[11.5px]" disabled={busy !== null || !status.upstream}
+              title="Force-push with a lease — refuses if the remote moved since your last fetch"
+              onClick={() => onConfirm({
+                title: "Force-push this branch?",
+                body: "This rewrites the remote branch to match yours. Velora uses --force-with-lease, so git refuses if somebody else pushed since your last fetch — but commits only on the remote will still be lost. Fetch first if you are not sure.",
+                primaryLabel: "Force-push with lease", danger: true,
+                onPrimary: async () => { await act("force-push", () => gitPushForce(root), { done: "Force-pushed (with lease)." }); },
+              })}>
+              Force-push…
+            </button>
+          </div>
           {(status.ahead > 0 || status.behind > 0) && (
             <p className="mt-2 text-center text-[10.5px] text-ink3">
               {status.ahead > 0 && `${status.ahead} commit${status.ahead === 1 ? "" : "s"} to push`}
@@ -446,6 +495,15 @@ export function GitPanel({
               void act("branch", () => gitBranchSwitch(root, name), {
                 treeToo: true,
                 done: `Switched to ${name}.`,
+              });
+            }}
+            onDelete={(name) => {
+              setBranchesOpen(false);
+              onConfirm({
+                title: `Delete branch ${name}?`,
+                body: "Git refuses to delete a branch with unmerged commits unless forced. Velora asks git the safe way first; if it refuses, its message will say why.",
+                primaryLabel: "Delete branch", danger: true,
+                onPrimary: async () => { await act("branch-delete", () => gitBranchDelete(root, name, false), { done: `Deleted branch ${name}.` }); },
               });
             }}
             onCreate={() => {
@@ -562,9 +620,129 @@ export function GitPanel({
           </>
         )}
 
+        {status.operation && (
+          <div className="mx-1.5 mt-2 rounded-2xl border border-line bg-glass-soft px-4 py-3">
+            <p className="text-[12px] font-[620] text-ink">
+              A {status.operation} is paused{conflicts.length > 0 ? ` on ${conflicts.length} conflicted file${conflicts.length === 1 ? "" : "s"}` : ""}.
+            </p>
+            <p className="mt-1 text-[11.5px] leading-relaxed text-ink3">
+              Open each conflicted file, fix it, stage it, then continue. Abort returns everything to how it was before the {status.operation} started.
+            </p>
+            <div className="mt-2.5 flex gap-2">
+              <button type="button" className="btn-primary flex-1 justify-center !py-2 !text-[12px]" disabled={busy !== null}
+                onClick={() => void act("op-continue", () => gitOperation(root, "continue"), { treeToo: true, done: `Continued the ${status.operation}.` })}>
+                Continue
+              </button>
+              <button type="button" className="btn-quiet flex-1 justify-center !py-2 !text-[12px]" disabled={busy !== null}
+                onClick={() => onConfirm({
+                  title: `Abort the ${status.operation}?`,
+                  body: "Git restores the branch to how it was before this operation started. Conflict fixes you have not committed are lost.",
+                  primaryLabel: `Abort ${status.operation}`, danger: true,
+                  onPrimary: async () => { await act("op-abort", () => gitOperation(root, "abort"), { treeToo: true, done: `Aborted the ${status.operation}.` }); },
+                })}>
+                Abort…
+              </button>
+            </div>
+          </div>
+        )}
+
+        {!status.operation && status.branches.filter((b) => b !== status.branch).length > 0 && (
+          <div className="mx-1.5 mt-2 rounded-2xl border border-line bg-glass-soft px-4 py-3">
+            <p className="eyebrow">Bring in another branch</p>
+            <select aria-label="Branch to merge or rebase" value={integrateBranch}
+              onChange={(event) => setIntegrateBranch(event.target.value)}
+              className="field mt-2 w-full !rounded-full !px-3.5 !py-[7px] !text-[12.5px]">
+              <option value="">Choose a branch…</option>
+              {status.branches.filter((b) => b !== status.branch).map((b) => <option key={b} value={b}>{b}</option>)}
+            </select>
+            <div className="mt-2 flex gap-2">
+              <button type="button" className="btn-quiet flex-1 justify-center !py-2 !text-[12px]" disabled={busy !== null || !integrateBranch}
+                onClick={() => void act("merge", () => gitMerge(root, integrateBranch), { treeToo: true, done: `Merged ${integrateBranch}.` })}>
+                Merge into {status.branch ?? "HEAD"}
+              </button>
+              <button type="button" className="btn-quiet flex-1 justify-center !py-2 !text-[12px]" disabled={busy !== null || !integrateBranch}
+                onClick={() => onConfirm({
+                  title: `Rebase onto ${integrateBranch}?`,
+                  body: "Rebase rewrites this branch's commits on top of the other branch. It is the right tool before merging your own work, and the wrong one for a branch other people have pulled.",
+                  primaryLabel: "Rebase",
+                  onPrimary: async () => { await act("rebase", () => gitRebase(root, integrateBranch), { treeToo: true, done: `Rebased onto ${integrateBranch}.` }); },
+                })}>
+                Rebase onto it…
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="mx-1.5 mt-2 rounded-2xl border border-line bg-glass-soft px-4 py-3">
+          <p className="eyebrow">Stash</p>
+          <div className="mt-2 flex gap-2">
+            <button type="button" className="btn-quiet flex-1 justify-center !py-2 !text-[12px]" disabled={busy !== null || status.entries.length === 0}
+              title="Set all changes, including untracked files, aside"
+              onClick={() => void act("stash", () => gitStash(root, "push", message.trim()), { treeToo: true, done: "Stashed your changes." })}>
+              Stash changes
+            </button>
+            <button type="button" className="btn-quiet flex-1 justify-center !py-2 !text-[12px]" disabled={busy !== null}
+              title="Bring back the most recent stash"
+              onClick={() => void act("stash-pop", () => gitStash(root, "pop"), { treeToo: true, done: "Popped the latest stash." })}>
+              Pop latest
+            </button>
+            <button type="button" className="btn-quiet justify-center !py-2 !text-[12px]" disabled={busy !== null}
+              onClick={() => void act("stash-list", () => gitStash(root, "list"), { done: "Stash list." })}>
+              List
+            </button>
+          </div>
+        </div>
+
+        <div className="mx-1.5 mt-2 rounded-2xl border border-line bg-glass-soft px-4 py-3">
+          <p className="eyebrow">Remotes</p>
+          {status.remotes.length === 0 && <p className="mt-1.5 text-[11.5px] text-ink3">No remotes yet. Add origin to push to GitHub.</p>}
+          {status.remotes.map((remote) => (
+            <div key={remote.name} className="mt-1.5 flex items-center gap-2 text-[11.5px]">
+              <span className="font-[620] text-ink">{remote.name}</span>
+              <span className="min-w-0 flex-1 truncate text-ink3" title={remote.url}>{remote.url}</span>
+              <button type="button" className="icon-btn !h-6 !w-6" title={`Remove remote ${remote.name}`} disabled={busy !== null}
+                onClick={() => onConfirm({
+                  title: `Remove remote ${remote.name}?`,
+                  body: "This only forgets the address locally. Nothing on the server is touched.",
+                  primaryLabel: "Remove remote", danger: true,
+                  onPrimary: async () => { await act("remote-remove", () => gitRemoteRemove(root, remote.name), { done: `Removed remote ${remote.name}.` }); },
+                })}>
+                <X size={12} />
+              </button>
+            </div>
+          ))}
+          <div className="mt-2.5 flex gap-1.5">
+            <input aria-label="Remote name" value={remoteName} onChange={(e) => setRemoteName(e.target.value)}
+              onKeyDown={(e) => e.stopPropagation()} className="field w-[86px] flex-none !rounded-full !px-3 !py-[6px] !text-[12px]" />
+            <input aria-label="Remote URL" value={remoteUrl} onChange={(e) => setRemoteUrl(e.target.value)}
+              onKeyDown={(e) => e.stopPropagation()} placeholder="https://github.com/you/repo.git"
+              className="field min-w-0 flex-1 !rounded-full !px-3.5 !py-[6px] !text-[12px]" />
+            <button type="button" className="btn-primary flex-none !px-3.5 !py-[6px] !text-[12px]" disabled={busy !== null || !remoteUrl.trim()}
+              onClick={() => void act("remote-add", () => gitRemoteAdd(root, remoteName.trim(), remoteUrl.trim()), { done: `Added remote ${remoteName.trim()}.` }).then((ok) => ok && setRemoteUrl(""))}>
+              Add
+            </button>
+          </div>
+        </div>
+
+        {history.length > 0 && (
+          <div className="mx-1.5 mt-2 rounded-2xl border border-line bg-glass-soft px-4 py-3">
+            <p className="eyebrow">History</p>
+            <div className="mt-1.5">
+              {history.map((commit) => (
+                <div key={commit.hash} className="flex items-baseline gap-2 py-[3px] text-[11.5px]">
+                  <span className="flex-none font-mono text-[10.5px] text-accent">{commit.shortHash}</span>
+                  <span className="min-w-0 flex-1 truncate text-ink2" title={`${commit.subject} — ${commit.author}`}>{commit.subject}</span>
+                  <span className="flex-none text-ink3 tabular-nums">{commit.date}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         <p className="mx-1.5 mt-2 rounded-2xl border border-dashed border-line px-4 py-3 text-[11.5px] leading-relaxed text-ink3">
-          GitHub sign-in and pull requests are coming. Push and pull already
-          work through the credentials your own git trusts.
+          GitHub sign-in, pull requests and issues are coming. Push, pull and
+          fetch already work through the credentials your own git trusts, and
+          the GitHub button opens the real repository in your browser.
         </p>
       </div>
     </div>
@@ -608,6 +786,7 @@ function BranchMenu({
   onClose,
   onSwitch,
   onCreate,
+  onDelete,
 }: {
   status: GitStatus;
   busy: string | null;
@@ -616,6 +795,7 @@ function BranchMenu({
   onClose: () => void;
   onSwitch: (name: string) => void;
   onCreate: () => void;
+  onDelete: (name: string) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -643,13 +823,13 @@ function BranchMenu({
         {status.branches.map((name) => {
           const current = name === status.branch;
           return (
+            <div key={name} className="flex items-center">
             <button
-              key={name}
               type="button"
               role="menuitem"
               disabled={current || busy !== null}
               onClick={() => onSwitch(name)}
-              className="flex w-full items-center gap-2.5 rounded-[13px] px-3 py-[7px] text-left text-[12.5px] text-ink transition-colors duration-100 enabled:hover:bg-glass-hover"
+              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[13px] px-3 py-[7px] text-left text-[12.5px] text-ink transition-colors duration-100 enabled:hover:bg-glass-hover"
             >
               <GitBranch size={13.5} className={current ? "text-accent" : "text-ink3"} />
               <span className="min-w-0 flex-1 truncate" style={{ fontWeight: current ? 640 : 500 }}>
@@ -657,6 +837,13 @@ function BranchMenu({
               </span>
               {current && <Check size={13.5} className="flex-none text-accent" />}
             </button>
+            {!current && (
+              <button type="button" className="icon-btn !h-6.5 !w-6.5 flex-none" title={`Delete branch ${name}`}
+                disabled={busy !== null} onClick={() => onDelete(name)}>
+                <X size={12.5} />
+              </button>
+            )}
+            </div>
           );
         })}
       </div>

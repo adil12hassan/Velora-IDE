@@ -96,6 +96,13 @@ export const GitEntrySchema = z.object({
 });
 export type GitEntry = z.infer<typeof GitEntrySchema>;
 
+export const GitRemoteSchema = z.object({ name: z.string(), url: z.string() });
+export type GitRemote = z.infer<typeof GitRemoteSchema>;
+export const GitCommitInfoSchema = z.object({
+  hash: z.string(), shortHash: z.string(), subject: z.string(), author: z.string(), date: z.string(),
+});
+export type GitCommitInfo = z.infer<typeof GitCommitInfoSchema>;
+
 export const GitStatusSchema = z.object({
   isRepository: z.boolean(),
   branch: z.string().nullable(),
@@ -104,6 +111,8 @@ export const GitStatusSchema = z.object({
   ahead: z.number().int().nonnegative(),
   behind: z.number().int().nonnegative(),
   entries: z.array(GitEntrySchema),
+  operation: z.enum(["merge", "rebase", "cherry-pick"]).nullable().default(null),
+  remotes: z.array(GitRemoteSchema).default([]),
 });
 export type GitStatus = z.infer<typeof GitStatusSchema>;
 
