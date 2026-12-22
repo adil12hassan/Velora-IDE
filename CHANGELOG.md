@@ -95,6 +95,10 @@ development releases as well as the original release history.
 
 ### Fixed
 
+- Choosing a code font now really changes the editor and terminal.
+  Both measured their character cells before the lazy webfont files
+  arrived and kept the fallback font's metrics; Velora now waits
+  for the font itself and measures again when it lands.
 - Sidebar resize no longer jumps when the interface zoom is not
   100 percent; the drag now follows the cursor exactly.
 - GitHub sign-in no longer sits on a permanent loading state when
