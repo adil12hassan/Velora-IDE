@@ -1038,11 +1038,11 @@ export default function App() {
           body: [
             node.kind === "directory"
               ? `Everything inside it goes too - ${fileCount.toLocaleString()} file${fileCount === 1 ? "" : "s"} that Velora can see, plus anything ignored.`
-              : "The file leaves the disk, not just the tree.",
+              : "The file leaves the project, not just the tree.",
             affected.length
               ? `${affected.length} open document${affected.length === 1 ? "" : "s"} will close${unsaved.length ? `, and the unsaved changes in ${unsaved.map((doc) => doc.name).join(", ")} will be lost` : ""}.`
               : "",
-            "This isn't a recycle bin. Git history is the only way back.",
+            "It goes to the Recycle Bin, so you can restore it from there.",
           ]
             .filter(Boolean)
             .join(" "),
@@ -1072,7 +1072,7 @@ export default function App() {
                 return next;
               });
               setDiffView(null);
-              log("warn", `Deleted ${relativePath(workspace.path, node.path)}.`);
+              log("warn", `Moved ${relativePath(workspace.path, node.path)} to the Recycle Bin.`);
               setConfirm(null);
               await refreshProject(true);
               resolve(true);

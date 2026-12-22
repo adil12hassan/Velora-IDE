@@ -1090,21 +1090,31 @@ pub fn rename_entry(root: &str, path: &str, new_name: &str) -> Result<SavedFile,
 }
 
 pub fn delete_entry(root: &str, path: &str) -> Result<SavedFile, String> {
-    let target = resolve_entry(root, path)?;
+    // Prove it is inside the project and is not the project itself.
+    resolve_entry(root, path)?;
     let display = PathBuf::from(path);
     // A symlink is deleted as a link, never followed into whatever it
     // points at - the scan skips links, but a stale tree might offer one.
     let is_link = fs::symlink_metadata(&display)
         .map(|m| m.file_type().is_symlink())
         .unwrap_or(false);
-    let result = if is_link || !target.is_dir() {
-        fs::remove_file(&display)
+    if is_link {
+        // Removing a link loses no data, and handing a link to the
+        // shell trash risks it resolving to the target. Unlink the
+        // link itself, nothing else.
+        fs::remove_file(&display).map_err(|error| {
+            format!("Velora could not delete it: {error}. A running program may have it open.")
+        })?;
     } else {
-        fs::remove_dir_all(&display)
-    };
-    result.map_err(|error| {
-        format!("Velora could not delete it: {error}. A running program may have it open.")
-    })?;
+        // Files and folders go to the Recycle Bin / Trash, where the
+        // person can change their mind. Velora never permanently
+        // deletes project content from the tree.
+        trash::delete(&display).map_err(|error| {
+            format!(
+                "Velora could not move it to the Recycle Bin: {error}. A running program may have it open."
+            )
+        })?;
+    }
     Ok(SavedFile {
         path: path.to_string(),
         size: 0,
@@ -1892,7 +1902,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn deleting_removes_trees_but_never_the_project_or_outside() {
+    fn deleting_trashes_trees_but_never_the_project_or_outside() {
         let project = TempProject::new();
         project.write("build/out/app.js", b"x");
         project.write("keep.txt", b"x");
