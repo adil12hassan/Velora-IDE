@@ -134,12 +134,14 @@ mod tests {
         let outside = TempProject::new();
         let secret = outside.write("secret.svg", b"<svg/>");
         let watcher = Watcher::default();
-        assert!(watcher
-            .start(
-                &project.root(),
-                &[secret.to_string_lossy().into_owned()],
-                Arc::new(|_| {}),
-            )
-            .is_err());
+        assert!(
+            watcher
+                .start(
+                    &project.root(),
+                    &[secret.to_string_lossy().into_owned()],
+                    Arc::new(|_| {}),
+                )
+                .is_err()
+        );
     }
 }

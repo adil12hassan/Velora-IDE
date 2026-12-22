@@ -617,8 +617,8 @@ pub fn read_image(root: &str, path: &str) -> Result<ImageContent, String> {
     if !target.is_file() {
         return Err("That is a folder, not a file.".to_string());
     }
-    let mime = image_mime(&target)
-        .ok_or_else(|| "That is not an image Velora can show.".to_string())?;
+    let mime =
+        image_mime(&target).ok_or_else(|| "That is not an image Velora can show.".to_string())?;
     let metadata = fs::metadata(&target)
         .map_err(|error| format!("Velora could not inspect that image: {error}"))?;
     if metadata.len() > MAX_IMAGE_BYTES {
@@ -1561,7 +1561,10 @@ pub(crate) mod tests {
     #[test]
     fn images_are_read_for_display_and_text_files_are_refused() {
         let project = TempProject::new();
-        let png = project.write("logo.png", &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]);
+        let png = project.write(
+            "logo.png",
+            &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a],
+        );
         let image = read_image(&project.root(), &png.to_string_lossy()).expect("read png");
         assert_eq!(image.mime, "image/png");
         assert!(image.data_url.starts_with("data:image/png;base64,"));

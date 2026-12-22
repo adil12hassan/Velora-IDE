@@ -235,29 +235,50 @@ async fn git_diff(root: String, path: String, staged: bool) -> Result<GitDiff, S
     git::git_diff(&root, &path, staged)
 }
 
-
 #[tauri::command]
-async fn git_fetch(root: String) -> Result<GitOutput, String> { git::git_fetch(&root) }
+async fn git_fetch(root: String) -> Result<GitOutput, String> {
+    git::git_fetch(&root)
+}
 #[tauri::command]
-async fn git_push_force(root: String) -> Result<GitOutput, String> { git::git_push_force(&root) }
+async fn git_push_force(root: String) -> Result<GitOutput, String> {
+    git::git_push_force(&root)
+}
 #[tauri::command]
-async fn git_branch_delete(root: String, name: String, force: bool) -> Result<GitOutput, String> { git::git_branch_delete(&root, &name, force) }
+async fn git_branch_delete(root: String, name: String, force: bool) -> Result<GitOutput, String> {
+    git::git_branch_delete(&root, &name, force)
+}
 #[tauri::command]
-async fn git_merge(root: String, branch: String) -> Result<GitOutput, String> { git::git_merge(&root, &branch) }
+async fn git_merge(root: String, branch: String) -> Result<GitOutput, String> {
+    git::git_merge(&root, &branch)
+}
 #[tauri::command]
-async fn git_rebase(root: String, branch: String) -> Result<GitOutput, String> { git::git_rebase(&root, &branch) }
+async fn git_rebase(root: String, branch: String) -> Result<GitOutput, String> {
+    git::git_rebase(&root, &branch)
+}
 #[tauri::command]
-async fn git_operation(root: String, action: String) -> Result<GitOutput, String> { git::git_operation(&root, &action) }
+async fn git_operation(root: String, action: String) -> Result<GitOutput, String> {
+    git::git_operation(&root, &action)
+}
 #[tauri::command]
-async fn git_stash(root: String, action: String, message: String) -> Result<GitOutput, String> { git::git_stash(&root, &action, &message) }
+async fn git_stash(root: String, action: String, message: String) -> Result<GitOutput, String> {
+    git::git_stash(&root, &action, &message)
+}
 #[tauri::command]
-async fn git_log(root: String, limit: u32) -> Result<Vec<GitCommitInfo>, String> { git::git_log(&root, limit) }
+async fn git_log(root: String, limit: u32) -> Result<Vec<GitCommitInfo>, String> {
+    git::git_log(&root, limit)
+}
 #[tauri::command]
-async fn git_remote_add(root: String, name: String, url: String) -> Result<GitOutput, String> { git::git_remote_add(&root, &name, &url) }
+async fn git_remote_add(root: String, name: String, url: String) -> Result<GitOutput, String> {
+    git::git_remote_add(&root, &name, &url)
+}
 #[tauri::command]
-async fn git_remote_remove(root: String, name: String) -> Result<GitOutput, String> { git::git_remote_remove(&root, &name) }
+async fn git_remote_remove(root: String, name: String) -> Result<GitOutput, String> {
+    git::git_remote_remove(&root, &name)
+}
 #[tauri::command]
-async fn git_github_url(root: String, path: Option<String>) -> Result<Option<String>, String> { git::git_github_url(&root, path.as_deref()) }
+async fn git_github_url(root: String, path: Option<String>) -> Result<Option<String>, String> {
+    git::git_github_url(&root, path.as_deref())
+}
 
 // ---------------------------------------------------------------------------
 // Running files, previews and links
@@ -367,10 +388,19 @@ fn terminal_close(id: String, terminals: State<'_, Terminals>) {
 }
 
 #[tauri::command]
-fn watch_files(app: AppHandle, root: String, paths: Vec<String>, watcher: State<'_, Watcher>) -> Result<(), String> {
-    watcher.start(&root, &paths, std::sync::Arc::new(move |event| {
-        let _ = app.emit("file-changed", event);
-    }))
+fn watch_files(
+    app: AppHandle,
+    root: String,
+    paths: Vec<String>,
+    watcher: State<'_, Watcher>,
+) -> Result<(), String> {
+    watcher.start(
+        &root,
+        &paths,
+        std::sync::Arc::new(move |event| {
+            let _ = app.emit("file-changed", event);
+        }),
+    )
 }
 
 #[tauri::command]

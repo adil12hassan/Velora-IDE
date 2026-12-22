@@ -414,7 +414,11 @@ fn upstream_of(repo: &Path) -> Option<String> {
 fn git_dir(repo: &Path) -> Option<PathBuf> {
     git_text(repo, &["rev-parse", "--git-dir"]).map(|value| {
         let path = PathBuf::from(value.trim());
-        if path.is_absolute() { path } else { repo.join(path) }
+        if path.is_absolute() {
+            path
+        } else {
+            repo.join(path)
+        }
     })
 }
 
@@ -434,10 +438,18 @@ fn operation_of(repo: &Path) -> Option<String> {
 
 fn remotes_of(repo: &Path) -> Vec<GitRemote> {
     let names = git_text(repo, &["remote"]).unwrap_or_default();
-    names.lines().map(str::trim).filter(|n| !n.is_empty()).take(50).map(|name| GitRemote {
-        name: name.to_string(),
-        url: git_text(repo, &["remote", "get-url", name]).map(|v| v.trim().to_string()).unwrap_or_default(),
-    }).collect()
+    names
+        .lines()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .take(50)
+        .map(|name| GitRemote {
+            name: name.to_string(),
+            url: git_text(repo, &["remote", "get-url", name])
+                .map(|v| v.trim().to_string())
+                .unwrap_or_default(),
+        })
+        .collect()
 }
 
 pub fn git_status(root: &str) -> Result<GitStatus, String> {
@@ -739,7 +751,6 @@ pub fn git_push(root: &str) -> Result<GitOutput, String> {
         .map_err(explain_credentials)
 }
 
-
 // ---------------------------------------------------------------------------
 // The rest of the everyday actions
 // ---------------------------------------------------------------------------
@@ -749,7 +760,9 @@ pub fn git_fetch(root: &str) -> Result<GitOutput, String> {
     if remotes_of(&repo).is_empty() {
         return Err("This repository has no remotes, so there is nothing to fetch.".to_string());
     }
-    git_ok(&repo, &["fetch", "--all", "--prune"], NETWORK_TIMEOUT).map(output_of).map_err(explain_credentials)
+    git_ok(&repo, &["fetch", "--all", "--prune"], NETWORK_TIMEOUT)
+        .map(output_of)
+        .map_err(explain_credentials)
 }
 
 /// Force-push, but only with a lease: if the remote moved since the
@@ -758,27 +771,39 @@ pub fn git_fetch(root: &str) -> Result<GitOutput, String> {
 pub fn git_push_force(root: &str) -> Result<GitOutput, String> {
     let repo = require_repository(root)?;
     if upstream_of(&repo).is_none() {
-        return Err("This branch has no upstream, so there is nothing to force-push over. Use Push first.".to_string());
+        return Err(
+            "This branch has no upstream, so there is nothing to force-push over. Use Push first."
+                .to_string(),
+        );
     }
-    git_ok(&repo, &["push", "--force-with-lease"], NETWORK_TIMEOUT).map(output_of).map_err(explain_credentials)
+    git_ok(&repo, &["push", "--force-with-lease"], NETWORK_TIMEOUT)
+        .map(output_of)
+        .map_err(explain_credentials)
 }
 
 pub fn git_branch_delete(root: &str, name: &str, force: bool) -> Result<GitOutput, String> {
     let repo = require_repository(root)?;
     let name = validate_branch_name(&repo, name)?;
-    let current = git_text(&repo, &["symbolic-ref", "--short", "HEAD"]).map(|v| v.trim().to_string());
+    let current =
+        git_text(&repo, &["symbolic-ref", "--short", "HEAD"]).map(|v| v.trim().to_string());
     if current.as_deref() == Some(name.as_str()) {
         return Err("That is the branch you are on. Switch away before deleting it.".to_string());
     }
     let flag = if force { "-D" } else { "-d" };
-    Ok(output_of(git_ok(&repo, &["branch", flag, "--", &name], LOCAL_TIMEOUT)?))
+    Ok(output_of(git_ok(
+        &repo,
+        &["branch", flag, "--", &name],
+        LOCAL_TIMEOUT,
+    )?))
 }
 
 fn integrate(root: &str, branch: &str, verb: &str) -> Result<GitOutput, String> {
     let repo = require_repository(root)?;
     let branch = validate_branch_name(&repo, branch)?;
     if operation_of(&repo).is_some() {
-        return Err("Another git operation is already paused. Continue or abort it first.".to_string());
+        return Err(
+            "Another git operation is already paused. Continue or abort it first.".to_string(),
+        );
     }
     match git_ok(&repo, &[verb, "--", &branch], LOCAL_TIMEOUT) {
         Ok(run) => Ok(output_of(run)),
@@ -787,7 +812,9 @@ fn integrate(root: &str, branch: &str, verb: &str) -> Result<GitOutput, String> 
             // paused, the conflicted files are in status, and the panel
             // offers continue/abort. Say exactly that.
             if operation_of(&repo).is_some() {
-                Err(format!("{error}\n\nThe {verb} is paused on conflicts. Open each conflicted file, fix it, stage it, then choose Continue — or Abort to go back to how things were."))
+                Err(format!(
+                    "{error}\n\nThe {verb} is paused on conflicts. Open each conflicted file, fix it, stage it, then choose Continue — or Abort to go back to how things were."
+                ))
             } else {
                 Err(error)
             }
@@ -805,24 +832,34 @@ pub fn git_rebase(root: &str, branch: &str) -> Result<GitOutput, String> {
 
 pub fn git_operation(root: &str, action: &str) -> Result<GitOutput, String> {
     let repo = require_repository(root)?;
-    let operation = operation_of(&repo)
-        .ok_or_else(|| "Nothing is paused right now — no merge, rebase or cherry-pick to continue or abort.".to_string())?;
+    let operation = operation_of(&repo).ok_or_else(|| {
+        "Nothing is paused right now — no merge, rebase or cherry-pick to continue or abort."
+            .to_string()
+    })?;
     let flag = match action {
         "continue" => "--continue",
         "abort" => "--abort",
         _ => return Err("Velora only offers continue or abort here.".to_string()),
     };
     if action == "continue" {
-        let conflicts = status_entries(&repo).iter().any(|e| e.index_status == "U" || e.worktree_status == "U" || e.status == "AA" || e.status == "DD");
+        let conflicts = status_entries(&repo).iter().any(|e| {
+            e.index_status == "U"
+                || e.worktree_status == "U"
+                || e.status == "AA"
+                || e.status == "DD"
+        });
         if conflicts {
-            return Err("Some files are still conflicted. Fix and stage each one, then continue.".to_string());
+            return Err(
+                "Some files are still conflicted. Fix and stage each one, then continue."
+                    .to_string(),
+            );
         }
     }
     match git_ok(&repo, &[&operation, flag], LOCAL_TIMEOUT) {
         Ok(run) => Ok(output_of(run)),
-        Err(error) if operation_of(&repo).is_some() && action == "continue" => {
-            Err(format!("{error}\n\nStill paused — more conflicts may have appeared. Fix, stage, and continue again, or abort."))
-        }
+        Err(error) if operation_of(&repo).is_some() && action == "continue" => Err(format!(
+            "{error}\n\nStill paused — more conflicts may have appeared. Fix, stage, and continue again, or abort."
+        )),
         Err(error) => Err(error),
     }
 }
@@ -833,11 +870,19 @@ pub fn git_stash(root: &str, action: &str, message: &str) -> Result<GitOutput, S
         "push" => {
             let message = message.trim();
             if message.is_empty() {
-                Ok(output_of(git_ok(&repo, &["stash", "push", "--include-untracked"], LOCAL_TIMEOUT)?))
+                Ok(output_of(git_ok(
+                    &repo,
+                    &["stash", "push", "--include-untracked"],
+                    LOCAL_TIMEOUT,
+                )?))
             } else if message.chars().count() > 500 {
                 Err("That stash message is longer than Velora will pass along.".to_string())
             } else {
-                Ok(output_of(git_ok(&repo, &["stash", "push", "--include-untracked", "-m", message], LOCAL_TIMEOUT)?))
+                Ok(output_of(git_ok(
+                    &repo,
+                    &["stash", "push", "--include-untracked", "-m", message],
+                    LOCAL_TIMEOUT,
+                )?))
             }
         }
         "pop" => Ok(output_of(git_ok(&repo, &["stash", "pop"], LOCAL_TIMEOUT)?)),
@@ -852,25 +897,43 @@ pub fn git_log(root: &str, limit: u32) -> Result<Vec<GitCommitInfo>, String> {
         return Ok(Vec::new());
     }
     let limit = limit.clamp(1, 200).to_string();
-    let raw = git_text(&repo, &["log", &format!("--max-count={limit}"), "--pretty=format:%H%x1f%h%x1f%s%x1f%an%x1f%ad", "--date=short"])
-        .unwrap_or_default();
-    Ok(raw.lines().filter_map(|line| {
-        let mut parts = line.split('\u{1f}');
-        Some(GitCommitInfo {
-            hash: parts.next()?.to_string(),
-            short_hash: parts.next()?.to_string(),
-            subject: parts.next()?.to_string(),
-            author: parts.next()?.to_string(),
-            date: parts.next()?.to_string(),
+    let raw = git_text(
+        &repo,
+        &[
+            "log",
+            &format!("--max-count={limit}"),
+            "--pretty=format:%H%x1f%h%x1f%s%x1f%an%x1f%ad",
+            "--date=short",
+        ],
+    )
+    .unwrap_or_default();
+    Ok(raw
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.split('\u{1f}');
+            Some(GitCommitInfo {
+                hash: parts.next()?.to_string(),
+                short_hash: parts.next()?.to_string(),
+                subject: parts.next()?.to_string(),
+                author: parts.next()?.to_string(),
+                date: parts.next()?.to_string(),
+            })
         })
-    }).collect())
+        .collect())
 }
 
 fn validate_remote_name(name: &str) -> Result<String, String> {
     let name = name.trim();
-    if name.is_empty() || name.len() > 100 || name.starts_with('-')
-        || !name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) {
-        return Err(format!("“{name}” isn't a remote name Velora will pass to git."));
+    if name.is_empty()
+        || name.len() > 100
+        || name.starts_with('-')
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    {
+        return Err(format!(
+            "“{name}” isn't a remote name Velora will pass to git."
+        ));
     }
     Ok(name.to_string())
 }
@@ -879,16 +942,28 @@ pub fn git_remote_add(root: &str, name: &str, url: &str) -> Result<GitOutput, St
     let repo = require_repository(root)?;
     let name = validate_remote_name(name)?;
     let url = url.trim();
-    if url.is_empty() || url.len() > 2_000 || url.starts_with('-') || url.contains(['\n', '\r', '\0', ' ']) {
+    if url.is_empty()
+        || url.len() > 2_000
+        || url.starts_with('-')
+        || url.contains(['\n', '\r', '\0', ' '])
+    {
         return Err("That doesn't look like a remote URL.".to_string());
     }
-    Ok(output_of(git_ok(&repo, &["remote", "add", &name, url], LOCAL_TIMEOUT)?))
+    Ok(output_of(git_ok(
+        &repo,
+        &["remote", "add", &name, url],
+        LOCAL_TIMEOUT,
+    )?))
 }
 
 pub fn git_remote_remove(root: &str, name: &str) -> Result<GitOutput, String> {
     let repo = require_repository(root)?;
     let name = validate_remote_name(name)?;
-    Ok(output_of(git_ok(&repo, &["remote", "remove", &name], LOCAL_TIMEOUT)?))
+    Ok(output_of(git_ok(
+        &repo,
+        &["remote", "remove", &name],
+        LOCAL_TIMEOUT,
+    )?))
 }
 
 /// The github.com address for this repository, or for one file in it,
@@ -907,9 +982,13 @@ pub fn git_github_url(root: &str, path: Option<&str>) -> Result<Option<String>, 
         Some(path) => {
             literal_pathspec(path)?;
             let branch = git_text(&repo, &["symbolic-ref", "--short", "HEAD"])
-                .map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
                 .unwrap_or_else(|| "HEAD".to_string());
-            Ok(Some(format!("{base}/blob/{branch}/{}", path.trim().trim_start_matches('/'))))
+            Ok(Some(format!(
+                "{base}/blob/{branch}/{}",
+                path.trim().trim_start_matches('/')
+            )))
         }
     }
 }
@@ -1317,18 +1396,39 @@ mod tests {
 
         project.write("a.txt", b"stashed\n");
         git_stash(&project.root(), "push", "work in progress").expect("stash");
-        assert_eq!(fs::read_to_string(project.0.join("a.txt")).unwrap(), "one\n");
-        assert!(git_stash(&project.root(), "list", "").unwrap().output.contains("work in progress"));
+        assert_eq!(
+            fs::read_to_string(project.0.join("a.txt")).unwrap(),
+            "one\n"
+        );
+        assert!(
+            git_stash(&project.root(), "list", "")
+                .unwrap()
+                .output
+                .contains("work in progress")
+        );
         git_stash(&project.root(), "pop", "").expect("pop");
-        assert_eq!(fs::read_to_string(project.0.join("a.txt")).unwrap(), "stashed\n");
+        assert_eq!(
+            fs::read_to_string(project.0.join("a.txt")).unwrap(),
+            "stashed\n"
+        );
         git_discard(&project.root(), "a.txt").expect("discard");
 
-        git_remote_add(&project.root(), "origin", "git@github.com:adil12hassan/velora-ide.git").expect("remote add");
+        git_remote_add(
+            &project.root(),
+            "origin",
+            "git@github.com:adil12hassan/velora-ide.git",
+        )
+        .expect("remote add");
         assert_eq!(
             git_github_url(&project.root(), None).unwrap().as_deref(),
             Some("https://github.com/adil12hassan/velora-ide")
         );
-        assert!(git_github_url(&project.root(), Some("a.txt")).unwrap().unwrap().ends_with("/a.txt"));
+        assert!(
+            git_github_url(&project.root(), Some("a.txt"))
+                .unwrap()
+                .unwrap()
+                .ends_with("/a.txt")
+        );
         git_remote_remove(&project.root(), "origin").expect("remote remove");
         assert!(git_github_url(&project.root(), None).unwrap().is_none());
         assert!(git_fetch(&project.root()).is_err()); // no remotes
@@ -1359,14 +1459,26 @@ mod tests {
 
         git_operation(&project.root(), "abort").expect("abort");
         assert!(git_status(&project.root()).unwrap().operation.is_none());
-        assert_eq!(fs::read_to_string(project.0.join("a.txt")).unwrap(), "main\n");
+        assert_eq!(
+            fs::read_to_string(project.0.join("a.txt")).unwrap(),
+            "main\n"
+        );
     }
 
     #[test]
     fn github_urls_are_derived_only_from_github_remotes() {
-        assert_eq!(github_base("https://github.com/a/b.git").as_deref(), Some("https://github.com/a/b"));
-        assert_eq!(github_base("git@github.com:a/b").as_deref(), Some("https://github.com/a/b"));
-        assert_eq!(github_base("ssh://git@github.com/a/b.git").as_deref(), Some("https://github.com/a/b"));
+        assert_eq!(
+            github_base("https://github.com/a/b.git").as_deref(),
+            Some("https://github.com/a/b")
+        );
+        assert_eq!(
+            github_base("git@github.com:a/b").as_deref(),
+            Some("https://github.com/a/b")
+        );
+        assert_eq!(
+            github_base("ssh://git@github.com/a/b.git").as_deref(),
+            Some("https://github.com/a/b")
+        );
         assert!(github_base("https://gitlab.com/a/b").is_none());
         assert!(github_base("/tmp/bare").is_none());
     }
