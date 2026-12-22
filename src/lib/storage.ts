@@ -1,14 +1,18 @@
 ﻿import {
   DEFAULT_SETTINGS,
+  DEFAULT_SESSION,
   RecentProjectsSchema,
+  SessionStateSchema,
   SettingsSchema,
   type RecentProject,
+  type SessionState,
   type Settings,
 } from "./types";
 
 const SETTINGS_KEY = "velora.settings.v1";
 const RECENTS_KEY = "velora.recents.v1";
 const SCRATCH_KEY = "velora.scratch.v1";
+const SESSION_KEY = "velora.session.v1";
 
 function readJson(key: string): unknown {
   try {
@@ -34,6 +38,23 @@ export function loadSettings(): Settings {
 
 export function saveSettings(settings: Settings): void {
   write(SETTINGS_KEY, settings);
+}
+
+export function loadSession(): SessionState {
+  const parsed = SessionStateSchema.safeParse(readJson(SESSION_KEY) ?? {});
+  return parsed.success ? parsed.data : DEFAULT_SESSION;
+}
+
+export function saveSession(session: SessionState): void {
+  write(SESSION_KEY, session);
+}
+
+export function clearSession(): void {
+  try {
+    localStorage.removeItem(SESSION_KEY);
+  } catch {
+    // A stale reminder must never stop the studio from opening.
+  }
 }
 
 export function loadRecents(): RecentProject[] {

@@ -109,6 +109,11 @@ export function openWorkspace(path: string): Promise<Workspace> {
   return call("open_workspace", { path }, WorkspaceSchema);
 }
 
+/** Clears Rust's authoritative project root, watcher and preview server. */
+export function closeWorkspace(): Promise<void> {
+  return callVoid("close_workspace", {});
+}
+
 export function readFile(_root: string, path: string): Promise<FileContent> {
   return call("read_file", { path }, FileContentSchema);
 }

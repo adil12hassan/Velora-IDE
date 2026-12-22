@@ -274,6 +274,45 @@ export const RecentProjectSchema = z.object({
 export type RecentProject = z.infer<typeof RecentProjectSchema>;
 
 export const RecentProjectsSchema = z.array(RecentProjectSchema);
+
+/**
+ * The last studio session. Paths here are only a reminder of where the
+ * person left off: on launch the project still goes through Rust's
+ * open_workspace validation, and every restored file is read through
+ * the same checked commands as a file opened by hand.
+ */
+export const SessionDocumentSchema = z.object({
+  path: z.string().min(1).max(4096),
+  source: z.enum(["disk", "scratch"]),
+  kind: z.enum(["text", "image"]).default("text"),
+});
+export type SessionDocument = z.infer<typeof SessionDocumentSchema>;
+
+export const SessionViewStateSchema = z.object({
+  line: z.number().int().min(1).max(10_000_000),
+  column: z.number().int().min(1).max(1_000_000),
+  scrollTop: z.number().min(0).max(100_000_000),
+});
+export type SessionViewState = z.infer<typeof SessionViewStateSchema>;
+
+const PreviewModeSchema = z.enum(["source", "split", "preview"]);
+
+export const SessionStateSchema = z.object({
+  version: z.literal(1).default(1),
+  projectPath: z.string().min(1).max(4096).nullable().default(null),
+  documents: z.array(SessionDocumentSchema).max(100).default([]),
+  activePath: z.string().min(1).max(4096).nullable().default(null),
+  sideView: z.enum(["project", "search", "git"]).default("project"),
+  sidebarOpen: z.boolean().default(true),
+  panelOpen: z.boolean().default(false),
+  panelTab: z.enum(["terminal", "output"]).default("terminal"),
+  viewStates: z.record(z.string().max(4096), SessionViewStateSchema).default({}),
+  markdownModes: z.record(z.string().max(4096), PreviewModeSchema).default({}),
+  svgModes: z.record(z.string().max(4096), PreviewModeSchema).default({}),
+  licenseModes: z.record(z.string().max(4096), PreviewModeSchema).default({}),
+});
+export type SessionState = z.infer<typeof SessionStateSchema>;
+export const DEFAULT_SESSION: SessionState = SessionStateSchema.parse({});
 export const DevAddressSchema = z.string().max(2048).url().refine((value) => /^https?:\/\//i.test(value), "Address must use HTTP or HTTPS.");
 
 // --- In-memory UI shapes ---------------------------------------------
@@ -303,6 +342,8 @@ export interface OpenDocument {
   imageHeight?: number;
   saveState?: "conflict" | "missing";
   recoveryPath?: string;
+  /** False for a restored inactive tab whose contents are not read yet. */
+  loaded?: boolean;
 }
 
 export type LogKind = "info" | "success" | "warn" | "error";

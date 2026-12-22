@@ -45,6 +45,9 @@ impl ProjectRoot {
     fn set(&self, root: String) {
         *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(root);
     }
+    fn clear(&self) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
     fn root(&self) -> Result<String, String> {
         self.0
             .lock()
@@ -107,6 +110,17 @@ async fn open_workspace(
     let workspace = core::open_workspace(&path)?;
     project.set(workspace.path.clone());
     Ok(workspace)
+}
+
+#[tauri::command]
+fn close_workspace(
+    project: State<'_, ProjectRoot>,
+    watcher: State<'_, Watcher>,
+    preview: State<'_, Preview>,
+) {
+    watcher.stop();
+    preview.stop();
+    project.clear();
 }
 
 #[tauri::command]
@@ -745,6 +759,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             core_info,
             open_workspace,
+            close_workspace,
             read_file,
             read_image,
             write_file,
