@@ -1,17 +1,17 @@
-# Codex prompt — Velora 0.3.0: autosave, crash recovery, and finished previews
+# Codex prompt - Velora 0.3.0: autosave, crash recovery, and finished previews
 
 > Paste everything below the line into Codex, inside the Velora repository.
 
 ---
 
 You are working on **Velora**, my personal desktop IDE (ARQYON Tech), currently at 0.2.0.
-Read the code before you change it — most of what this task touches already exists and
+Read the code before you change it - most of what this task touches already exists and
 works. Your job is to make saving bulletproof and to finish the preview features, not to
 rebuild them.
 
-I studied how VS Code (microsoft/vscode, MIT) actually behaves here — its working-copy
+I studied how VS Code (microsoft/vscode, MIT) actually behaves here - its working-copy
 backup service, save participants, dirty-write protection, Markdown scroll sync, and
-Microsoft's Live Preview extension — and the spec below describes that proven behaviour
+Microsoft's Live Preview extension - and the spec below describes that proven behaviour
 adapted to Velora's own stack. Implement it cleanly in Velora's idiom. Do not copy VS Code
 code or its UI; the design being original is the whole point of this project.
 
@@ -33,7 +33,7 @@ code or its UI; the design being original is the whole point of this project.
   belonged. No activity bar, no flat tab strip, no thin status bar, ever.
 - Nothing fake. If something isn't built, label it "coming" in the UI and say so in the
   README. No placeholder data presented as real.
-- Speed was measured and fixed in 0.2.0 — don't regress it. Document text lives in the
+- Speed was measured and fixed in 0.2.0 - don't regress it. Document text lives in the
   store in `src/lib/documents.ts`, outside React state, so a keystroke never re-renders
   the studio. Monaco, terminal, Markdown, browser and diff all lazy-load. Your autosave
   timers and preview sync must respect both facts.
@@ -43,16 +43,16 @@ code or its UI; the design being original is the whole point of this project.
 
 ## Where things are today (verify this, don't trust it blindly)
 
-- `src/lib/documents.ts` — text store, `dirty` derived from content vs saved content.
-- `src/App.tsx` — `saveDocument`, `guardUnsaved`, `onEdit`, document pills, notices and
+- `src/lib/documents.ts` - text store, `dirty` derived from content vs saved content.
+- `src/App.tsx` - `saveDocument`, `guardUnsaved`, `onEdit`, document pills, notices and
   confirm sheets. `OpenDocument` carries `modifiedMs`, but nothing checks it on save,
   and after a save it's set to `Date.now()` rather than the real disk time.
-- `src-tauri/src/core.rs` — `write_file` is a plain `fs::write`: not atomic, no mtime
+- `src-tauri/src/core.rs` - `write_file` is a plain `fs::write`: not atomic, no mtime
   check, no read-only handling beyond the OS error. `MAX_FILE_BYTES` is 5 MB.
-- `src/components/MarkdownPreview.tsx` — source/split/preview modes, sanitised rendering,
+- `src/components/MarkdownPreview.tsx` - source/split/preview modes, sanitised rendering,
   relative images through the preview server, 160 ms debounce, unsaved edits included.
   **No scroll sync, no cursor marker, no double-click to source.**
-- `src/components/BrowserCard.tsx` + `src-tauri/src/preview.rs` — in-app browser card
+- `src/components/BrowserCard.tsx` + `src-tauri/src/preview.rs` - in-app browser card
   (sandboxed iframe), address bar that understands a bare port, dev-port shortcuts,
   token-guarded 127.0.0.1 static server, HTML preview that reloads by remounting the
   iframe on any save (scroll position is lost), terminal chip for detected localhost URLs.
@@ -60,7 +60,7 @@ code or its UI; the design being original is the whole point of this project.
   window with unsaved changes loses them. That last one is the most important thing in
   this task.
 
-## Part 1 — Saving you can trust
+## Part 1 - Saving you can trust
 
 ### 1.1 Hot-exit backup (always on, do this first)
 
@@ -73,7 +73,7 @@ launch. Do the same:
   `com.arqyon.velora`), never inside the user's project. One folder per project (hash of
   the canonical root path), one file per document (hash of the canonical file path), plus
   a small JSON manifest per project recording root path, file path, backup time, and the
-  disk mtime/size the buffer was based on. Hash with std only — write a tiny stable hash
+  disk mtime/size the buffer was based on. Hash with std only - write a tiny stable hash
   (FNV-1a or similar) rather than adding a crate, and store the real path in the manifest
   so a hash collision is detectable, not silent.
 - New Rust module `src-tauri/src/backup.rs`, unit-testable without Tauri types like the
@@ -82,20 +82,20 @@ launch. Do the same:
   can use a temp folder.
 - Frontend: debounce ~1s after the last edit per document, coalesce, never write a backup
   for a clean document, discard the backup on successful save, on discard-changes, and
-  when a document is closed clean. Scratch note included — it's a document too.
+  when a document is closed clean. Scratch note included - it's a document too.
 - Restore: when a project opens and backups exist for it, don't silently apply them and
-  don't silently drop them. Show one glass sheet — "Velora found unsaved work from
-  <when>" — listing the files, with Restore all / Discard / per-file choice if it's clean
+  don't silently drop them. Show one glass sheet - "Velora found unsaved work from
+  <when>" - listing the files, with Restore all / Discard / per-file choice if it's clean
   to do. Restored documents open dirty, with the backup text in the buffer and the current
   disk text as the saved baseline, so the user sees exactly what they'd be saving. If the
   file no longer exists on disk, say so in the sheet and offer to restore it as a new file
   or discard it. If the disk file changed since the backup's baseline, mark it as a
   conflict (see 1.3) instead of pretending it's a normal restore.
 - Closing the window: with backups in place, closing with unsaved work should be allowed
-  and calm, the way VS Code's hot exit feels — flush pending backups first (don't wait out
+  and calm, the way VS Code's hot exit feels - flush pending backups first (don't wait out
   the debounce), then close. Add a setting to ask instead, for people who prefer the
   prompt. Handle Tauri's close-requested event properly; never let the app hang on exit
-  because a backup write failed — log it and close.
+  because a backup write failed - log it and close.
 
 ### 1.2 Autosave (opt-in)
 
@@ -109,7 +109,7 @@ stored settings still parse:
   default, and it doesn't touch their files.
 - `autoSaveDelayMs`, default 1000, bounded (200–10000). Only meaningful for `afterDelay`;
   grey it out in settings otherwise rather than hiding it.
-- `formatOnSave`, `trimTrailingWhitespace`, `insertFinalNewline`, `trimFinalNewlines` —
+- `formatOnSave`, `trimTrailingWhitespace`, `insertFinalNewline`, `trimFinalNewlines` -
   all default `false` (see 1.4).
 - `hotExit: "restore" | "ask"` or similar for the close behaviour above. Keep the
   settings sheet's existing look and grouping; add a "Saving" group.
@@ -139,7 +139,7 @@ Behaviour:
 ### 1.3 Save conflicts and changes on disk
 
 Right now Velora will happily overwrite a file that changed underneath it. Fix that
-properly — this is VS Code's "preventing dirty writes":
+properly - this is VS Code's "preventing dirty writes":
 
 - `write_file` gains the expected baseline (mtime ms + size, as read) and returns a typed
   outcome rather than a bare string for this case: saved (with the **real** new mtime and
@@ -147,7 +147,7 @@ properly — this is VS Code's "preventing dirty writes":
   file was deleted or moved). Zod-parse the outcome on the frontend. Mtime granularity on
   Windows isn't perfect, so compare size too, and treat "same mtime, same size, different
   content" as a known limit you note in the README rather than a problem you solve with
-  hashing every save — unless hashing is cheap enough that you can prove it doesn't hurt,
+  hashing every save - unless hashing is cheap enough that you can prove it doesn't hurt,
   in which case do it and show the numbers.
 - On conflict the document stays dirty and can't be autosaved until it's resolved. The
   notice offers Compare / Overwrite / Revert. Compare opens the existing Monaco diff
@@ -156,7 +156,7 @@ properly — this is VS Code's "preventing dirty writes":
   Revert reloads from disk and discards the buffer and its backup.
 - Clean documents that change on disk should just reload, quietly, preserving cursor and
   scroll where they still make sense. Velora has no file watcher and I'm not asking you to
-  add a watcher crate in this round: check baselines at the moments that matter — window
+  add a watcher crate in this round: check baselines at the moments that matter - window
   focus regained, document activated, before run, after git operations that can change the
   worktree (pull, branch switch, discard). One batched Rust command that stats a list of
   open paths, so this costs one IPC call, not twenty. If a clean file was deleted, close
@@ -170,7 +170,7 @@ properly — this is VS Code's "preventing dirty writes":
 
 - Make `write_file` atomic: write to a temp file in the same directory, flush, then rename
   over the target. On Windows, renaming over an existing file needs care (and a file held
-  open by another program can refuse) — handle the failure by falling back to a direct
+  open by another program can refuse) - handle the failure by falling back to a direct
   write only when that's safe, and say what happened in the error if it isn't. Preserve
   the target's permissions/read-only state, and never leave temp files behind on error.
   Same treatment for backup writes and the manifest.
@@ -178,7 +178,7 @@ properly — this is VS Code's "preventing dirty writes":
   handling, then format. Formatting uses Monaco's own document formatting for languages
   it supports (`editor.action.formatDocument` or the formatting provider directly); if a
   language has no formatter, format-on-save is a no-op for it, not an error. Don't invent
-  external formatter integration (Prettier, rustfmt) in this round — note it as future
+  external formatter integration (Prettier, rustfmt) in this round - note it as future
   work.
 - Copy VS Code's rule here, because it exists for a good reason: **`afterDelay` autosaves
   skip formatting**, since reformatting code under someone's cursor mid-thought is hostile.
@@ -188,7 +188,7 @@ properly — this is VS Code's "preventing dirty writes":
 - Participants must not move the cursor or break undo. Apply edits through the Monaco model
   as one undoable operation where you can, and restore selection/scroll where you can't.
 
-## Part 2 — Previews that feel finished
+## Part 2 - Previews that feel finished
 
 ### 2.1 Markdown scroll sync
 
@@ -198,7 +198,7 @@ element offsets to lines, and each direction interpolates a fractional line betw
 neighbours. Do the equivalent with marked:
 
 - Emit `data-line` on block-level elements. marked's tokens carry raw text, so you'll need
-  to track line numbers through lexing — find the clean way (a `walkTokens`/renderer
+  to track line numbers through lexing - find the clean way (a `walkTokens`/renderer
   approach that counts newlines in preceding raw tokens) and keep it in its own small
   module with tests, not tangled into the component. DOMPurify currently forbids data
   attributes (`ALLOW_DATA_ATTR: false`); allow `data-line` specifically and validate it's
@@ -215,7 +215,7 @@ neighbours. Do the equivalent with marked:
   cursor line, toggleable, on by default if it looks calm. Double-click an element in the
   preview to jump the editor to that source line (switching out of preview-only mode if
   needed).
-- Keep the render debounce, but preserve preview scroll position across re-renders — right
+- Keep the render debounce, but preserve preview scroll position across re-renders - right
   now a re-render can jump the reader, which is exactly what sync is supposed to prevent.
   If incremental DOM patching is clean to do, do it; if it isn't, restoring scroll by
   source line after render is acceptable. Say which you chose and why.
@@ -230,16 +230,16 @@ neighbours. Do the equivalent with marked:
   only into `text/html`, never into the user's file on disk) that long-polls or uses
   Server-Sent Events on a token-guarded endpoint, and preserves scroll position across
   the reload. SSE over `std::net` is very doable; a WebSocket implementation is not worth
-  hand-rolling here. CSS-only changes ideally swap stylesheets without a full reload — do
+  hand-rolling here. CSS-only changes ideally swap stylesheets without a full reload - do
   it if it's genuinely simple, otherwise scroll-preserving reload is enough and you should
   say so.
 - Refresh policy as a setting, like Live Preview's: on save (default), as you type
-  (debounced, and only if you can serve the unsaved buffer honestly — that means the
+  (debounced, and only if you can serve the unsaved buffer honestly - that means the
   server consulting an in-memory overlay for dirty documents, which is a real design
   decision, not a hack), or never. If the overlay is too much for this round, ship
   on-save and never, and label as-you-type as coming rather than faking it with autosave.
   Honour a `data-server-no-reload` style opt-out on the page if it's cheap.
-- Only reload previews that the saved file could plausibly affect, and debounce bursts —
+- Only reload previews that the saved file could plausibly affect, and debounce bursts -
   Save All shouldn't reload the page eleven times.
 - Server logging, lightly: the output panel can show preview requests (method, path,
   status) behind a toggle, and a 404 for a missing asset should be visible somewhere
@@ -254,7 +254,7 @@ neighbours. Do the equivalent with marked:
 I also studied RSCode (rokartur/rscode, Apache-2.0): VS Code 1.151.0 rebuilt as one
 native Rust process on GPUI, tracking 442 parts of VS Code in a compatibility ledger,
 with extensions running unchanged in VS Code's own extension host on Bun. Understand what
-it is before taking anything from it — it's a 1:1 port built with very large amounts of
+it is before taking anything from it - it's a 1:1 port built with very large amounts of
 AI assistance, so its autosave, backup and conflict behaviour *is* VS Code's behaviour,
 deliberately. It doesn't give you a second opinion on Part 1; it confirms the spec above
 is implementable in Rust, and its value to Velora is in specific Rust-side decisions, not
@@ -274,14 +274,14 @@ What to actually take:
   forbids `unsafe`. Velora's equivalent, which your new code should hold: Rust modules
   (`core.rs`, `backup.rs`, `preview.rs`) stay testable without Tauri types, no disk I/O
   blocks the webview, and backup/autosave writes happen off any path a keystroke touches.
-  If `backup.rs` needs `unsafe` or a Tauri type to work, the design is wrong — fix the
+  If `backup.rs` needs `unsafe` or a Tauri type to work, the design is wrong - fix the
   design.
 - **Performance is budgets and gates, not adjectives.** RSCode opens a 21,627-file
   checkout ready in about 2.5s at ~240 MiB peak against VS Code's ~14s and 1,210 MiB,
   and it got there less through Rust itself than through rules it enforces: work in
   proportion to what's in view, compute once where state changes rather than on every
   read, notify the smallest view, tokenise in slices, and measure before and after on the
-  same machine. Each rule has a named regression behind it — 14 regexes compiled per row
+  same machine. Each rule has a named regression behind it - 14 regexes compiled per row
   made one scroll frame 37 ms. Velora already measured its scan and search in 0.2.0;
   your job is to not regress those numbers and to report the new costs honestly. Backup
   writes, baseline stats and preview sync all run during typing, so show me what they
@@ -295,10 +295,10 @@ What to actually take:
   lesson worth keeping is the threading discipline: reads, writes and exit-waiting must
   never block each other or the UI, and closing a session must actually reap the process.
   Check Velora's `terminal.rs` against that while you're nearby, and report what you find
-  — but a terminal rewrite is out of scope.
+  - but a terminal rewrite is out of scope.
 - **Webviews are the hard part, and their ledger proves it.** Of 442 tracked parts,
-  `workbench/contrib/webview` carries the most open gaps of anything in the project —
-  more than the editor itself — even with a native web view per panel. Focus, keyboard
+  `workbench/contrib/webview` carries the most open gaps of anything in the project -
+  more than the editor itself - even with a native web view per panel. Focus, keyboard
   routing, positioning, lifecycle and messaging are where native webviews bleed time.
   That's independent confirmation of the decision in 2.2: Velora keeps its sandboxed
   iframe and its honest framing-refusal message, and you shouldn't propose a Tauri child
@@ -310,14 +310,14 @@ What to actually take:
   scale (295 ms worst case on 12,001 files), so don't replace it now. Note it in the
   README's future work if project sizes start hurting.
 
-### 2.4 Extensions — read this, don't build it
+### 2.4 Extensions - read this, don't build it
 
 Extensions are my next round, not this one, but I want the design decision recorded now
 because RSCode's answer is the most instructive thing in the whole project and it would
 be easy to be misled by how clean it looks.
 
-RSCode doesn't implement an extension API. It runs VS Code's actual extension host —
-upstream TypeScript compiled from a checkout of the release tag, lightly patched — as a
+RSCode doesn't implement an extension API. It runs VS Code's actual extension host -
+upstream TypeScript compiled from a checkout of the release tag, lightly patched - as a
 Bun process per window, speaks upstream's RPC protocol to it, generates the proxy ids
 from upstream's protocol file, and answers the MainThread calls from Rust: files,
 configuration, storage and search on the session thread, anything needing the workbench
@@ -331,7 +331,7 @@ checkout, Node, Bun, Zig and a patch set. The host is a second process per windo
 means implementing 57-plus verified API areas and tracking them in a ledger, and every
 VS Code release moves the target. That's a reasonable price for a 1:1 port whose whole
 promise is "your extensions just work". It would be an absurd price for Velora, whose
-promise is a personal editor with its own design — and Velora's UI isn't VS Code's, so
+promise is a personal editor with its own design - and Velora's UI isn't VS Code's, so
 half the API (views, tree items, status bar entries, decorations in their exact shape)
 has nowhere honest to land.
 
@@ -341,14 +341,14 @@ flag conflicts with it now than discover them then:
 - A small, versioned Velora API of my own, not `vscode.*` compatibility: commands,
   palette entries, settings contributions, language definitions and snippets, themes and
   accents, file-tree and inspector cards, status items in the dock capsule, and
-  before/after-save hooks. Declarative contributions first — a theme or a language
+  before/after-save hooks. Declarative contributions first - a theme or a language
   shouldn't need to run code at all.
 - Code extensions run out of process (a Node or Bun sidecar, or WASM if it's clean),
   never inside the webview, talking JSON-RPC over stdio to the Rust core. The core
   validates every call against the same project boundaries as the UI, because an
   extension shouldn't get a wider filesystem than Velora gives itself. Permissions are
   declared in the manifest and shown at install time.
-- C++ configuration arrives as the first serious extension or alongside the system —
+- C++ configuration arrives as the first serious extension or alongside the system -
   compile commands, include paths, build tasks, a language server client speaking real
   LSP to clangd/rust-analyzer rather than a bespoke protocol. LSP is the standard worth
   adopting; the VS Code extension API isn't.
@@ -368,7 +368,7 @@ above harder.
   deleted while dirty, file deleted while clean, file made read-only mid-session.
 - Two documents, one in conflict: autosave keeps saving the healthy one.
 - A document at the 5 MB limit, a file with CRLF endings (don't rewrite line endings on
-  save — preserve what the file had, and tell me in your report how Monaco's model EOL is
+  save - preserve what the file had, and tell me in your report how Monaco's model EOL is
   being handled today), a file with no final newline, an empty file, a file that's all
   whitespace.
 - Rename or delete a document that has a pending autosave timer and a backup: the timer,
@@ -378,7 +378,7 @@ above harder.
   that's corrupt or from an older version (ignore it gracefully, don't crash, don't delete
   the user's backups in a panic).
 - Markdown with huge tables, unclosed code fences, images that 404, and a README carrying
-  a script tag, an `onerror`, an iframe and a `javascript:` link — none of it runs, and
+  a script tag, an `onerror`, an iframe and a `javascript:` link - none of it runs, and
   `data-line` doesn't become a hole.
 - Preview server: token still required on every route including the reload endpoint,
   traversal and symlink escapes still refused, injected reload client never written to
@@ -414,7 +414,7 @@ Then do these manual checks in the real app and tell me what you actually saw:
 5. Split Markdown on a long README: scroll each pane fast, confirm they track without
    fighting, double-click a paragraph, type a new section and confirm the preview doesn't
    jump.
-6. HTML preview: scroll halfway down, change the CSS, save — the page updates and stays
+6. HTML preview: scroll halfway down, change the CSS, save - the page updates and stays
    where you were.
 7. Read-only file with autosave on: one clear message, not a stream of them.
 
@@ -428,10 +428,10 @@ interactions, WebView2 iframe behaviour) rather than implying they were tested.
 - Update README and CHANGELOG honestly: what's real, what's still coming (extensions,
   proper C++ configuration, language servers, a real file watcher, local history, external
   formatters). The CHANGELOG currently claims Velora has no release yet, which stopped
-  being true when I published v0.0.1 — fix that line while you're there.
+  being true when I published v0.0.1 - fix that line while you're there.
 - Settings descriptions in plain words a person can act on. No setting that does nothing.
-- Clean, meaningful commits, one per coherent piece — backup and recovery, autosave and
-  conflicts, Markdown sync, live preview — in the existing conventional style. Don't
+- Clean, meaningful commits, one per coherent piece - backup and recovery, autosave and
+  conflicts, Markdown sync, live preview - in the existing conventional style. Don't
   commit `node_modules`, `dist`, `target` or `gen`, and don't touch
   `.github/workflows/ci.yml` unless a test genuinely needs it, in which case flag it
   clearly in your report.

@@ -685,7 +685,7 @@ export default function App() {
     [activePath, log, refreshGit],
   );
 
-  // Live files — SVGs and images — refresh themselves when another tool
+  // Live files - SVGs and images - refresh themselves when another tool
   // changes them on disk. The Rust watcher polls only those paths,
   // debounced, and stops with the project.
   const livePaths = documents
@@ -2319,7 +2319,7 @@ export default function App() {
                         ] as [MarkdownMode, string, React.ReactNode][]
                       ).map(([mode, label, icon]) => (
                         <button key={mode} type="button" data-on={svgMode === mode}
-                          title={`${label} — the preview updates live as the SVG changes`}
+                          title={`${label} - the preview updates live as the SVG changes`}
                           className="!flex items-center gap-1.5 !px-3 !py-1 !text-[11.5px]"
                           onClick={() => setSvgModes((current) => ({ ...current, [active.path]: mode }))}>
                           {icon}{label}

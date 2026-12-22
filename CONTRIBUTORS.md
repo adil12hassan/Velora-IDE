@@ -1,8 +1,8 @@
 # Contributors
 
 Velora is a personal, premium desktop IDE by **ARQYON Tech**, designed from
-scratch rather than borrowed from another editor. Every person who shapes it —
-with code, design, testing, documentation, or a good bug report — belongs on
+scratch rather than borrowed from another editor. Every person who shapes it -
+with code, design, testing, documentation, or a good bug report - belongs on
 this page.
 
 ## The people
@@ -28,10 +28,10 @@ tests, and owns everything that ships.
 Velora isn't a fork, and no editor code was copied into it. Two open-source
 projects still deserve thanks for what they taught us:
 
-- **[Visual Studio Code](https://github.com/microsoft/vscode)** (Microsoft, MIT) —
+- **[Visual Studio Code](https://github.com/microsoft/vscode)** (Microsoft, MIT) -
   a decade of getting autosave, hot-exit backup, conflicts, and preview scroll
   sync right. Velora's editor engine is Monaco, which comes from this project.
-- **[RSCode](https://github.com/rokartur/rscode)** (Artur Rok, Apache-2.0) —
+- **[RSCode](https://github.com/rokartur/rscode)** (Artur Rok, Apache-2.0) -
   proof that those behaviours work in a Rust-native editor, and an honest lesson
   in what extension compatibility really costs.
 
@@ -47,7 +47,7 @@ the type. Each library keeps its own licence; see `package.json` and
 Contributions are welcome, and they don't have to be code.
 
 1. **Report something real.** A bug with steps to reproduce, a Windows quirk we
-   couldn't test, a design detail that feels off — open an issue.
+   couldn't test, a design detail that feels off - open an issue.
 2. **Fix or build something.** Fork the repo, keep the change focused, and open a
    pull request. Match what's already there: Rust validates its inputs, Zod
    validates everything crossing into the interface, heavy panels load lazily,
@@ -57,7 +57,7 @@ Contributions are welcome, and they don't have to be code.
 4. **Add yourself here** in the same pull request, in the table above, with a
    line about what you did. If you'd rather we add you, just say so.
 
-Commits stay clean and meaningful — one commit per completed piece of work,
+Commits stay clean and meaningful - one commit per completed piece of work,
 written so the next person understands why, not just what.
 
 ## A note on credit

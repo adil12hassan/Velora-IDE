@@ -29,7 +29,7 @@ const CODE_RULES: Rule[] = [
   { pattern: /^\s*(?:pub(?:\([^)]*\))?\s+)?(?:struct|enum|trait|union)\s+([A-Za-z_]\w*)/, kind: "type" },
   { pattern: /^\s*impl(?:<[^>]*>)?\s+([A-Za-z_][\w:<>, ]*?)\s*\{?\s*$/, kind: "class" },
   { pattern: /^\s*(?:export\s+)?(?:declare\s+)?(?:interface|type|enum)\s+([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\s*(?:=|\{|extends\b|$)/, kind: "type" },
-  // const save = useCallback(async () => …) — the name worth jumping to
+  // const save = useCallback(async () => …) - the name worth jumping to
   { pattern: /^\s*(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:useCallback|useMemo|memo|forwardRef)\b/, kind: "function" },
   // const App = () => / const handler = async () =>
   { pattern: /^\s*(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=>/, kind: "function" },

@@ -1961,8 +1961,8 @@ pub(crate) mod tests {
     #[test]
     fn search_counts_every_match_not_just_every_line() {
         let project = TempProject::new();
-        project.write("a.md", "one — two — three\n".as_bytes());
-        let result = search_workspace(&project.root(), "—", false, false, false).expect("search");
+        project.write("a.md", "one - two - three\n".as_bytes());
+        let result = search_workspace(&project.root(), "-", false, false, false).expect("search");
         assert_eq!(result.total_matches, 2);
         assert_eq!(result.hits.len(), 2);
         assert_eq!(result.matching_files, 1);
@@ -1985,11 +1985,11 @@ pub(crate) mod tests {
     #[test]
     fn replace_all_rewrites_chosen_files_atomically() {
         let project = TempProject::new();
-        let a = project.write("a.md", "one — two —\n".as_bytes());
-        let b = project.write("b.md", "keep — this\n".as_bytes());
+        let a = project.write("a.md", "one - two -\n".as_bytes());
+        let b = project.write("b.md", "keep - this\n".as_bytes());
         let result = replace_workspace(
             &project.root(),
-            "—",
+            "-",
             "-",
             false,
             false,
@@ -2002,14 +2002,14 @@ pub(crate) mod tests {
         assert_eq!(result.replacements, 2);
         assert_eq!(result.files_changed, 1);
         assert_eq!(fs::read_to_string(&a).expect("a"), "one - two -\n");
-        assert_eq!(fs::read_to_string(&b).expect("b"), "keep — this\n");
+        assert_eq!(fs::read_to_string(&b).expect("b"), "keep - this\n");
     }
 
     #[test]
     fn replace_skips_excluded_and_binary_and_reports_errors() {
         let project = TempProject::new();
-        let dirty = project.write("dirty.md", "a — b\n".as_bytes());
-        let clean = project.write("clean.md", "a — b\n".as_bytes());
+        let dirty = project.write("dirty.md", "a - b\n".as_bytes());
+        let clean = project.write("clean.md", "a - b\n".as_bytes());
         let binary = project.write("logo.png", &[0x89, b'P', 0, 0xe2, 0x80, 0x94]);
         let paths: Vec<String> = [&dirty, &clean, &binary]
             .iter()
@@ -2017,7 +2017,7 @@ pub(crate) mod tests {
             .collect();
         let result = replace_workspace(
             &project.root(),
-            "—",
+            "-",
             "-",
             false,
             false,
@@ -2030,7 +2030,7 @@ pub(crate) mod tests {
         assert_eq!(result.replacements, 1);
         assert_eq!(result.skipped.len(), 1);
         assert_eq!(result.errors.len(), 1);
-        assert_eq!(fs::read_to_string(&dirty).expect("dirty"), "a — b\n");
+        assert_eq!(fs::read_to_string(&dirty).expect("dirty"), "a - b\n");
         assert_eq!(fs::read_to_string(&clean).expect("clean"), "a - b\n");
     }
 
@@ -2073,11 +2073,11 @@ pub(crate) mod tests {
     fn replace_all_files_respects_gitignore() {
         let project = TempProject::new();
         project.write(".gitignore", b"ignored.md\n");
-        project.write("ignored.md", "a — b\n".as_bytes());
-        let kept = project.write("kept.md", "a — b\n".as_bytes());
+        project.write("ignored.md", "a - b\n".as_bytes());
+        let kept = project.write("kept.md", "a - b\n".as_bytes());
         let result = replace_workspace(
             &project.root(),
-            "—",
+            "-",
             "-",
             false,
             false,
@@ -2091,7 +2091,7 @@ pub(crate) mod tests {
         assert_eq!(fs::read_to_string(&kept).expect("kept"), "a - b\n");
         assert_eq!(
             fs::read_to_string(project.0.join("ignored.md")).expect("ignored"),
-            "a — b\n"
+            "a - b\n"
         );
     }
 

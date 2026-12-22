@@ -1,7 +1,7 @@
 //! Planning how a file runs, without running it.
 //!
-//! [`plan_run`] answers one question — "what single line, typed into
-//! Velora's own terminal, runs this file?" — and the interface types
+//! [`plan_run`] answers one question - "what single line, typed into
+//! Velora's own terminal, runs this file?" - and the interface types
 //! that line where the person can see it, read it, and press Ctrl+C.
 //! Nothing here spawns a hidden process, which is why the output,
 //! prompts and failures all behave like a real terminal's.
@@ -9,8 +9,8 @@
 //! Honesty is the whole design. Toolchains are looked up on the real
 //! `PATH` before a command is offered, TypeScript only runs through a
 //! `tsx` or `ts-node` the project itself installed (never a surprise
-//! `npx` download), C and C++ are plain single-file compiles — proper
-//! project configuration is later work, and the labels say so — and a
+//! `npx` download), C and C++ are plain single-file compiles - proper
+//! project configuration is later work, and the labels say so - and a
 //! language Velora cannot run gets a sentence, not a guess.
 //!
 //! Command selection takes its platform and its `PATH` lookup as
@@ -81,7 +81,7 @@ impl Shell {
     }
 
     /// `first`, and `second` only if it succeeded. Windows PowerShell
-    /// 5.1 — still the one built into Windows 11 — has no `&&`, so the
+    /// 5.1 - still the one built into Windows 11 - has no `&&`, so the
     /// exit code is checked the long way there.
     fn and_then(self, first: String, second: String) -> String {
         match self {
@@ -250,8 +250,8 @@ impl Planner<'_> {
 
     fn python(&self) -> RunPlan {
         // The py launcher first on Windows, because it is the one
-        // Python that is never the Microsoft Store stub. That stub —
-        // python.exe under WindowsApps — opens the Store instead of
+        // Python that is never the Microsoft Store stub. That stub -
+        // python.exe under WindowsApps - opens the Store instead of
         // running anything, so finding it counts as finding nothing.
         let candidates: &[&str] = match self.shell {
             Shell::PowerShell => &["py", "python", "python3"],
@@ -289,7 +289,7 @@ impl Planner<'_> {
         }
         unsupported(
             format!("Run {}", self.name),
-            "TypeScript needs a runner this project hasn't installed. Add one with npm install -D tsx and Velora will use it — it won't download anything through npx behind your back."
+            "TypeScript needs a runner this project hasn't installed. Add one with npm install -D tsx and Velora will use it - it won't download anything through npx behind your back."
                 .to_string(),
         )
     }
@@ -398,7 +398,7 @@ impl Planner<'_> {
                     }
                     None => unsupported(
                         format!("Run {}", self.name),
-                        "Shell scripts need bash, and the only bash Windows ships is WSL's, which can't take a Windows path. Install Git for Windows — its bash works here — or run the script inside WSL from the terminal."
+                        "Shell scripts need bash, and the only bash Windows ships is WSL's, which can't take a Windows path. Install Git for Windows - its bash works here - or run the script inside WSL from the terminal."
                             .to_string(),
                     ),
                 }
@@ -519,8 +519,8 @@ pub fn plan_run(root: &str, path: &str) -> Result<RunPlan, String> {
 // Opening things outside Velora
 // ---------------------------------------------------------------------------
 
-/// Hand one target to the operating system — a file path or an http(s)
-/// URL — with explicit arguments and no shell anywhere near it.
+/// Hand one target to the operating system - a file path or an http(s)
+/// URL - with explicit arguments and no shell anywhere near it.
 ///
 /// Windows gets `ShellExecuteW`, the documented way, rather than
 /// `cmd /C start`: cmd would re-parse the target, and a Markdown link

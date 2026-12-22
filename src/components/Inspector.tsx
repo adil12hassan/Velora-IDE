@@ -104,8 +104,8 @@ export function Inspector({ document: doc, root, onJump }: InspectorProps) {
 
         {doc.kind === "image" ? (
           <dl className="mt-5 grid grid-cols-3 gap-2">
-            <Fact label="Width" value={doc.imageWidth ? `${doc.imageWidth.toLocaleString()}px` : "—"} />
-            <Fact label="Height" value={doc.imageHeight ? `${doc.imageHeight.toLocaleString()}px` : "—"} />
+            <Fact label="Width" value={doc.imageWidth ? `${doc.imageWidth.toLocaleString()}px` : "-"} />
+            <Fact label="Height" value={doc.imageHeight ? `${doc.imageHeight.toLocaleString()}px` : "-"} />
             <Fact label="Format" value={(doc.imageMime ?? "image").replace("image/", "").toUpperCase()} />
           </dl>
         ) : (

@@ -72,9 +72,9 @@ type Row =
  * The project tree, with the manners people expect from VS Code and the
  * clothes Velora already wore.
  *
- * Selection decides where new things land — a folder takes the new entry
+ * Selection decides where new things land - a folder takes the new entry
  * inside itself, a file gives it to its own folder, nothing selected
- * means the project root — and the name is typed in place, at the right
+ * means the project root - and the name is typed in place, at the right
  * indentation, with errors shown under the input instead of in a modal
  * that throws the name away. Visible rows are windowed, so a project
  * with ten thousand files costs the same handful of DOM nodes as one
@@ -221,12 +221,12 @@ export function FileTree({
       return;
     }
     if (edit.mode === "rename" && /[\\/]/.test(value)) {
-      setEditError("A name, not a path — rename doesn't move things between folders.");
+      setEditError("A name, not a path - rename doesn't move things between folders.");
       inputRef.current?.focus();
       return;
     }
     if (value.split(/[\\/]/).includes("..")) {
-      setEditError("Paths stay inside the project — no “..” here.");
+      setEditError("Paths stay inside the project - no “..” here.");
       inputRef.current?.focus();
       return;
     }
@@ -573,7 +573,7 @@ export function FileTree({
             placeholder={
               edit.mode === "create"
                 ? kind === "file"
-                  ? "name.ts — folders in the path work too"
+                  ? "name.ts - folders in the path work too"
                   : "folder name"
                 : undefined
             }
@@ -855,7 +855,7 @@ const TreeRow = memo(function TreeRow({
   );
 });
 
-/** The context menu, in glass like everything else — never the OS default. */
+/** The context menu, in glass like everything else - never the OS default. */
 function TreeMenu({
   menu,
   projectPath,

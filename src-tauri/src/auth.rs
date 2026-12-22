@@ -4,7 +4,7 @@
 //! short code, the person types that code at github.com/login/device
 //! and approves, and Velora polls until GitHub hands over a token.
 //! No password is ever typed into Velora, and there is no client
-//! secret in the app — device flow doesn't need one.
+//! secret in the app - device flow doesn't need one.
 //!
 //! The token lives in exactly one place: the operating system's
 //! credential store (Windows Credential Manager, macOS Keychain, the
@@ -14,8 +14,8 @@
 //!
 //! Git transport (push/pull/fetch) still goes through the system
 //! git's own credentials. Passing Velora's token to git would mean
-//! either putting it in a process argument, a config value or a URL —
-//! all places it could leak into logs and screenshots — so Velora
+//! either putting it in a process argument, a config value or a URL -
+//! all places it could leak into logs and screenshots - so Velora
 //! doesn't. Sign-in gates the actions and powers the GitHub features;
 //! transport stays git's business, and the panel says so plainly.
 //!
@@ -35,7 +35,7 @@ use std::time::Duration;
 /// Create it at GitHub → Settings → Developer settings → OAuth Apps →
 /// New OAuth App. Application name "Velora", homepage
 /// https://velora-website-rho-three.vercel.app, authorization callback
-/// URL anything (device flow doesn't use it — the homepage again is
+/// URL anything (device flow doesn't use it - the homepage again is
 /// fine). Then open the app's settings and enable **Device flow**.
 /// Copy the Client ID (it is public and safe to ship) into the string
 /// below. Full steps: docs/github-sign-in.md.
@@ -362,7 +362,7 @@ impl Auth {
         }
     }
 
-    /// Who is signed in, from cache, Velora's token, or gh — in that
+    /// Who is signed in, from cache, Velora's token, or gh - in that
     /// order. A saved token GitHub rejects is deleted, so the panel
     /// offers a fresh sign-in instead of failing forever.
     fn resolve(&self) -> Option<(GithubProfile, String)> {
@@ -411,7 +411,7 @@ impl Auth {
             ))
         } else {
             Err(format!(
-                "Sign in to GitHub before you {action}. Sign-in is not configured in this build yet — the OAuth App client ID still needs pasting into src-tauri/src/auth.rs (docs/github-sign-in.md). Signing in with the GitHub CLI (`gh auth login`) also works."
+                "Sign in to GitHub before you {action}. Sign-in is not configured in this build yet - the OAuth App client ID still needs pasting into src-tauri/src/auth.rs (docs/github-sign-in.md). Signing in with the GitHub CLI (`gh auth login`) also works."
             ))
         }
     }
@@ -419,7 +419,7 @@ impl Auth {
     pub fn device_start(&self) -> Result<DeviceStart, String> {
         if !configured() {
             return Err(
-                "GitHub sign-in is not configured in this build yet. The OAuth App client ID still needs pasting into src-tauri/src/auth.rs — see docs/github-sign-in.md. Signing in with the GitHub CLI (`gh auth login`) works today."
+                "GitHub sign-in is not configured in this build yet. The OAuth App client ID still needs pasting into src-tauri/src/auth.rs - see docs/github-sign-in.md. Signing in with the GitHub CLI (`gh auth login`) works today."
                     .to_string(),
             );
         }

@@ -1,7 +1,7 @@
 //! A small, honest file watcher.
 //!
 //! Velora only needs to know when the handful of files it is showing
-//! live — SVGs and images — change on disk. Rather than a platform
+//! live - SVGs and images - change on disk. Rather than a platform
 //! watcher crate and recursive handles over a whole project, one
 //! thread polls the watched paths' size and modification time every
 //! 400 ms, debounces a burst of writes into one event, and stops the

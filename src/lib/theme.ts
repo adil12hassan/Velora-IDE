@@ -1,7 +1,7 @@
 ﻿import type { Accent } from "./types";
 
 /**
- * Accent hex values shared by surfaces that can't read CSS variables —
+ * Accent hex values shared by surfaces that can't read CSS variables -
  * Monaco themes and the terminal. This lives apart from lib/monaco.ts so
  * the terminal doesn't drag the whole editor engine into its chunk just
  * to colour a cursor.

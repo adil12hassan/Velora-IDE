@@ -60,7 +60,7 @@ interface TerminalCardProps {
   onHide: () => void;
   onLog: (kind: LogKind, message: string) => void;
   onOpenBrowser: (url: string) => void;
-  /** A shell exited — files may have changed, so git is worth a re-read. */
+  /** A shell exited - files may have changed, so git is worth a re-read. */
   onSessionExit: () => void;
 }
 
@@ -71,7 +71,7 @@ interface TerminalCardProps {
  * the login shell elsewhere), rendered by xterm with its colours intact.
  * The card hides rather than unmounts, so a dev server started an hour
  * ago is still running, with its scrollback, when you come back. This
- * whole component is a lazy chunk — xterm costs startup nothing.
+ * whole component is a lazy chunk - xterm costs startup nothing.
  */
 export default function TerminalCard({
   visible,
@@ -143,7 +143,7 @@ export default function TerminalCard({
       setDetected(found);
       callbacksRef.current.onLog(
         "info",
-        `A dev server is up at ${found} — the terminal is offering to open it in Velora's browser.`,
+        `A dev server is up at ${found} - the terminal is offering to open it in Velora's browser.`,
       );
     }
   }, []);
@@ -176,7 +176,7 @@ export default function TerminalCard({
         if (!parsed.success) return;
         const instance = instances.current.get(parsed.data.id);
         instance?.term.write(
-          `\r\n\x1b[2m— shell exited${parsed.data.code === null ? "" : ` with code ${parsed.data.code}`}. Close this pill, or open a new terminal. —\x1b[0m\r\n`,
+          `\r\n\x1b[2m- shell exited${parsed.data.code === null ? "" : ` with code ${parsed.data.code}`}. Close this pill, or open a new terminal. -\x1b[0m\r\n`,
         );
         setSessions((current) =>
           current.map((session) =>
@@ -565,7 +565,7 @@ export default function TerminalCard({
         <button
           type="button"
           className="icon-btn flex-none !h-7 !w-7"
-          title="Hide terminal (Ctrl+`) — sessions keep running"
+          title="Hide terminal (Ctrl+`) - sessions keep running"
           onClick={onHide}
         >
           <X size={14} />
@@ -616,8 +616,8 @@ export default function TerminalCard({
 }
 
 /**
- * Velora's ANSI palettes. A terminal's colours are information — errors
- * red, paths blue — so these keep every hue honest and only tune them to
+ * Velora's ANSI palettes. A terminal's colours are information - errors
+ * red, paths blue - so these keep every hue honest and only tune them to
  * sit on the sheet the way the editor's syntax colours do.
  */
 function terminalTheme(settings: Settings) {

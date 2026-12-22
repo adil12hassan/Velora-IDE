@@ -86,7 +86,7 @@ function isConflict(entry: GitEntry): boolean {
  * Git that acts, through your own git.
  *
  * Every button here runs the system git in the Rust core and shows what
- * git actually said — success in a quiet line, failure in git's own
+ * git actually said - success in a quiet line, failure in git's own
  * words, never paraphrased into something vaguer. Credentials stay
  * git's business: pull and push use whatever your terminal already
  * trusts, and Velora would rather show you git asking than pretend.
@@ -264,7 +264,7 @@ export function GitPanel({
         </p>
         <p className="mx-auto mt-2 max-w-[240px] text-[12px] leading-relaxed text-ink3">
           This folder isn't under git yet. Velora can start one with your
-          own git — nothing is committed until you say so.
+          own git - nothing is committed until you say so.
         </p>
         {note && <NoteBox note={note} onDismiss={() => setNote(null)} />}
         <div className="mx-auto mt-5 max-w-[300px] text-left">
@@ -320,7 +320,7 @@ export function GitPanel({
       title: untracked ? `Delete ${baseName(entry.path)}?` : `Discard changes to ${baseName(entry.path)}?`,
       body: untracked
         ? "Git isn't tracking this file yet, so discarding it means deleting it from disk. There is no copy in history to bring back."
-        : "The file goes back to the way it was at the last commit — staged and unstaged changes both. Git can't undo this, and neither can Velora.",
+        : "The file goes back to the way it was at the last commit - staged and unstaged changes both. Git can't undo this, and neither can Velora.",
       primaryLabel: untracked ? "Delete the file" : "Discard changes",
       danger: true,
       onPrimary: async () => {
@@ -489,7 +489,7 @@ export function GitPanel({
               type="button"
               className="min-w-0 flex-1 text-left"
               onClick={() => setBranchesOpen((value) => !value)}
-              title={`${status.branch ?? "Detached HEAD"} — switch or create a branch`}
+              title={`${status.branch ?? "Detached HEAD"} - switch or create a branch`}
             >
               <span className="flex items-center gap-1 text-[14px] font-[620] text-ink">
                 <span className="truncate">{status.branch ?? "Detached HEAD"}</span>
@@ -570,10 +570,10 @@ export function GitPanel({
               </button>
             )}
             <button type="button" className="btn-quiet col-span-2 min-w-0 justify-center whitespace-nowrap !px-3 !py-[6px] !text-[11.5px]" style={{ color: "var(--danger, #e5484d)", borderColor: "color-mix(in srgb, var(--danger, #e5484d) 35%, transparent)" }} disabled={busy !== null || !signedIn || !status.upstream}
-              title={!signedIn ? "Sign in to GitHub before force-pushing" : "Force-push with a lease — refuses if the remote moved since your last fetch"}
+              title={!signedIn ? "Sign in to GitHub before force-pushing" : "Force-push with a lease - refuses if the remote moved since your last fetch"}
               onClick={() => onConfirm({
                 title: "Force-push this branch?",
-                body: "This rewrites the remote branch to match yours. Velora uses --force-with-lease, so git refuses if somebody else pushed since your last fetch — but commits only on the remote will still be lost. Fetch first if you are not sure.",
+                body: "This rewrites the remote branch to match yours. Velora uses --force-with-lease, so git refuses if somebody else pushed since your last fetch - but commits only on the remote will still be lost. Fetch first if you are not sure.",
                 primaryLabel: "Force-push with lease", danger: true,
                 onPrimary: async () => { await act("force-push", () => gitPushForce(root), { done: "Force-pushed (with lease)." }); },
               })}>
@@ -842,7 +842,7 @@ export function GitPanel({
               {history.map((commit) => (
                 <div key={commit.hash} className="flex items-baseline gap-2 py-[3px] text-[11.5px]">
                   <span className="flex-none font-mono text-[10.5px] text-accent">{commit.shortHash}</span>
-                  <span className="min-w-0 flex-1 truncate text-ink2" title={`${commit.subject} — ${commit.author}`}>{commit.subject}</span>
+                  <span className="min-w-0 flex-1 truncate text-ink2" title={`${commit.subject} - ${commit.author}`}>{commit.subject}</span>
                   <span className="flex-none text-ink3 tabular-nums">{commit.date}</span>
                 </div>
               ))}
@@ -976,7 +976,7 @@ function AuthCard({
         </button>
       ) : (
         <p className="mt-2.5 rounded-2xl border border-dashed border-line px-3.5 py-2.5 text-[11.5px] leading-relaxed text-ink3">
-          Sign-in is not configured in this build yet — the OAuth App
+          Sign-in is not configured in this build yet - the OAuth App
           client ID still needs adding (docs/github-sign-in.md).
           {auth.ghAvailable
             ? " The GitHub CLI is installed: run `gh auth login` in the terminal and Velora will recognise that sign-in."
@@ -1055,7 +1055,7 @@ function BranchMenu({
       <div className="soft-scroll max-h-[220px] overflow-x-hidden overflow-y-auto">
         {status.branches.length === 0 && (
           <p className="px-3 py-2 text-[12px] text-ink3">
-            No branches yet — the first commit makes one.
+            No branches yet - the first commit makes one.
           </p>
         )}
         {status.branches.map((name) => {

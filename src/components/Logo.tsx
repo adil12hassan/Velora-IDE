@@ -1,6 +1,6 @@
 /**
  * Velora's mark: two ribbons of light meeting at a point, with a small
- * star where the second ribbon begins. Drawn once, used everywhere —
+ * star where the second ribbon begins. Drawn once, used everywhere -
  * the window, the welcome, the app icon.
  */
 export function VeloraMark({ size = 34 }: { size?: number }) {

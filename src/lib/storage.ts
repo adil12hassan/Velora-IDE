@@ -67,7 +67,7 @@ export function forgetProject(
 export const SCRATCH_SEED = `# Scratch
 
 A quiet page that lives inside Velora. Notes, a function you are
-thinking through, a plan for the evening — write it here, press
+thinking through, a plan for the evening - write it here, press
 Ctrl+S, and it will still be here next time.
 
 Nothing on this page touches your projects.
