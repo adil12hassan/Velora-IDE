@@ -1399,7 +1399,7 @@ export default function App() {
   const commands: Command[] = [
     {
       id: "open-folder",
-      label: "Open a projectâ€¦",
+      label: "Open a project…",
       hint: isDesktop ? "Choose a folder; the Rust core scans it" : "Needs the desktop app",
       keys: ["Ctrl", "O"],
       icon: <FolderOpen size={15} />,
@@ -1519,7 +1519,7 @@ export default function App() {
     {
       id: "git",
       label: "Git - stage, commit, push",
-      hint: git?.isRepository ? `${git.branch ?? "detached"} Â· ${git.entries.length} changed` : "Through your own git",
+      hint: git?.isRepository ? `${git.branch ?? "detached"} · ${git.entries.length} changed` : "Through your own git",
       icon: <GitBranch size={15} />,
       disabled: !workspace,
       run: () => {
@@ -1624,7 +1624,7 @@ export default function App() {
     },
     {
       id: "settings",
-      label: "Preferencesâ€¦",
+      label: "Preferences…",
       hint: "Light, accent, code size",
       keys: ["Ctrl", ","],
       icon: <SlidersHorizontal size={15} />,
@@ -1872,7 +1872,7 @@ export default function App() {
                   </span>
                   <span className="block text-[10.5px] leading-tight text-ink3">
                     {workspace.fileCount.toLocaleString()} files
-                    {workspace.truncated ? " Â· partial scan" : ""}
+                    {workspace.truncated ? " · partial scan" : ""}
                   </span>
                 </button>
               </>
@@ -1888,8 +1888,8 @@ export default function App() {
             <Search size={16} className="flex-none text-accent" />
             <span className="min-w-0 flex-1 truncate text-[13.5px] text-ink3">
               {workspace
-                ? `Open a file in ${workspace.name}, or run a commandâ€¦`
-                : "Run a commandâ€¦"}
+                ? `Open a file in ${workspace.name}, or run a command…`
+                : "Run a command…"}
             </span>
             <span className="flex flex-none gap-1">
               <span className="kbd">Ctrl</span>
@@ -2001,7 +2001,7 @@ export default function App() {
                     >
                       {label}
                       {view === "git" && git?.isRepository && git.entries.length > 0
-                        ? ` Â· ${git.entries.length}`
+                        ? ` · ${git.entries.length}`
                         : ""}
                     </button>
                   ))}
@@ -2102,8 +2102,8 @@ export default function App() {
                   </span>
                   <span className="flex-none text-[11px] text-ink3">
                     {git.entries.length === 0 ? "clean" : `${git.entries.length} changed`}
-                    {git.ahead > 0 ? ` Â· â†‘${git.ahead}` : ""}
-                    {git.behind > 0 ? ` Â· â†“${git.behind}` : ""}
+                    {git.ahead > 0 ? ` · ↑${git.ahead}` : ""}
+                    {git.behind > 0 ? ` · ↓${git.behind}` : ""}
                   </span>
                 </button>
               )}
@@ -2258,18 +2258,18 @@ export default function App() {
             {active && (
               <div className="flex flex-none items-center gap-1.5 px-6 pt-2 pb-1 text-[11.5px] text-ink3">
                 {active.source === "scratch" ? (
-                  <span>Velora Â· kept for you, not part of a project</span>
+                  <span>Velora · kept for you, not part of a project</span>
                 ) : (
                   <>
                     <span className="font-[580] text-ink2">{workspace?.name}</span>
                     {workspace &&
                       parentSegments(workspace.path, active.path).map((segment) => (
                         <span key={segment} className="flex items-center gap-1.5">
-                          <span aria-hidden className="text-ink3">â€º</span>
+                          <span aria-hidden className="text-ink3">›</span>
                           {segment}
                         </span>
                       ))}
-                    <span aria-hidden>â€º</span>
+                    <span aria-hidden>›</span>
                     <span className="text-ink2">{active.name}</span>
                   </>
                 )}
@@ -2419,7 +2419,7 @@ export default function App() {
                       {baseName(diffView.path)}
                     </span>
                     <span className="block truncate text-[10.5px] text-ink3">
-                      {diffView.path} Â· {diffView.staged ? "last commit â†’ staged" : "staged or last commit â†’ your working tree"}
+                      {diffView.path} · {diffView.staged ? "last commit → staged" : "staged or last commit → your working tree"}
                     </span>
                   </span>
                   <span
@@ -2451,7 +2451,7 @@ export default function App() {
                           : undefined,
                     }}
                   >
-                    <Suspense fallback={<SheetLoading label="Preparing the sheetâ€¦" />}>
+                    <Suspense fallback={<SheetLoading label="Preparing the sheet…" />}>
                       <EditorPane
                         document={active}
                         openPaths={documents.map((doc) => doc.path)}
@@ -2500,7 +2500,7 @@ export default function App() {
                   <div
                     className={`min-w-0 flex-1 ${markdownMode === "split" ? "border-l border-line" : ""}`}
                   >
-                    <Suspense fallback={<SheetLoading label="Typesetting the previewâ€¦" />}>
+                    <Suspense fallback={<SheetLoading label="Typesetting the preview…" />}>
                       <MarkdownPreview
                         path={active.path}
                         baseUrl={
@@ -2533,7 +2533,7 @@ export default function App() {
 
                 {diffView && (
                   <div className="min-w-0 flex-1 pt-2">
-                    <Suspense fallback={<SheetLoading label="Laying out the diffâ€¦" />}>
+                    <Suspense fallback={<SheetLoading label="Laying out the diff…" />}>
                       <DiffPane
                         diff={diffView.diff}
                         language={languageFor(baseName(diffView.path))}
@@ -2644,13 +2644,13 @@ export default function App() {
             <span className="truncate">
               {isDesktop
                 ? core
-                  ? `Rust core Â· ${core.platform}`
-                  : "Rust core startingâ€¦"
+                  ? `Rust core · ${core.platform}`
+                  : "Rust core starting…"
                 : "Browser preview"}
               {workspace && git?.isRepository
-                ? `  Â·  ${git.branch ?? "detached"}`
+                ? `  ·  ${git.branch ?? "detached"}`
                 : workspace
-                  ? `  Â·  ${workspace.name}`
+                  ? `  ·  ${workspace.name}`
                   : ""}
             </span>
           </div>
@@ -2731,7 +2731,7 @@ export default function App() {
               </>
             ) : (
               <span className="text-ink3">
-                Velora {core?.version ?? "0.3.0"} Â· ARQYON Tech
+                Velora {core?.version ?? "0.3.0"} · ARQYON Tech
               </span>
             )}
           </div>
@@ -2743,7 +2743,7 @@ export default function App() {
           <div className="glass-island flex items-center gap-3.5 rounded-full py-3 pr-6 pl-4">
             <LoaderCircle size={17} className="animate-spin text-accent" />
             <span className="text-[13px] text-ink">
-              Scanning <span className="font-[620]">{baseName(loadingProject)}</span> in Rustâ€¦
+              Scanning <span className="font-[620]">{baseName(loadingProject)}</span> in Rust…
             </span>
           </div>
         </div>

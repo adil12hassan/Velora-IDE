@@ -556,20 +556,20 @@ export function GitPanel({
               )}
             </button>
           </div>
-          <div className="mt-2 flex gap-2">
-            <button type="button" className="btn-quiet flex-1 justify-center !px-3 !py-[6px] !text-[11.5px]" disabled={busy !== null || !signedIn || status.remotes.length === 0}
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <button type="button" className="btn-quiet min-w-0 justify-center whitespace-nowrap !px-3 !py-[6px] !text-[11.5px]" disabled={busy !== null || !signedIn || status.remotes.length === 0}
               title="Fetch every remote without changing your files"
               onClick={() => void act("fetch", () => gitFetch(root), { done: "Fetched." })}>
               {busy === "fetch" ? <LoaderCircle size={12.5} className="animate-spin" /> : <RefreshCw size={12.5} />} Fetch
             </button>
             {githubUrl && (
-              <button type="button" className="btn-quiet flex-1 justify-center !px-3 !py-[6px] !text-[11.5px]"
+              <button type="button" className="btn-quiet min-w-0 justify-center whitespace-nowrap !px-3 !py-[6px] !text-[11.5px]"
                 title="Open this repository on GitHub"
                 onClick={() => void openExternalUrl(githubUrl).catch((cause: unknown) => onLog("error", describeError(cause)))}>
                 <ExternalLink size={12.5} /> GitHub
               </button>
             )}
-            <button type="button" className="btn-quiet justify-center !px-3 !py-[6px] !text-[11.5px]" disabled={busy !== null || !signedIn || !status.upstream}
+            <button type="button" className="btn-quiet col-span-2 min-w-0 justify-center whitespace-nowrap !px-3 !py-[6px] !text-[11.5px]" style={{ color: "var(--danger, #e5484d)", borderColor: "color-mix(in srgb, var(--danger, #e5484d) 35%, transparent)" }} disabled={busy !== null || !signedIn || !status.upstream}
               title={!signedIn ? "Sign in to GitHub before force-pushing" : "Force-push with a lease — refuses if the remote moved since your last fetch"}
               onClick={() => onConfirm({
                 title: "Force-push this branch?",
@@ -764,11 +764,11 @@ export function GitPanel({
               {status.branches.filter((b) => b !== status.branch).map((b) => <option key={b} value={b}>{b}</option>)}
             </select>
             <div className="mt-2 flex gap-2">
-              <button type="button" className="btn-quiet flex-1 justify-center !py-2 !text-[12px]" disabled={busy !== null || !signedIn || !integrateBranch} title={!signedIn ? "Sign in to GitHub before merging" : undefined}
+              <button type="button" className="btn-quiet min-w-0 flex-1 justify-center !px-2 !py-2 !text-[12px]" disabled={busy !== null || !signedIn || !integrateBranch} title={!signedIn ? "Sign in to GitHub before merging" : undefined}
                 onClick={() => void act("merge", () => gitMerge(root, integrateBranch), { treeToo: true, done: `Merged ${integrateBranch}.` })}>
                 Merge into {status.branch ?? "HEAD"}
               </button>
-              <button type="button" className="btn-quiet flex-1 justify-center !py-2 !text-[12px]" disabled={busy !== null || !signedIn || !integrateBranch} title={!signedIn ? "Sign in to GitHub before rebasing" : undefined}
+              <button type="button" className="btn-quiet min-w-0 flex-1 justify-center !px-2 !py-2 !text-[12px]" disabled={busy !== null || !signedIn || !integrateBranch} title={!signedIn ? "Sign in to GitHub before rebasing" : undefined}
                 onClick={() => onConfirm({
                   title: `Rebase onto ${integrateBranch}?`,
                   body: "Rebase rewrites this branch's commits on top of the other branch. It is the right tool before merging your own work, and the wrong one for a branch other people have pulled.",
@@ -783,18 +783,18 @@ export function GitPanel({
 
         <div className="mx-1.5 mt-2 rounded-2xl border border-line bg-glass-soft px-4 py-3">
           <p className="eyebrow">Stash</p>
-          <div className="mt-2 flex gap-2">
-            <button type="button" className="btn-quiet flex-1 justify-center !py-2 !text-[12px]" disabled={busy !== null || status.entries.length === 0}
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <button type="button" className="btn-quiet min-w-0 justify-center whitespace-nowrap !px-2 !py-2 !text-[12px]" disabled={busy !== null || status.entries.length === 0}
               title="Set all changes, including untracked files, aside"
               onClick={() => void act("stash", () => gitStash(root, "push", message.trim()), { treeToo: true, done: "Stashed your changes." })}>
               Stash changes
             </button>
-            <button type="button" className="btn-quiet flex-1 justify-center !py-2 !text-[12px]" disabled={busy !== null}
+            <button type="button" className="btn-quiet min-w-0 justify-center whitespace-nowrap !px-2 !py-2 !text-[12px]" disabled={busy !== null}
               title="Bring back the most recent stash"
               onClick={() => void act("stash-pop", () => gitStash(root, "pop"), { treeToo: true, done: "Popped the latest stash." })}>
               Pop latest
             </button>
-            <button type="button" className="btn-quiet justify-center !py-2 !text-[12px]" disabled={busy !== null}
+            <button type="button" className="btn-quiet col-span-2 min-w-0 justify-center whitespace-nowrap !py-2 !text-[12px]" disabled={busy !== null}
               onClick={() => void act("stash-list", () => gitStash(root, "list"), { done: "Stash list." })}>
               List
             </button>
