@@ -808,7 +808,7 @@ export function GitPanel({
             <div key={remote.name} className="mt-1.5 flex items-center gap-2 text-[11.5px]">
               <span className="font-[620] text-ink">{remote.name}</span>
               <span className="min-w-0 flex-1 truncate text-ink3" title={remote.url}>{remote.url}</span>
-              <button type="button" className="icon-btn !h-6 !w-6" title={!signedIn ? "Sign in to GitHub before changing remotes" : `Remove remote ${remote.name}`} disabled={busy !== null || !signedIn}
+              <button type="button" className="icon-btn flex-none !h-6 !w-6" title={!signedIn ? "Sign in to GitHub before changing remotes" : `Remove remote ${remote.name}`} disabled={busy !== null || !signedIn}
                 onClick={() => onConfirm({
                   title: `Remove remote ${remote.name}?`,
                   body: "This only forgets the address locally. Nothing on the server is touched.",
@@ -819,12 +819,15 @@ export function GitPanel({
               </button>
             </div>
           ))}
-          <div className="mt-2.5 flex gap-1.5">
+          {/* .field is unlayered CSS with width:100%, so the name input
+              needs !w- to actually be 72px; without it the row overflowed
+              the card and pushed the URL field and Add button off-edge. */}
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
             <input aria-label="Remote name" value={remoteName} onChange={(e) => setRemoteName(e.target.value)}
-              onKeyDown={(e) => e.stopPropagation()} className="field w-[86px] flex-none !rounded-full !px-3 !py-[6px] !text-[12px]" />
+              onKeyDown={(e) => e.stopPropagation()} className="field !w-[72px] flex-none !rounded-full !px-3 !py-[6px] !text-[12px]" />
             <input aria-label="Remote URL" value={remoteUrl} onChange={(e) => setRemoteUrl(e.target.value)}
               onKeyDown={(e) => e.stopPropagation()} placeholder="https://github.com/you/repo.git"
-              className="field min-w-0 flex-1 !rounded-full !px-3.5 !py-[6px] !text-[12px]" />
+              className="field min-w-[90px] flex-1 !rounded-full !px-3.5 !py-[6px] !text-[12px]" />
             <button type="button" className="btn-primary flex-none !px-3.5 !py-[6px] !text-[12px]" disabled={busy !== null || !signedIn || !remoteUrl.trim()} title={!signedIn ? "Sign in to GitHub before changing remotes" : undefined}
               onClick={() => void act("remote-add", () => gitRemoteAdd(root, remoteName.trim(), remoteUrl.trim()), { done: `Added remote ${remoteName.trim()}.` }).then((ok) => ok && setRemoteUrl(""))}>
               Add

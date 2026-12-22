@@ -2113,7 +2113,7 @@ export default function App() {
               aria-orientation="vertical"
               aria-label="Resize the sidebar. Drag to resize, double-click to reset."
               title="Drag to resize the sidebar - double-click to reset"
-              className="group absolute top-0 -right-[8px] z-30 flex h-full w-[16px] cursor-col-resize touch-none items-center justify-center"
+              className="group absolute top-0 left-full z-30 flex h-full w-3 cursor-col-resize touch-none items-center justify-center"
               onDoubleClick={() => setSettings((prev) => ({ ...prev, sidebarWidth: 288 }))}
               onPointerDown={(event) => {
                 if (event.button !== 0) return;
