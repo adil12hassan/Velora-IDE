@@ -344,6 +344,7 @@ export interface OpenDocument {
   recoveryPath?: string;
   /** False for a restored inactive tab whose contents are not read yet. */
   loaded?: boolean;
+  loadError?: string;
 }
 
 export type LogKind = "info" | "success" | "warn" | "error";

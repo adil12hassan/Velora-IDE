@@ -41,8 +41,12 @@ export function saveSettings(settings: Settings): void {
 }
 
 export function loadSession(): SessionState {
-  const parsed = SessionStateSchema.safeParse(readJson(SESSION_KEY) ?? {});
-  return parsed.success ? parsed.data : DEFAULT_SESSION;
+  const raw = readJson(SESSION_KEY);
+  const parsed = SessionStateSchema.safeParse(raw ?? {});
+  if (parsed.success && raw) return parsed.data;
+  // Sessions arrived after sidebarOpen: inherit the older preference
+  // once, rather than reopening a sidebar the person had closed.
+  return { ...DEFAULT_SESSION, sidebarOpen: loadSettings().sidebarOpen };
 }
 
 export function saveSession(session: SessionState): void {

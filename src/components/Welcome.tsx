@@ -10,6 +10,7 @@ interface WelcomeProps {
   onForgetRecent: (path: string) => void;
   onScratch: () => void;
   onCommands: () => void;
+  restoreNotice?: string | null;
 }
 
 function greeting(): string {
@@ -54,6 +55,7 @@ export function Welcome({
   onForgetRecent,
   onScratch,
   onCommands,
+  restoreNotice,
 }: WelcomeProps) {
   return (
     <div className="soft-scroll h-full overflow-y-auto">
@@ -101,6 +103,17 @@ export function Welcome({
               for every command
             </button>
           </div>
+
+          {restoreNotice && (
+            <div
+              className="mt-8 flex max-w-[620px] items-start gap-3 rounded-3xl border border-line p-4"
+              style={{ background: "var(--accent-soft)" }}
+              role="status"
+            >
+              <TriangleAlert size={17} className="mt-0.5 flex-none text-accent" />
+              <p className="text-[13px] leading-relaxed text-ink2">{restoreNotice}</p>
+            </div>
+          )}
 
           {!desktop && (
             <div

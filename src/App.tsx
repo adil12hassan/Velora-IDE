@@ -49,6 +49,7 @@ import {
   backupList,
   backupRead,
   backupWrite,
+  closeWorkspace,
   deleteEntry,
   describeError,
   gitDiff as fetchGitDiff,
@@ -99,12 +100,15 @@ import {
   rerootPath,
 } from "./lib/files";
 import {
+  clearSession,
   forgetProject,
   loadRecents,
   loadScratch,
+  loadSession,
   loadSettings,
   rememberProject,
   saveScratch,
+  saveSession,
   saveSettings,
 } from "./lib/storage";
 import type {
@@ -118,6 +122,8 @@ import type {
   ReplaceResult,
   ExtensionInfo,
   RecentProject,
+  SessionState,
+  SessionViewState,
   Settings,
   SideView,
   Workspace,
@@ -183,16 +189,17 @@ function canAffectPreview(name: string): boolean {
  * when it has something to say, and a dock holds the rest.
  */
 export default function App() {
+  const [initialSession] = useState<SessionState>(loadSession);
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [documents, setDocuments] = useState<OpenDocument[]>([]);
   const [activePath, setActivePath] = useState<string | null>(null);
-  const [sideView, setSideView] = useState<SideView>("project");
-  const [showProject, setShowProjectState] = useState(() => loadSettings().sidebarOpen);
+  const [sideView, setSideView] = useState<SideView>(initialSession.sideView);
+  const [showProject, setShowProjectState] = useState(initialSession.sidebarOpen);
   // One bottom panel, two tabs: Terminal and Output share a single
   // sheet, the way Ctrl+J behaves in the editors people know.
-  const [panelOpen, setPanelOpen] = useState(false);
-  const [panelTab, setPanelTab] = useState<"terminal" | "output">("terminal");
+  const [panelOpen, setPanelOpen] = useState(initialSession.panelOpen);
+  const [panelTab, setPanelTab] = useState<"terminal" | "output">(initialSession.panelTab);
   const [newTerminalNonce, setNewTerminalNonce] = useState(0);
   const [palette, setPalette] = useState<"commands" | "files" | null>(null);
   const [showSettings, setShowSettings] = useState(false);
@@ -204,7 +211,9 @@ export default function App() {
     kind: "file" | "directory";
     nonce: number;
   } | null>(null);
-  const [terminalMounted, setTerminalMounted] = useState(false);
+  const [terminalMounted, setTerminalMounted] = useState(
+    initialSession.panelOpen && initialSession.panelTab === "terminal",
+  );
   const showTerminal = panelOpen && panelTab === "terminal";
   const showOutput = panelOpen && panelTab === "output";
   const [runRequest, setRunRequest] = useState<RunRequest | null>(null);
@@ -224,9 +233,9 @@ export default function App() {
     diff: GitDiff;
     conflict?: boolean;
   } | null>(null);
-  const [markdownModes, setMarkdownModes] = useState<Record<string, MarkdownMode>>({});
-  const [svgModes, setSvgModes] = useState<Record<string, MarkdownMode>>({});
-  const [licenseModes, setLicenseModes] = useState<Record<string, MarkdownMode>>({});
+  const [markdownModes, setMarkdownModes] = useState<Record<string, MarkdownMode>>(initialSession.markdownModes);
+  const [svgModes, setSvgModes] = useState<Record<string, MarkdownMode>>(initialSession.svgModes);
+  const [licenseModes, setLicenseModes] = useState<Record<string, MarkdownMode>>(initialSession.licenseModes);
   const [focusNonce, setFocusNonce] = useState(0);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -236,6 +245,9 @@ export default function App() {
   const [core, setCore] = useState<CoreInfo | null>(null);
   const [recents, setRecents] = useState<RecentProject[]>(loadRecents);
   const [loadingProject, setLoadingProject] = useState<string | null>(null);
+  const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
+  const [sessionReady, setSessionReady] = useState(false);
+  const [sessionRevision, setSessionRevision] = useState(0);
   const [jumpRequest, setJumpRequest] = useState<{
     path: string;
     line: number;
@@ -269,6 +281,27 @@ export default function App() {
   const nonce = useRef(0);
   const documentsRef = useRef<OpenDocument[]>([]);
   documentsRef.current = documents;
+  const activePathRef = useRef(activePath);
+  activePathRef.current = activePath;
+  const sideViewRef = useRef(sideView);
+  sideViewRef.current = sideView;
+  const showProjectRef = useRef(showProject);
+  showProjectRef.current = showProject;
+  const panelOpenRef = useRef(panelOpen);
+  panelOpenRef.current = panelOpen;
+  const panelTabRef = useRef(panelTab);
+  panelTabRef.current = panelTab;
+  const markdownModesRef = useRef(markdownModes);
+  markdownModesRef.current = markdownModes;
+  const svgModesRef = useRef(svgModes);
+  svgModesRef.current = svgModes;
+  const licenseModesRef = useRef(licenseModes);
+  licenseModesRef.current = licenseModes;
+  const viewStatesRef = useRef<Record<string, SessionViewState>>({ ...initialSession.viewStates });
+  const sessionReadyRef = useRef(false);
+  const sessionSuspendedRef = useRef(true);
+  const sessionSaveTimer = useRef<number | undefined>(undefined);
+  const loadingDocumentsRef = useRef(new Set<string>());
   const logId = useRef(0);
   const noticeTimer = useRef<number | undefined>(undefined);
   const booted = useRef(false);
@@ -284,6 +317,71 @@ export default function App() {
   const dirtyPaths = useMemo(
     () => new Set(dirtyDocuments.map((doc) => doc.path)),
     [dirtyDocuments],
+  );
+
+  const persistSessionNow = useCallback(() => {
+    if (!isDesktop || !sessionReadyRef.current || sessionSuspendedRef.current) return;
+    const docs = documentsRef.current.slice(0, 100);
+    const paths = new Set(docs.map((doc) => doc.path));
+    const prune = <T,>(record: Record<string, T>) =>
+      Object.fromEntries(Object.entries(record).filter(([path]) => paths.has(path)));
+    saveSession({
+      version: 1,
+      projectPath: workspaceRef.current?.path ?? null,
+      documents: docs.map((doc) => ({
+        path: doc.path,
+        source: doc.source,
+        kind: doc.kind ?? "text",
+      })),
+      activePath:
+        activePathRef.current && paths.has(activePathRef.current)
+          ? activePathRef.current
+          : null,
+      sideView: sideViewRef.current,
+      sidebarOpen: showProjectRef.current,
+      panelOpen: panelOpenRef.current,
+      panelTab: panelTabRef.current,
+      viewStates: prune(viewStatesRef.current),
+      markdownModes: prune(markdownModesRef.current),
+      svgModes: prune(svgModesRef.current),
+      licenseModes: prune(licenseModesRef.current),
+    });
+  }, []);
+
+  const scheduleSessionSave = useCallback(() => {
+    window.clearTimeout(sessionSaveTimer.current);
+    sessionSaveTimer.current = window.setTimeout(persistSessionNow, 250);
+  }, [persistSessionNow]);
+
+  const rememberViewState = useCallback(
+    (path: string, state: SessionViewState) => {
+      viewStatesRef.current[path] = state;
+      scheduleSessionSave();
+    },
+    [scheduleSessionSave],
+  );
+
+  useEffect(() => {
+    if (sessionReady) persistSessionNow();
+  }, [
+    sessionReady,
+    sessionRevision,
+    workspace,
+    documents,
+    activePath,
+    sideView,
+    showProject,
+    panelOpen,
+    panelTab,
+    markdownModes,
+    svgModes,
+    licenseModes,
+    persistSessionNow,
+  ]);
+
+  useEffect(
+    () => () => window.clearTimeout(sessionSaveTimer.current),
+    [],
   );
 
   // --- Logging and notices -------------------------------------------
@@ -387,12 +485,12 @@ export default function App() {
     if (booted.current) return;
     booted.current = true;
     if (!isDesktop) {
+      sessionSuspendedRef.current = false;
+      sessionReadyRef.current = true;
+      setSessionReady(true);
       log("warn", "Browser preview: the interface is live, the Rust core is not. Run `npm run tauri dev` for the desktop app.");
       return;
     }
-    void backupList(SCRATCH_PATH).then((entries) => {
-      if (entries.length) setRecovery({ root: SCRATCH_PATH, entries });
-    }).catch((cause: unknown) => log("warn", `Scratch recovery copies could not be listed: ${describeError(cause)}`));
     // The shell paints first; the editor engine arrives during idle
     // time afterwards, so the first file usually opens without a wait.
     window.setTimeout(() => {
@@ -437,55 +535,353 @@ export default function App() {
   // --- Projects -------------------------------------------------------
 
   const loadProject = useCallback(
-    async (path: string) => {
+    async (
+      path: string,
+      options: { session?: SessionState; startup?: boolean } = {},
+    ): Promise<boolean> => {
       setLoadingProject(path);
+      sessionSuspendedRef.current = true;
       try {
         const started = performance.now();
+        // Stored paths are only a reminder. This is the same Rust
+        // command a folder picked by hand goes through, so canonical
+        // root and directory checks are identical on restore.
         const opened = await openWorkspace(path);
         const elapsed = Math.round(performance.now() - started);
-        setWorkspace(opened);
-        for (const doc of documentsRef.current) {
-          if (doc.source === "disk") forgetDocument(doc.path);
-        }
-        setDocuments((current) => current.filter((doc) => doc.source === "scratch"));
-        setActivePath((current) => (current === SCRATCH_PATH ? current : null));
+        const restoring = options.session;
+        const existingScratch = documentsRef.current.find(
+          (doc) => doc.source === "scratch",
+        );
+
+        let projectEntries: import("./lib/types").BackupEntry[] = [];
+        let scratchEntries: import("./lib/types").BackupEntry[] = [];
         try {
-          const entries = await backupList(opened.path);
-          if (entries.length) setRecovery({ root: opened.path, entries });
-          else {
-            const scratchEntries = await backupList(SCRATCH_PATH);
-            setRecovery(scratchEntries.length ? { root: SCRATCH_PATH, entries: scratchEntries } : null);
-          }
+          [projectEntries, scratchEntries] = await Promise.all([
+            backupList(opened.path),
+            backupList(SCRATCH_PATH),
+          ]);
         } catch (cause) {
           log("warn", `Recovery copies could not be listed: ${describeError(cause)}`);
         }
+        const projectBackups = new Map(projectEntries.map((entry) => [entry.path, entry]));
+        const scratchBackups = new Map(scratchEntries.map((entry) => [entry.path, entry]));
+        const consumedProjectBackups = new Set<string>();
+        const consumedScratchBackups = new Set<string>();
+
+        const restored: OpenDocument[] = [];
+        const seen = new Set<string>();
+        let skipped = 0;
+
+        if (restoring) {
+          const wanted = restoring.documents.filter((doc) => {
+            if (seen.has(doc.path)) return false;
+            seen.add(doc.path);
+            return doc.source === "scratch" || isInside(opened.path, doc.path);
+          });
+          const diskPaths = wanted
+            .filter((doc) => doc.source === "disk")
+            .map((doc) => doc.path);
+          const baselines = diskPaths.length
+            ? await statFiles(opened.path, diskPaths).catch(() => [])
+            : [];
+          const baselineByPath = new Map(baselines.map((item) => [item.path, item]));
+
+          for (const item of wanted) {
+            if (item.source === "scratch") {
+              const baseline = loadScratch();
+              const entry = scratchBackups.get(SCRATCH_PATH);
+              let content = baseline;
+              let dirty = false;
+              if (entry) {
+                try {
+                  content = await backupRead(SCRATCH_PATH, SCRATCH_PATH);
+                  dirty = content !== baseline;
+                  consumedScratchBackups.add(SCRATCH_PATH);
+                  if (!dirty) {
+                    void backupDiscard(SCRATCH_PATH, SCRATCH_PATH).catch(() => undefined);
+                  }
+                } catch (cause) {
+                  log("warn", `Scratch recovery copy could not be read: ${describeError(cause)}`);
+                  content = baseline;
+                }
+              }
+              setDocumentText(SCRATCH_PATH, baseline);
+              if (dirty) editDocument(SCRATCH_PATH, content);
+              restored.push({
+                path: SCRATCH_PATH,
+                name: "Scratch.md",
+                source: "scratch",
+                dirty,
+                language: "markdown",
+                size: baseline.length,
+                modifiedMs: null,
+                kind: "text",
+                loaded: true,
+              });
+              continue;
+            }
+
+            const baseline = baselineByPath.get(item.path);
+            if (!baseline?.exists) {
+              skipped += 1;
+              continue;
+            }
+            const name = baseName(item.path);
+            const kind = item.kind === "image" || isImageFile(name) ? "image" : "text";
+            const entry = projectBackups.get(item.path);
+            const isActive = restoring.activePath === item.path;
+
+            try {
+              if (kind === "image") {
+                if (isActive) {
+                  const image = await readImage(opened.path, item.path);
+                  restored.push({
+                    path: item.path,
+                    name,
+                    source: "disk",
+                    dirty: false,
+                    language: "image",
+                    size: image.size,
+                    modifiedMs: image.modifiedMs,
+                    kind,
+                    imageDataUrl: image.dataUrl,
+                    imageMime: image.mime,
+                    loaded: true,
+                  });
+                } else {
+                  // Inactive images are metadata only until opened;
+                  // decoding every restored image would slow launch.
+                  restored.push({
+                    path: item.path,
+                    name,
+                    source: "disk",
+                    dirty: false,
+                    language: "image",
+                    size: baseline.size ?? 0,
+                    modifiedMs: baseline.modifiedMs,
+                    kind,
+                    loaded: false,
+                  });
+                }
+                continue;
+              }
+
+              if (entry || isActive) {
+                const disk = await readFile(opened.path, item.path);
+                setDocumentText(item.path, disk.content);
+                let dirty = false;
+                let saveState: OpenDocument["saveState"];
+                if (entry) {
+                  try {
+                    const recovered = await backupRead(opened.path, item.path);
+                    dirty = recovered !== disk.content;
+                    if (dirty) {
+                      editDocument(item.path, recovered);
+                      if (entry.modifiedMs !== disk.modifiedMs || entry.size !== disk.size) {
+                        saveState = "conflict";
+                      }
+                    } else {
+                      void backupDiscard(opened.path, item.path).catch(() => undefined);
+                    }
+                    consumedProjectBackups.add(item.path);
+                  } catch (cause) {
+                    log("warn", `Recovery copy for ${name} could not be read: ${describeError(cause)}`);
+                  }
+                }
+                restored.push({
+                  path: item.path,
+                  name,
+                  source: "disk",
+                  dirty,
+                  language: languageFor(name),
+                  size: disk.size,
+                  modifiedMs: disk.modifiedMs,
+                  lineEnding: disk.lineEnding,
+                  kind,
+                  loaded: true,
+                  ...(saveState ? { saveState } : {}),
+                });
+              } else {
+                // Lazy tab: the pill and metadata return now, contents
+                // are read through Rust only when the tab is activated.
+                restored.push({
+                  path: item.path,
+                  name,
+                  source: "disk",
+                  dirty: false,
+                  language: languageFor(name),
+                  size: baseline.size ?? 0,
+                  modifiedMs: baseline.modifiedMs,
+                  kind,
+                  loaded: false,
+                });
+              }
+            } catch (cause) {
+              skipped += 1;
+              forgetDocument(item.path);
+              log("warn", `Could not restore ${name}: ${describeError(cause)}`);
+            }
+          }
+        }
+
+        for (const doc of documentsRef.current) {
+          if (doc.source === "disk") forgetDocument(doc.path);
+        }
+        setWorkspace(opened);
+        if (restoring) {
+          setDocuments(restored);
+          setActivePath(
+            restored.some((doc) => doc.path === restoring.activePath)
+              ? restoring.activePath
+              : (restored[0]?.path ?? null),
+          );
+          setSideView(restoring.sideView);
+          setShowProject(restoring.sidebarOpen);
+          setPanelTab(restoring.panelTab);
+          setPanelOpen(restoring.panelOpen);
+          if (restoring.panelOpen && restoring.panelTab === "terminal") {
+            setTerminalMounted(true);
+          }
+        } else {
+          setDocuments(existingScratch ? [existingScratch] : []);
+          setActivePath(existingScratch ? SCRATCH_PATH : null);
+          setSideView("project");
+          setShowProject(true);
+        }
+
+        const remainingProject = projectEntries.filter(
+          (entry) => !consumedProjectBackups.has(entry.path),
+        );
+        const remainingScratch = scratchEntries.filter(
+          (entry) => !consumedScratchBackups.has(entry.path),
+        );
+        setRecovery(
+          remainingProject.length
+            ? { root: opened.path, entries: remainingProject }
+            : remainingScratch.length
+              ? { root: SCRATCH_PATH, entries: remainingScratch }
+              : null,
+        );
         setDiffView(null);
-        setSideView("project");
-        setShowProject(true);
         setGit(null);
+        setRestoreNotice(null);
         setRecents((current) =>
           rememberProject(current, { name: opened.name, path: opened.path }),
         );
         log(
           "success",
-          `Opened ${opened.name} - ${opened.fileCount.toLocaleString()} files scanned by the Rust core in ${elapsed} ms.`,
+          restoring
+            ? `Restored ${opened.name} with ${restored.length} open document${restored.length === 1 ? "" : "s"} - ${opened.fileCount.toLocaleString()} files scanned by the Rust core in ${elapsed} ms.`
+            : `Opened ${opened.name} - ${opened.fileCount.toLocaleString()} files scanned by the Rust core in ${elapsed} ms.`,
         );
+        if (skipped > 0) {
+          log("warn", `${skipped} restored document${skipped === 1 ? " was" : "s were"} skipped because the file is missing or could not be read.`);
+        }
         if (opened.truncated) {
           log("warn", "This project is large, so Velora stopped scanning at its safety limit. Ignored folders such as node_modules and target never count toward it.");
           notify("info", "Large project: the scan hit Velora's safety limit, so the tree may be incomplete.");
         }
-        void refreshGit(opened.path);
+        void refreshGit(opened.path, Boolean(restoring));
+        return true;
       } catch (cause) {
-        fail(cause, "Could not open that folder");
+        if (options.startup) {
+          const message = describeError(cause);
+          clearSession();
+          setRestoreNotice(
+            `Velora could not reopen your last project at ${path}. ${message} The project is still in Recent projects if the folder comes back.`,
+          );
+          log("warn", `Last project could not be restored: ${message}`);
+        } else {
+          fail(cause, "Could not open that folder");
+        }
+        return false;
       } finally {
+        sessionSuspendedRef.current = false;
         setLoadingProject(null);
+        setSessionRevision((value) => value + 1);
       }
     },
     [fail, log, notify, refreshGit],
   );
 
+  const restoreScratchSession = useCallback(async () => {
+    let entries: import("./lib/types").BackupEntry[] = [];
+    try {
+      entries = await backupList(SCRATCH_PATH);
+    } catch (cause) {
+      log("warn", `Scratch recovery copies could not be listed: ${describeError(cause)}`);
+    }
+    const wanted = initialSession.documents.some(
+      (doc) => doc.source === "scratch" && doc.path === SCRATCH_PATH,
+    );
+    if (!wanted) {
+      if (entries.length) setRecovery({ root: SCRATCH_PATH, entries });
+      return;
+    }
+    const baseline = loadScratch();
+    const entry = entries.find((item) => item.path === SCRATCH_PATH);
+    let content = baseline;
+    let dirty = false;
+    let consumed = false;
+    if (entry) {
+      try {
+        content = await backupRead(SCRATCH_PATH, SCRATCH_PATH);
+        dirty = content !== baseline;
+        consumed = true;
+        if (!dirty) void backupDiscard(SCRATCH_PATH, SCRATCH_PATH).catch(() => undefined);
+      } catch (cause) {
+        log("warn", `Scratch recovery copy could not be read: ${describeError(cause)}`);
+        content = baseline;
+      }
+    }
+    setDocumentText(SCRATCH_PATH, baseline);
+    if (dirty) editDocument(SCRATCH_PATH, content);
+    setDocuments((current) => [
+      ...current.filter((doc) => doc.path !== SCRATCH_PATH),
+      {
+        path: SCRATCH_PATH,
+        name: "Scratch.md",
+        source: "scratch",
+        dirty,
+        language: "markdown",
+        size: baseline.length,
+        modifiedMs: null,
+        kind: "text",
+        loaded: true,
+      },
+    ]);
+    setActivePath(SCRATCH_PATH);
+    const remaining = entries.filter((item) => !consumed || item.path !== SCRATCH_PATH);
+    setRecovery(remaining.length ? { root: SCRATCH_PATH, entries: remaining } : null);
+  }, [initialSession, log]);
+
+  const sessionStarted = useRef(false);
+  useEffect(() => {
+    if (!isDesktop || sessionStarted.current) return;
+    sessionStarted.current = true;
+    void (async () => {
+      try {
+        if (initialSession.projectPath) {
+          const restored = await loadProject(initialSession.projectPath, {
+            session: initialSession,
+            startup: true,
+          });
+          if (!restored) await restoreScratchSession();
+        } else {
+          await restoreScratchSession();
+        }
+      } finally {
+        sessionSuspendedRef.current = false;
+        sessionReadyRef.current = true;
+        setSessionReady(true);
+        setSessionRevision((value) => value + 1);
+      }
+    })();
+  }, [initialSession, loadProject, restoreScratchSession]);
+
   const performSaveDocument = useCallback(
     async (doc: OpenDocument, reason: "manual" | "auto" | "unformatted" = "manual"): Promise<boolean> => {
+      if (doc.loaded === false) return false;
       let content = documentContent(doc.path);
       try {
         if (reason === "manual" && settings.formatOnSave && activePath === doc.path) {
@@ -667,6 +1063,10 @@ export default function App() {
           continue;
         }
         if (baseline.modifiedMs === doc.modifiedMs && baseline.size === doc.size) continue;
+        if (doc.loaded === false) {
+          setDocuments((items) => items.map((item) => item.path === doc.path ? { ...item, size: baseline.size ?? item.size, modifiedMs: baseline.modifiedMs, saveState: undefined } : item));
+          continue;
+        }
         if (doc.dirty) {
           setDocuments((items) => items.map((item) => item.path === doc.path ? { ...item, saveState: "conflict" } : item));
           if (doc.saveState !== "conflict") notify("info", `${doc.name} changed on disk. Save it to compare before overwriting.`);
@@ -674,7 +1074,7 @@ export default function App() {
         }
         if (doc.kind === "image") {
           const image = await readImage(currentWorkspace.path, doc.path);
-          setDocuments((items) => items.map((item) => item.path === doc.path ? { ...item, size: image.size, modifiedMs: image.modifiedMs, imageDataUrl: image.dataUrl, imageMime: image.mime, saveState: undefined } : item));
+          setDocuments((items) => items.map((item) => item.path === doc.path ? { ...item, size: image.size, modifiedMs: image.modifiedMs, imageDataUrl: image.dataUrl, imageMime: image.mime, saveState: undefined, loaded: true } : item));
           continue;
         }
         const fresh = await readFile(currentWorkspace.path, doc.path);
@@ -684,7 +1084,7 @@ export default function App() {
           editorRef.current.getModel()?.setValue(fresh.content);
           if (view) editorRef.current.restoreViewState(view);
         }
-        setDocuments((items) => items.map((item) => item.path === doc.path ? { ...item, size: fresh.size, modifiedMs: fresh.modifiedMs, lineEnding: fresh.lineEnding, saveState: undefined } : item));
+        setDocuments((items) => items.map((item) => item.path === doc.path ? { ...item, size: fresh.size, modifiedMs: fresh.modifiedMs, lineEnding: fresh.lineEnding, saveState: undefined, loaded: true } : item));
       }
     } catch (cause) { log("warn", `Open files could not be checked against disk: ${describeError(cause)}`); }
   }, [activePath, log, notify]);
@@ -707,6 +1107,10 @@ export default function App() {
       for (const changed of result.changed) {
         const doc = documentsRef.current.find((item) => item.path === changed.path);
         if (!doc || doc.dirty || doc.kind === "image") continue;
+        if (doc.loaded === false) {
+          setDocuments((items) => items.map((item) => item.path === doc.path ? { ...item, size: changed.size, modifiedMs: changed.modifiedMs } : item));
+          continue;
+        }
         try {
           const fresh = await readFile(currentWorkspace.path, doc.path);
           setDocumentText(doc.path, fresh.content);
@@ -794,7 +1198,7 @@ export default function App() {
   }, [workspace, diffView, activePath, notify, fail]);
 
   const guardUnsaved = useCallback(
-    (action: () => void | Promise<void>, verb: string) => {
+    (action: () => void | Promise<unknown>, verb: string) => {
       const dirty = dirtyDocuments.filter((doc) => doc.source === "disk");
       if (dirty.length === 0) {
         void action();
@@ -843,6 +1247,35 @@ export default function App() {
     [guardUnsaved, loadProject],
   );
 
+  const closeProject = useCallback(async () => {
+    const current = workspaceRef.current;
+    if (!current) return;
+    try {
+      await closeWorkspace();
+    } catch (cause) {
+      fail(cause, "Could not close the project cleanly");
+      return;
+    }
+    for (const doc of documentsRef.current) {
+      if (doc.source === "disk") forgetDocument(doc.path);
+    }
+    const scratch = documentsRef.current.find((doc) => doc.source === "scratch");
+    setWorkspace(null);
+    setDocuments(scratch ? [scratch] : []);
+    setActivePath(scratch ? SCRATCH_PATH : null);
+    setDiffView(null);
+    setGit(null);
+    setPreviewServer(null);
+    setShowBrowser(false);
+    setSideView("project");
+    setRestoreNotice(null);
+    log("info", `Closed ${current.name}. Velora will start on the welcome screen next time unless you open a project.`);
+  }, [fail, log]);
+
+  const requestCloseProject = useCallback(() => {
+    guardUnsaved(closeProject, "close this project");
+  }, [closeProject, guardUnsaved]);
+
   const refreshProject = useCallback(
     async (quiet = false) => {
       if (!workspace) return;
@@ -862,11 +1295,80 @@ export default function App() {
 
   // --- Documents ------------------------------------------------------
 
+  const loadRestoredDocument = useCallback(
+    async (doc: OpenDocument) => {
+      const currentWorkspace = workspaceRef.current;
+      if (!currentWorkspace || doc.source !== "disk" || doc.loaded !== false) return;
+      if (loadingDocumentsRef.current.has(doc.path)) return;
+      loadingDocumentsRef.current.add(doc.path);
+      setDocuments((items) =>
+        items.map((item) =>
+          item.path === doc.path ? { ...item, loadError: undefined } : item,
+        ),
+      );
+      try {
+        if (doc.kind === "image") {
+          const image = await readImage(currentWorkspace.path, doc.path);
+          setDocuments((items) =>
+            items.map((item) =>
+              item.path === doc.path
+                ? {
+                    ...item,
+                    size: image.size,
+                    modifiedMs: image.modifiedMs,
+                    imageDataUrl: image.dataUrl,
+                    imageMime: image.mime,
+                    loaded: true,
+                    loadError: undefined,
+                  }
+                : item,
+            ),
+          );
+        } else {
+          const file = await readFile(currentWorkspace.path, doc.path);
+          setDocumentText(doc.path, file.content);
+          setDocuments((items) =>
+            items.map((item) =>
+              item.path === doc.path
+                ? {
+                    ...item,
+                    size: file.size,
+                    modifiedMs: file.modifiedMs,
+                    lineEnding: file.lineEnding,
+                    loaded: true,
+                    loadError: undefined,
+                  }
+                : item,
+            ),
+          );
+        }
+      } catch (cause) {
+        const message = describeError(cause);
+        setDocuments((items) =>
+          items.map((item) =>
+            item.path === doc.path ? { ...item, loadError: message } : item,
+          ),
+        );
+        log("warn", `Could not open restored ${doc.name}: ${message}`);
+      } finally {
+        loadingDocumentsRef.current.delete(doc.path);
+      }
+    },
+    [log],
+  );
+
+  useEffect(() => {
+    const doc = documents.find((item) => item.path === activePath);
+    if (doc?.loaded === false && !doc.loadError) void loadRestoredDocument(doc);
+  }, [activePath, documents, loadRestoredDocument]);
+
   const openFile = useCallback(
     async (path: string, line?: number, column = 1, focus = false) => {
       setDiffView(null);
-      if (documentsRef.current.some((doc) => doc.path === path)) {
+      const existing = documentsRef.current.find((doc) => doc.path === path);
+      if (existing) {
         setActivePath(path);
+        if (existing.loaded === false) void loadRestoredDocument(existing);
         if (line) setJumpRequest({ path, line, column });
         else if (focus) setFocusNonce((value) => value + 1);
         return;
@@ -881,7 +1383,7 @@ export default function App() {
               : [...current, {
                   path, name: baseName(path), source: "disk" as const, dirty: false,
                   language: "image", size: image.size, modifiedMs: image.modifiedMs,
-                  kind: "image" as const, imageDataUrl: image.dataUrl, imageMime: image.mime,
+                  kind: "image" as const, imageDataUrl: image.dataUrl, imageMime: image.mime, loaded: true,
                 }],
           );
           setActivePath(path);
@@ -904,6 +1406,7 @@ export default function App() {
                 size: file.size,
                 modifiedMs: file.modifiedMs,
                 lineEnding: file.lineEnding,
+                loaded: true,
               },
             ],
         );
@@ -914,7 +1417,7 @@ export default function App() {
         fail(cause, `Could not open ${baseName(path)}`);
       }
     },
-    [workspace, fail],
+    [workspace, fail, loadRestoredDocument],
   );
 
   const openScratch = useCallback(() => {
@@ -931,6 +1434,7 @@ export default function App() {
           language: "markdown",
           size: content.length,
           modifiedMs: null,
+          loaded: true,
         },
       ]);
       log("info", "Scratch note opened. It lives in Velora, not in a project.");
@@ -953,6 +1457,7 @@ export default function App() {
           if (doc.recoveryPath && doc.recoveryPath !== doc.path) void backupDiscard(backupRoot, doc.recoveryPath).catch(() => undefined);
         }
         forgetDocument(doc.path);
+        delete viewStatesRef.current[doc.path];
         setDocuments((current) => {
           const index = current.findIndex((item) => item.path === doc.path);
           const next = current.filter((item) => item.path !== doc.path);
@@ -1034,6 +1539,10 @@ export default function App() {
           backupTimers.current.delete(move.from);
           const sourceDoc = documentsRef.current.find((doc) => doc.path === move.from);
           moveDocumentText(move.from, move.to);
+          if (viewStatesRef.current[move.from]) {
+            viewStatesRef.current[move.to] = viewStatesRef.current[move.from];
+            delete viewStatesRef.current[move.from];
+          }
           if (sourceDoc?.dirty) await backupWrite(workspace.path, move.to, documentContent(move.to), sourceDoc.modifiedMs, sourceDoc.size).catch(() => undefined);
           await backupDiscard(workspace.path, move.from).catch(() => undefined);
           if (sourceDoc?.recoveryPath) await backupDiscard(workspace.path, sourceDoc.recoveryPath).catch(() => undefined);
@@ -1481,6 +1990,14 @@ export default function App() {
       keys: ["Ctrl", "O"],
       icon: <FolderOpen size={15} />,
       run: () => void openFolder(),
+    },
+    {
+      id: "close-project",
+      label: workspace ? `Close ${workspace.name}` : "Close project",
+      hint: workspace ? "Back to the welcome screen; next launch starts there" : "No project is open",
+      icon: <X size={15} />,
+      disabled: !workspace,
+      run: requestCloseProject,
     },
     {
       id: "open-file",
@@ -2550,7 +3067,28 @@ export default function App() {
               )}
 
               <div className="flex min-h-0 flex-1">
-                {active && (
+                {active && active.loaded === false && !diffView && (
+                  <div className="flex min-w-0 flex-1 items-center justify-center px-8">
+                    {active.loadError ? (
+                      <div className="glass-card w-full max-w-lg rounded-[28px] p-8 text-center">
+                        <p className="eyebrow">{active.name}</p>
+                        <h2 className="font-display mt-3 text-3xl text-ink">This tab could not be opened.</h2>
+                        <p className="mt-3 text-sm leading-relaxed text-ink3">{active.loadError}</p>
+                        <button
+                          type="button"
+                          className="btn-primary mt-6"
+                          onClick={() => void loadRestoredDocument(active)}
+                        >
+                          <RefreshCw size={14} /> Try again
+                        </button>
+                      </div>
+                    ) : (
+                      <SheetLoading label={`Opening ${active.name}…`} />
+                    )}
+                  </div>
+                )}
+
+                {active && active.loaded !== false && (
                   <div
                     className="min-w-0 flex-1"
                     style={{
@@ -2566,6 +3104,8 @@ export default function App() {
                         openPaths={documents.map((doc) => doc.path)}
                         settings={settings}
                         focusNonce={focusNonce}
+                        initialViewStates={viewStatesRef.current}
+                        onViewState={rememberViewState}
                         onEdit={onEdit}
                         onBlur={(path) => {
                           const doc = documentsRef.current.find((item) => item.path === path);
@@ -2580,7 +3120,7 @@ export default function App() {
                   </div>
                 )}
 
-                {active?.kind === "image" && !diffView && (
+                {active?.kind === "image" && active.loaded !== false && !diffView && (
                   <div className="min-w-0 flex-1">
                     <ImagePane
                       document={active}
@@ -2593,19 +3133,19 @@ export default function App() {
                   </div>
                 )}
 
-                {showingSvg && active && (
+                {showingSvg && active && active.loaded !== false && (
                   <div className={`min-w-0 flex-1 ${svgMode === "split" ? "border-l border-line" : ""}`}>
                     <SvgPreview path={active.path} name={active.name} />
                   </div>
                 )}
 
-                {showingLicense && active && (
+                {showingLicense && active && active.loaded !== false && (
                   <div className={`min-w-0 flex-1 ${licenseMode === "split" ? "border-l border-line" : ""}`}>
                     <LicensePreview path={active.path} name={active.name} />
                   </div>
                 )}
 
-                {showingMarkdown && active && (
+                {showingMarkdown && active && active.loaded !== false && (
                   <div
                     className={`min-w-0 flex-1 ${markdownMode === "split" ? "border-l border-line" : ""}`}
                   >
@@ -2675,6 +3215,7 @@ export default function App() {
                         onForgetRecent={(path) => setRecents((current) => forgetProject(current, path))}
                         onScratch={openScratch}
                         onCommands={() => setPalette("commands")}
+                        restoreNotice={restoreNotice}
                       />
                     )}
                   </div>
@@ -2707,7 +3248,7 @@ export default function App() {
             </div>
           )}
 
-          {settings.inspector && active && !showBrowser && !diffView && (
+          {settings.inspector && active && active.loaded !== false && !showBrowser && !diffView && (
             <aside className="glass-card anim-rise w-[266px] flex-none overflow-hidden" style={{ animationDelay: "80ms" }}>
               <Inspector
                 document={active}
