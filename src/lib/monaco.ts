@@ -1,9 +1,9 @@
 import * as monaco from "monaco-editor";
-import editorWorker from "monaco-editor/esm/vs/editor/editor.worker?worker";
-import jsonWorker from "monaco-editor/esm/vs/language/json/json.worker?worker";
-import cssWorker from "monaco-editor/esm/vs/language/css/css.worker?worker";
-import htmlWorker from "monaco-editor/esm/vs/language/html/html.worker?worker";
-import tsWorker from "monaco-editor/esm/vs/language/typescript/ts.worker?worker";
+import editorWorker from "monaco-editor/editor/editor.worker?worker";
+import jsonWorker from "monaco-editor/language/json/json.worker?worker";
+import cssWorker from "monaco-editor/language/css/css.worker?worker";
+import htmlWorker from "monaco-editor/language/html/html.worker?worker";
+import tsWorker from "monaco-editor/language/typescript/ts.worker?worker";
 import type { Settings } from "./types";
 import { ACCENT_HEX } from "./theme";
 import { snippetsFor } from "./extensions";
@@ -32,18 +32,18 @@ window.MonacoEnvironment = {
 // "cannot find module" complaints would be noise rather than help. Syntax
 // checking stays on; semantic checking arrives with real language servers.
 for (const defaults of [
-  monaco.languages.typescript.typescriptDefaults,
-  monaco.languages.typescript.javascriptDefaults,
+  monaco.typescript.typescriptDefaults,
+  monaco.typescript.javascriptDefaults,
 ]) {
   defaults.setDiagnosticsOptions({
     noSemanticValidation: true,
     noSyntaxValidation: false,
   });
   defaults.setCompilerOptions({
-    target: monaco.languages.typescript.ScriptTarget.ESNext,
-    module: monaco.languages.typescript.ModuleKind.ESNext,
-    moduleResolution: monaco.languages.typescript.ModuleResolutionKind.NodeJs,
-    jsx: monaco.languages.typescript.JsxEmit.ReactJSX,
+    target: monaco.typescript.ScriptTarget.ESNext,
+    module: monaco.typescript.ModuleKind.ESNext,
+    moduleResolution: monaco.typescript.ModuleResolutionKind.NodeJs,
+    jsx: monaco.typescript.JsxEmit.ReactJSX,
     allowJs: true,
     strict: true,
     esModuleInterop: true,
