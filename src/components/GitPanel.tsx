@@ -849,13 +849,13 @@ export function GitPanel({
 
         <div className="mx-1.5 mt-2 rounded-2xl border border-line bg-glass-soft px-4 py-3">
           <p className="eyebrow">Commit identity</p>
-          <p className="mt-1.5 text-[11.5px] leading-relaxed text-ink3">
+          <p className="mt-1.5 text-[11.5px] leading-relaxed break-words text-ink3 [overflow-wrap:anywhere]">
             {identity?.name || identity?.email
-              ? <>Commits here carry <span className="font-[620] text-ink">{identity.name ?? "no name"}</span>{identity.email ? <> &lt;{identity.email}&gt;</> : null}.</>
+              ? <>Commits here carry <span className="font-[620] text-ink">{identity.name ?? "no name"}</span>{identity.email ? <> &lt;<span className="[overflow-wrap:anywhere]">{identity.email}</span>&gt;</> : null}.</>
               : "Git has no name or email for this repository yet, so commits would fail or carry a placeholder."}
           </p>
           {auth?.profile && (
-            <button type="button" className="btn-quiet mt-2 justify-center !px-3.5 !py-[6px] !text-[11.5px]" disabled={busy !== null}
+            <button type="button" className="btn-quiet mt-2 max-w-full justify-center text-center whitespace-normal !px-3.5 !py-[6px] !text-[11.5px]" disabled={busy !== null}
               title="Write your GitHub name and email into this repository's local git config only"
               onClick={() => {
                 const profile = auth.profile;
