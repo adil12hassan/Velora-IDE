@@ -417,11 +417,19 @@ fn build_info(
     })
 }
 
+/// One built-in extension pack: folder name, manifest text, and the
+/// contribution files it carries as (relative path, text) pairs.
+type BuiltinPack = (
+    &'static str,
+    &'static str,
+    &'static [(&'static str, &'static str)],
+);
+
 /// Official extensions compiled into the app, so the panel is never
 /// empty and the format has real working examples. Their source lives
 /// in the repo under `extensions/`.
 fn builtin_extensions() -> Vec<ExtensionInfo> {
-    let packs: &[(&str, &str, &[(&str, &str)])] = &[
+    let packs: &[BuiltinPack] = &[
         (
             "arqyon-aurora-dusk",
             include_str!("../../extensions/arqyon-aurora-dusk/velora-extension.json"),
@@ -491,7 +499,7 @@ pub fn list_extensions(app_data: &Path) -> Vec<ExtensionInfo> {
             let path = entry.path();
             // Symlinks are not followed into discovery: an extension
             // lives in its own real folder or it does not load.
-            if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
                 folders.push(path);
             }
         }
