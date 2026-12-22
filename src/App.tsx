@@ -64,6 +64,8 @@ import {
   readImage,
   renameEntry,
   statFiles,
+  watchFiles,
+  watchStop,
   writeFile,
 } from "./lib/core";
 import {
@@ -118,6 +120,7 @@ import { FileTree } from "./components/FileTree";
 import { GitPanel } from "./components/GitPanel";
 import { Inspector } from "./components/Inspector";
 import { ImagePane } from "./components/ImagePane";
+import { SvgPreview } from "./components/SvgPreview";
 import { VeloraMark, Wordmark } from "./components/Logo";
 import {
   ConfirmSheet,
@@ -203,6 +206,7 @@ export default function App() {
     conflict?: boolean;
   } | null>(null);
   const [markdownModes, setMarkdownModes] = useState<Record<string, MarkdownMode>>({});
+  const [svgModes, setSvgModes] = useState<Record<string, MarkdownMode>>({});
   const [focusNonce, setFocusNonce] = useState(0);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -630,6 +634,31 @@ export default function App() {
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [checkOpenFiles]);
+
+  // Live files — SVGs and images — refresh themselves when another tool
+  // changes them on disk. The Rust watcher polls only those paths,
+  // debounced, and stops with the project.
+  const livePaths = documents
+    .filter((doc) => doc.source === "disk" && (doc.kind === "image" || extensionOf(doc.name) === "svg"))
+    .map((doc) => doc.path)
+    .join("\n");
+  useEffect(() => {
+    if (!workspace || !isDesktop) return;
+    const paths = livePaths ? livePaths.split("\n") : [];
+    if (paths.length === 0) {
+      void watchStop().catch(() => undefined);
+      return;
+    }
+    void watchFiles(workspace.path, paths).catch(() => undefined);
+    let unlisten: (() => void) | undefined;
+    void import("@tauri-apps/api/event").then(({ listen }) =>
+      listen("file-changed", () => { void checkOpenFiles(); }),
+    ).then((dispose) => { unlisten = dispose; }).catch(() => undefined);
+    return () => {
+      unlisten?.();
+      void watchStop().catch(() => undefined);
+    };
+  }, [workspace, livePaths, checkOpenFiles]);
 
   const overwriteConflict = useCallback(async () => {
     if (!workspace || !diffView?.conflict) return;
@@ -1505,6 +1534,9 @@ export default function App() {
     ? (markdownModes[active.path] ?? "source")
     : "source";
   const showingMarkdown = isMarkdown && markdownMode !== "source" && !diffView;
+  const isSvg = Boolean(active && extensionOf(active.name) === "svg");
+  const svgMode: MarkdownMode = active ? (svgModes[active.path] ?? "split") : "split";
+  const showingSvg = isSvg && svgMode !== "source" && !diffView;
 
   // Relative images in a README come from the local preview server, so
   // opening a preview is what starts it - not startup, not a guess.
@@ -2089,6 +2121,24 @@ export default function App() {
                       ))}
                     </span>
                   )}
+                  {isSvg && !diffView && (
+                    <span className="segmented !p-[2px]" role="group" aria-label="SVG view">
+                      {(
+                        [
+                          ["source", "Source", <CodeXml key="i" size={13} />],
+                          ["split", "Split", <Columns2 key="i" size={13} />],
+                          ["preview", "Preview", <Eye key="i" size={13} />],
+                        ] as [MarkdownMode, string, React.ReactNode][]
+                      ).map(([mode, label, icon]) => (
+                        <button key={mode} type="button" data-on={svgMode === mode}
+                          title={`${label} — the preview updates live as the SVG changes`}
+                          className="!flex items-center gap-1.5 !px-3 !py-1 !text-[11.5px]"
+                          onClick={() => setSvgModes((current) => ({ ...current, [active.path]: mode }))}>
+                          {icon}{label}
+                        </button>
+                      ))}
+                    </span>
+                  )}
                   {isHtml && !diffView && (
                     <>
                       <button
@@ -2119,7 +2169,7 @@ export default function App() {
                       </button>
                     </>
                   )}
-                  {active.source === "disk" && active.kind !== "image" && !isMarkdown && !isHtml && !diffView && (
+                  {active.source === "disk" && active.kind !== "image" && !isMarkdown && !isHtml && !isSvg && !diffView && (
                     <button
                       type="button"
                       className="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-[620] text-ink transition-transform duration-150 hover:-translate-y-px"
@@ -2190,7 +2240,7 @@ export default function App() {
                     className="min-w-0 flex-1"
                     style={{
                       display:
-                        diffView || active.kind === "image" || (showingMarkdown && markdownMode === "preview")
+                        diffView || active.kind === "image" || (showingMarkdown && markdownMode === "preview") || (showingSvg && svgMode === "preview")
                           ? "none"
                           : undefined,
                     }}
@@ -2225,6 +2275,12 @@ export default function App() {
                             ? { ...item, imageWidth: width, imageHeight: height } : item))
                       }
                     />
+                  </div>
+                )}
+
+                {showingSvg && active && (
+                  <div className={`min-w-0 flex-1 ${svgMode === "split" ? "border-l border-line" : ""}`}>
+                    <SvgPreview path={active.path} name={active.name} />
                   </div>
                 )}
 

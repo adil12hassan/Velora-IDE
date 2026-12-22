@@ -25,6 +25,11 @@ development releases as well as the original release history.
   files with Continue and Abort. When origin is on GitHub, the panel
   opens the real repository in the browser; sign-in, pull requests and
   issues remain coming, labelled as such.
+- Live SVG preview with Source, Split and Preview views. Editing the
+  source re-renders within a beat, and a debounced watcher refreshes
+  open SVGs and images when another tool changes them on disk. The
+  preview renders through an image data URL, so scripts inside an SVG
+  never run.
 
 ## [0.3.0] - 21 December 2026
 

@@ -15,6 +15,7 @@ mod git;
 mod preview;
 mod runner;
 mod terminal;
+mod watcher;
 
 use core::{
     CoreInfo, FileBaseline, FileContent, ImageContent, SavedFile, SearchResult, Workspace,
@@ -27,6 +28,7 @@ use serde::Serialize;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 use terminal::{TerminalEvent, TerminalInfo, Terminals};
+use watcher::Watcher;
 
 #[tauri::command]
 fn core_info() -> CoreInfo {
@@ -364,6 +366,18 @@ fn terminal_close(id: String, terminals: State<'_, Terminals>) {
     terminals.close(&id);
 }
 
+#[tauri::command]
+fn watch_files(app: AppHandle, root: String, paths: Vec<String>, watcher: State<'_, Watcher>) -> Result<(), String> {
+    watcher.start(&root, &paths, std::sync::Arc::new(move |event| {
+        let _ = app.emit("file-changed", event);
+    }))
+}
+
+#[tauri::command]
+fn watch_stop(watcher: State<'_, Watcher>) {
+    watcher.stop();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
@@ -373,6 +387,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(Terminals::default())
         .manage(Preview::default())
+        .manage(Watcher::default())
         .invoke_handler(tauri::generate_handler![
             core_info,
             open_workspace,
@@ -421,7 +436,9 @@ pub fn run() {
             terminal_create,
             terminal_write,
             terminal_resize,
-            terminal_close
+            terminal_close,
+            watch_files,
+            watch_stop
         ])
         .build(tauri::generate_context!())
         .expect("error while building Velora");
@@ -434,6 +451,7 @@ pub fn run() {
         if matches!(event, RunEvent::ExitRequested { .. } | RunEvent::Exit) {
             handle.state::<Terminals>().close_all();
             handle.state::<Preview>().stop();
+            handle.state::<Watcher>().stop();
         }
     });
 }

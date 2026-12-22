@@ -299,6 +299,13 @@ export function previewServerLogs(since: number): Promise<PreviewRequestLog[]> {
   return call("preview_server_logs", { since }, z.array(PreviewRequestLogSchema).max(200));
 }
 
+export function watchFiles(root: string, paths: string[]): Promise<void> {
+  return callVoid("watch_files", { root, paths });
+}
+export function watchStop(): Promise<void> {
+  return callVoid("watch_stop", {});
+}
+
 export function openExternalUrl(url: string): Promise<void> {
   return callVoid("open_external_url", { url });
 }
