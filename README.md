@@ -134,18 +134,26 @@ Everything in this list is real. Anything that isn't built yet is labelled
 - **GitHub sign-in** through the OAuth device flow - no password typed into
   Velora, token only in your OS credential store. Commit and GitHub actions
   wait for sign-in; an already signed-in GitHub CLI is recognised.
-- **Declarative extensions.** Themes, snippets and language packs from a
-  manifest, validated in the Rust core, with official ARQYON Tech
-  extensions built in and your own added by dropping a folder into the
-  extensions folder. No extension code runs. See `docs/extensions.md`.
+- **Declarative extensions, managed in the sidebar.** Themes, fonts,
+  snippets and language packs from a manifest, validated in the Rust
+  core. Official ARQYON Tech extensions - Themes, Fonts, Everyday
+  Snippets, Language Pack - ship built in and can be installed,
+  disabled and uninstalled from the Extensions sidebar; your own are
+  added by dropping a folder into the extensions folder. Publishing
+  is official-only, by request. No extension code runs, and there is
+  no online marketplace yet. See `docs/extensions.md`.
+- **Upcoming, honestly labelled.** The dock button after Preferences
+  lists what is coming - code extensions, language servers, pull
+  requests, split editing, C++, in-app updates, Linux then macOS -
+  each marked not built yet, with no promised dates.
 
 ### Coming, and not pretended at today
 
 Proper C++ configuration (include paths, build tasks, a debugger) is the
 next big step, along with language servers for real diagnostics and
 go-to-definition. Also coming: GitHub pull requests inside Velora and split
-editing. GitHub sign-in and declarative extensions (themes, snippets,
-language packs) already work; code-running extensions come later, in a
+editing. GitHub sign-in and declarative extensions (themes, fonts,
+snippets, language packs) already work; code-running extensions come later, in a
 separate process with clear permissions.
 
 ## Keyboard
@@ -314,7 +322,8 @@ troubleshooting, and the honest roadmap.
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). Taking part in the project means
+following the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 <div align="center">
 

@@ -1,7 +1,7 @@
 # Velora extensions
 
 Velora extensions are declarative: an extension is a folder with a
-manifest that declares themes, snippets and language packs. No
+manifest that declares themes, fonts, snippets and language packs. No
 extension code runs. That is deliberate - it keeps the studio fast,
 and it means installing an extension can never slow the editor down
 or reach your files.
@@ -10,17 +10,48 @@ Code-running extensions come later, in a separate process, with
 permissions you approve first. The permission model below is already
 in the manifest so that step is honest when it arrives.
 
-## Adding an extension
+## Managing extensions
+
+Click **Extensions** in the dock. The sidebar lists **Installed**
+extensions and **Available** ones, with search and details for the
+selected extension.
+
+- **Install** moves an available official extension into Installed
+  and turns its contributions on.
+- **Disable** keeps it installed but stops its contributions, at
+  once, with no restart. **Enable** turns them back on.
+- **Uninstall** removes it from Installed. For a built-in official
+  extension nothing is deleted from disk, because its files ship
+  with the app; it waits in Available if you want it back. For an
+  extension folder you added yourself, uninstalling sends that
+  folder to the Recycle Bin.
+
+Official extensions by ARQYON Tech ship built into Velora: **Themes**
+(Aurora Dusk, Jade Studio, Champagne Evening, Rose Quartz), **Fonts**
+(the ten bundled code fonts), **Everyday Snippets** and **Language
+Pack**. Their source lives in this repository under `extensions/` and
+doubles as working examples. Disabling or uninstalling Fonts falls
+back to the built-in JetBrains Mono; disabling or uninstalling
+Themes falls back to the built-in Evening and Morning light. Fonts
+and themes can also be chosen in Preferences and from the command
+palette (**Change font**, **Change theme**).
+
+There is no online marketplace yet, no download counts and no
+ratings. Only ARQYON Tech publishes official Velora extensions. If
+you have built one and want it published, request it through a
+[GitHub issue](https://github.com/adil12hassan/velora-ide/issues/new)
+and it will be reviewed before anything ships. There is no
+self-serve publishing.
+
+## Adding your own, locally
 
 1. Open Velora and click **Extensions** in the dock.
 2. Click **Open extensions folder**.
 3. Drop your extension folder in there.
-4. Click **Refresh** in the Extensions panel.
+4. Click **Refresh** in the Extensions sidebar.
 
-Installing from a zip or a marketplace is not built yet. Official
-extensions by ARQYON Tech ship built into Velora; their source lives
-in this repository under `extensions/` and doubles as working
-examples.
+It then works on your machine and is published nowhere. Installing
+from a zip is not built yet.
 
 ## The manifest
 
@@ -37,7 +68,8 @@ Every extension folder contains `velora-extension.json`:
   "contributes": {
     "themes": [{ "id": "my-theme", "label": "My Theme", "path": "theme.json" }],
     "snippets": [{ "language": "typescript", "path": "snippets.json" }],
-    "languages": [{ "id": "rust", "extensions": ["zig"] }]
+    "languages": [{ "id": "rust", "extensions": ["zig"] }],
+    "fonts": [{ "id": "my-font", "label": "My Font", "family": "My Font", "note": "Calm and clean.", "ligatures": true }]
   }
 }
 ```
@@ -79,8 +111,9 @@ token colours:
 }
 ```
 
-Colours are hex. In the Extensions panel, **Use** applies the theme
-to the whole studio and the editor immediately.
+Colours are hex. In the Extensions sidebar, **Use** applies the theme
+to the whole studio and the editor immediately. The command palette's
+**Change theme** commands do the same.
 
 ### Snippets
 
@@ -114,6 +147,17 @@ already highlights:
 Now `.zig` and `.gleam` files open with Rust highlighting. Open
 documents re-detect their language as soon as the pack is enabled
 or disabled.
+
+### Fonts
+
+A font contribution declares a code font choice: `id`, `label`, the
+CSS `family` name, a short `note`, and whether it supports
+`ligatures`. The official Fonts extension declares the ten fonts
+bundled with Velora, and choosing one in the Extensions sidebar,
+Preferences, or the command palette applies it to the editor and
+terminal at once. A manifest only declares the choice; it cannot
+point Velora at arbitrary font files on disk. To use a font installed
+on your computer, type its name in Preferences under *Your own font*.
 
 ## Permissions
 
@@ -157,4 +201,5 @@ can use it.
 ```
 
 4. Drop the folder into the extensions folder, click **Refresh**,
-   then **Use My First Theme**. The studio changes colour at once.
+   select it in the Extensions sidebar, then **Use My First Theme**.
+   The studio changes colour at once.

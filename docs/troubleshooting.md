@@ -36,7 +36,7 @@ refuses to overwrite it silently and tells you; reload or save elsewhere.
 
 ## Where are my settings and extensions?
 
-In Velora's per-user app-data folder. The Extensions panel's
+In Velora's per-user app-data folder. The Extensions sidebar's
 *Open extensions folder* button opens it. Recovery backups of unsaved
 work live there too.
 

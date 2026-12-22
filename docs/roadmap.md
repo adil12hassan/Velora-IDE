@@ -6,7 +6,9 @@ labelled as working in the app until it works.
 ## Coming next
 
 - **Code extensions.** Declarative extensions exist today: themes,
-  snippets, language packs, no code execution. Code extensions will run
+  fonts, snippets, language packs, no code execution. The Extensions
+  sidebar manages them, and the dock's Upcoming button shows this
+  list in the app. Code extensions will run
   in a separate process behind a small versioned API, with permissions
   you approve first. A plugin crash must never take the studio down.
 - **Language servers.** Diagnostics and go-to-definition, starting with

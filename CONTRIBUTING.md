@@ -5,6 +5,9 @@ who runs it somewhere its author didn't. You don't need to write code to
 contribute here. The most useful thing anyone has done for this project so far
 is use it on Windows and say plainly what broke.
 
+Everyone taking part is expected to follow the
+[Code of Conduct](CODE_OF_CONDUCT.md).
+
 ## Something went wrong
 
 Then you're exactly who this file is for, and

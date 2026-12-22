@@ -7,55 +7,109 @@ All notable changes to Velora are recorded here. The format follows
 Velora's first public release was v0.0.1. This changelog records the later
 development releases as well as the original release history.
 
-## [Unreleased] - 0.3.3 in development
+## [0.3.3] - 23 December 2026
 
 ### Added
 
+- Extension management in the sidebar, like an IDE should have:
+  Installed and Available sections with search and details, and
+  Install, Uninstall, Disable and Enable buttons instead of a toggle
+  switch. Uninstalling a built-in official extension removes it from
+  Installed and stops its contributions without pretending files were
+  deleted; uninstalling your own extension folder sends it to the
+  Recycle Bin. There is no online marketplace yet, no download counts
+  and no ratings, and the panel says so. Publishing is official-only:
+  only ARQYON Tech releases official extensions, and anyone who wants
+  theirs published requests it through a GitHub issue for review.
+- Official Fonts and Themes extensions. All ten bundled code fonts
+  live in Fonts; Themes carries Aurora Dusk, Jade Studio, Champagne
+  Evening and Rose Quartz. Choose a font or theme in the Extensions
+  sidebar, in Preferences, or from the command palette with the new
+  Change font and Change theme commands - one shared choice.
+  Disabling or uninstalling Fonts falls back to the built-in
+  JetBrains Mono; disabling or uninstalling Themes falls back to the
+  built-in Evening and Morning light.
+- Upcoming button in the dock, after Preferences: code extensions,
+  language servers, pull requests, split editing, C++, in-app
+  updates, Linux then macOS and code signing, each honestly marked
+  not built yet, with no promised dates.
+- Declarative extensions, step 1: themes, fonts, snippets and
+  language packs from a `velora-extension.json` manifest, discovered
+  and validated in the Rust core. Official ARQYON Tech extensions
+  ship built in; your own are added by dropping a folder into the
+  extensions folder and work locally, published nowhere. No extension
+  code runs, permissions are declared in the manifest and shown in
+  the sidebar, and invalid extensions report why they did not load.
+  Format in docs/extensions.md.
+- Code font picker: ten bundled free fonts (JetBrains Mono, Fira
+  Code, Cascadia Code, Monaspace Neon, Geist Mono, Hack, IBM Plex
+  Mono, Source Code Pro, Iosevka, Victor Mono) with live previews,
+  applied to editor and terminal, remembered across restarts,
+  lazy-loaded so launch stays fast. Ligatures toggle and a custom
+  system font name are included. Licence texts are in
+  docs/font-licences/.
+- Session restore: launching Velora reopens the last project through
+  the same Rust workspace validation as a hand-picked folder, with
+  open tabs, active file, cursor and scroll positions, sidebar view
+  and width, bottom panel state and preview modes. Inactive tabs are
+  metadata-only until first opened, so launch stays lazy. Unsaved
+  buffers return through the existing recovery copies; recovery
+  copies for files outside the restored session still prompt. If the
+  last folder is missing or inaccessible, Velora falls back to the
+  welcome screen with a plain note and keeps the project in Recent
+  projects. Close project clears the Rust-held root and makes the
+  next launch start on the welcome screen.
+- One bottom panel for Terminal and Output: `Ctrl+J` toggles the
+  panel, `Ctrl+backtick` the terminal tab, and
+  `Ctrl+Shift+backtick` always opens a brand-new terminal. Sessions
+  and scrollback survive hiding the panel.
 - The file tree shows everything: `node_modules`, gitignored folders
-  and binary files included. Ignored entries are dimmed, heavy folders
-  load one level at a time when expanded so project open stays fast,
-  and search, replace and the file palette keep skipping ignored
-  files. Binary files refuse plainly when opened; images still open
-  in the viewer.
+  and binary files included. Ignored entries are dimmed, heavy
+  folders load one level at a time when expanded so project open
+  stays fast, and search, replace and the file palette keep skipping
+  ignored files. Binary files refuse plainly when opened; images
+  still open in the viewer.
+- The sidebar resizes by dragging its edge, collapses with `Ctrl+B`,
+  and remembers its width and open state. Overflow stays inside the
+  card at every width.
+- User documentation in `docs/`, with an index: getting started,
+  studio, editing, terminal, Git and GitHub, extensions, settings,
+  shortcuts, security, troubleshooting and the honest roadmap.
+- `CODE_OF_CONDUCT.md` in the repository root, adapted from the
+  Contributor Covenant 2.1, linked from CONTRIBUTING and the README.
+
+### Changed
+
 - `npm run tauri dev` now installs new packages by itself after a
   pull that added dependencies, instead of failing at launch with a
   module resolve error.
-- Code font picker: ten bundled free fonts (JetBrains Mono, Fira
-  Code, Cascadia Code, Monaspace Neon, Geist Mono, Hack, IBM Plex
-  Mono, Source Code Pro, Iosevka, Victor Mono) with live previews in
-  Preferences, applied to editor and terminal, remembered across
-  restarts, lazy-loaded so launch stays fast. Ligatures toggle and
-  a custom system font name are included. Licence texts are in
-  docs/font-licences/.
 
-- Session restore: launching Velora reopens the last project through the
-  same Rust workspace validation as a hand-picked folder, with open tabs,
-  active file, cursor/scroll positions, sidebar view and width, bottom
-  panel state and preview modes. Inactive tabs are metadata-only until
-  first opened, so launch stays lazy. Unsaved buffers return through the
-  existing recovery copies; recovery copies for files outside the restored
-  session still prompt. If the last folder is missing or inaccessible,
-  Velora falls back to the welcome screen with a plain note and keeps the
-  project in Recent projects. A new Close project command clears the
-  Rust-held root and makes the next launch start on the welcome screen.
-- Declarative extensions, step 1: themes, snippets and language
-  packs from a `velora-extension.json` manifest, discovered and
-  validated in the Rust core. Official ARQYON Tech extensions ship
-  built in (Aurora Dusk theme, Everyday Snippets, Language Pack);
-  your own are added by dropping a folder into the extensions
-  folder. No extension code runs, permissions are declared in the
-  manifest and shown in the panel, and invalid extensions report
-  why they did not load. Format in docs/extensions.md.
+### Removed
+
+- The scratch note. It is gone from the welcome screen, the dock and
+  the command palette, and session restore no longer resurrects it.
+  Stored scratch text and old recovery copies are cleared quietly on
+  first launch.
+
+### Fixed
+
+- Sidebar resize no longer jumps when the interface zoom is not
+  100 percent; the drag now follows the cursor exactly.
+- GitHub sign-in no longer sits on a permanent loading state when
+  the check fails; it names the problem and offers a retry.
+- The Git sidebar section scrolls as one card instead of locking.
+- A mojibake shortcut glyph in the command palette.
 
 ### Security
 
-- Strict Content Security Policy instead of none, with Monaco workers,
-  Tauri IPC, Markdown images, the localhost preview and the in-app
-  browser kept working.
+- Strict Content Security Policy instead of none, with Monaco
+  workers, Tauri IPC, Markdown images, the localhost preview and the
+  in-app browser kept working.
 - The opened project root is held in Rust state; commands no longer
   trust a root value sent by the UI.
-- Deleting a file or folder from the tree sends it to the Recycle Bin
-  instead of deleting it permanently.
+- Deleting a file or folder from the tree, and uninstalling a user
+  extension, sends it to the Recycle Bin instead of deleting it
+  permanently.
 - Pages in the in-app browser can no longer read the clipboard, and
   cannot call Tauri commands.
 
