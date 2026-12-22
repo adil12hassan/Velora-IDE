@@ -127,7 +127,7 @@ Everything in this list is real. Anything that isn't built yet is labelled
   Inactive tabs load lazily when first opened, and unsaved work returns
   through the recovery copies. Closing the project from the command palette
   returns to the welcome screen and makes the next launch start there.
-  Recent projects and the scratch note survive restarts too.
+  Recent projects survive restarts too.
 - **Real output** (`Ctrl+J`): what Velora has actually done this session, with
   times and timings.
 
@@ -208,7 +208,7 @@ npm run tauri dev
 ### Just the interface
 
 `npm run dev` serves the interface in a browser at <http://localhost:1420>.
-The design is all there and the scratch note works, but opening real folders
+The design is all there, but opening real folders
 needs the Rust core, so Velora tells you so instead of failing quietly.
 
 ### Checks
@@ -235,7 +235,7 @@ src/
     monaco.ts             offline workers and Velora's own editor themes
     outline.ts            the document outline
     files.ts              paths, languages, fuzzy matching
-    storage.ts            preferences, session restore, recents, scratch note
+    storage.ts            preferences, session restore, recents
   index.css               the design system
   src-tauri/src/
   lib.rs                  a thin shell that names the commands

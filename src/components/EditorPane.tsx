@@ -177,9 +177,7 @@ export default function EditorPane({
         model: monaco.editor.createModel(
           text,
           doc.language,
-          doc.path.startsWith("velora://")
-            ? monaco.Uri.parse("velora:///Scratch.md")
-            : monaco.Uri.file(doc.path),
+          monaco.Uri.file(doc.path),
         ),
         view: null,
       };

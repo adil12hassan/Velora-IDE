@@ -25,8 +25,7 @@ npm run tauri dev
 
 ## First launch
 
-The welcome screen offers recent projects, a scratch note that lives inside
-Velora, and opening a project folder. There is no account and no telemetry.
+The welcome screen offers recent projects and opening a project folder. There is no account and no telemetry.
 
 ## Opening a project
 

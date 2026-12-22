@@ -1,4 +1,4 @@
-import { ArrowUpRight, Feather, FolderOpen, TriangleAlert, X } from "lucide-react";
+import { ArrowUpRight, FolderOpen, TriangleAlert, X } from "lucide-react";
 import type { RecentProject } from "../lib/types";
 import { VeloraMark } from "./Logo";
 
@@ -8,7 +8,6 @@ interface WelcomeProps {
   onOpenFolder: () => void;
   onOpenRecent: (path: string) => void;
   onForgetRecent: (path: string) => void;
-  onScratch: () => void;
   onCommands: () => void;
   restoreNotice?: string | null;
 }
@@ -53,7 +52,6 @@ export function Welcome({
   onOpenFolder,
   onOpenRecent,
   onForgetRecent,
-  onScratch,
   onCommands,
   restoreNotice,
 }: WelcomeProps) {
@@ -89,10 +87,6 @@ export function Welcome({
               <FolderOpen size={16} strokeWidth={2.2} />
               Open a project
             </button>
-            <button type="button" className="btn-quiet" onClick={onScratch}>
-              <Feather size={15} />
-              Scratch note
-            </button>
             <button
               type="button"
               onClick={onCommands}
@@ -123,7 +117,7 @@ export function Welcome({
               <TriangleAlert size={17} className="mt-0.5 flex-none text-accent" />
               <div className="text-[13px] leading-relaxed text-ink2">
                 <span className="font-semibold text-ink">This is the browser preview.</span>{" "}
-                The design is all here, and the scratch note works, but opening
+                The design is all here, but opening
                 real folders needs Velora's Rust core. Run{" "}
                 <code className="rounded-md bg-glass-soft px-1.5 py-0.5 font-mono text-[12px] text-ink">
                   npm run tauri dev

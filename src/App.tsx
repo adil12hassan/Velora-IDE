@@ -15,7 +15,6 @@ import {
   Eraser,
   ExternalLink,
   Eye,
-  Feather,
   FilePlus2,
   FolderOpen,
   FolderPlus,
@@ -103,11 +102,10 @@ import {
   clearSession,
   forgetProject,
   loadRecents,
-  loadScratch,
+  clearLegacyScratch,
   loadSession,
   loadSettings,
   rememberProject,
-  saveScratch,
   saveSession,
   saveSettings,
 } from "./lib/storage";
@@ -174,7 +172,8 @@ const SettingsSheet = lazy(() =>
 
 type MarkdownMode = "source" | "split" | "preview";
 
-const SCRATCH_PATH = "velora://scratch";
+/** Legacy scratch backups are cleared once on launch; the note itself is gone. */
+const LEGACY_SCRATCH_ROOT = "velora://scratch";
 
 function canAffectPreview(name: string): boolean {
   return ["html", "htm", "css", "js", "mjs", "cjs", "json", "svg", "png", "jpg", "jpeg", "gif", "webp", "avif", "ico", "woff", "woff2", "ttf", "otf"].includes(extensionOf(name));
@@ -552,24 +551,14 @@ export default function App() {
         const opened = await openWorkspace(path);
         const elapsed = Math.round(performance.now() - started);
         const restoring = options.session;
-        const existingScratch = documentsRef.current.find(
-          (doc) => doc.source === "scratch",
-        );
-
         let projectEntries: import("./lib/types").BackupEntry[] = [];
-        let scratchEntries: import("./lib/types").BackupEntry[] = [];
         try {
-          [projectEntries, scratchEntries] = await Promise.all([
-            backupList(opened.path),
-            backupList(SCRATCH_PATH),
-          ]);
+          projectEntries = await backupList(opened.path);
         } catch (cause) {
           log("warn", `Recovery copies could not be listed: ${describeError(cause)}`);
         }
         const projectBackups = new Map(projectEntries.map((entry) => [entry.path, entry]));
-        const scratchBackups = new Map(scratchEntries.map((entry) => [entry.path, entry]));
         const consumedProjectBackups = new Set<string>();
-        const consumedScratchBackups = new Set<string>();
 
         const restored: OpenDocument[] = [];
         const seen = new Set<string>();
@@ -579,7 +568,7 @@ export default function App() {
           const wanted = restoring.documents.filter((doc) => {
             if (seen.has(doc.path)) return false;
             seen.add(doc.path);
-            return doc.source === "scratch" || isInside(opened.path, doc.path);
+            return doc.source === "disk" && isInside(opened.path, doc.path);
           });
           const diskPaths = wanted
             .filter((doc) => doc.source === "disk")
@@ -590,40 +579,6 @@ export default function App() {
           const baselineByPath = new Map(baselines.map((item) => [item.path, item]));
 
           for (const item of wanted) {
-            if (item.source === "scratch") {
-              const baseline = loadScratch();
-              const entry = scratchBackups.get(SCRATCH_PATH);
-              let content = baseline;
-              let dirty = false;
-              if (entry) {
-                try {
-                  content = await backupRead(SCRATCH_PATH, SCRATCH_PATH);
-                  dirty = content !== baseline;
-                  consumedScratchBackups.add(SCRATCH_PATH);
-                  if (!dirty) {
-                    void backupDiscard(SCRATCH_PATH, SCRATCH_PATH).catch(() => undefined);
-                  }
-                } catch (cause) {
-                  log("warn", `Scratch recovery copy could not be read: ${describeError(cause)}`);
-                  content = baseline;
-                }
-              }
-              setDocumentText(SCRATCH_PATH, baseline);
-              if (dirty) editDocument(SCRATCH_PATH, content);
-              restored.push({
-                path: SCRATCH_PATH,
-                name: "Scratch.md",
-                source: "scratch",
-                dirty,
-                language: "markdown",
-                size: baseline.length,
-                modifiedMs: null,
-                kind: "text",
-                loaded: true,
-              });
-              continue;
-            }
-
             const baseline = baselineByPath.get(item.path);
             if (!baseline?.exists) {
               skipped += 1;
@@ -746,8 +701,8 @@ export default function App() {
             setTerminalMounted(true);
           }
         } else {
-          setDocuments(existingScratch ? [existingScratch] : []);
-          setActivePath(existingScratch ? SCRATCH_PATH : null);
+          setDocuments([]);
+          setActivePath(null);
           setSideView("project");
           setShowProject(true);
         }
@@ -755,15 +710,10 @@ export default function App() {
         const remainingProject = projectEntries.filter(
           (entry) => !consumedProjectBackups.has(entry.path),
         );
-        const remainingScratch = scratchEntries.filter(
-          (entry) => !consumedScratchBackups.has(entry.path),
-        );
         setRecovery(
           remainingProject.length
             ? { root: opened.path, entries: remainingProject }
-            : remainingScratch.length
-              ? { root: SCRATCH_PATH, entries: remainingScratch }
-              : null,
+            : null,
         );
         setDiffView(null);
         setGit(null);
@@ -807,56 +757,13 @@ export default function App() {
     [fail, log, notify, refreshGit],
   );
 
-  const restoreScratchSession = useCallback(async () => {
-    let entries: import("./lib/types").BackupEntry[] = [];
-    try {
-      entries = await backupList(SCRATCH_PATH);
-    } catch (cause) {
-      log("warn", `Scratch recovery copies could not be listed: ${describeError(cause)}`);
-    }
-    const wanted = initialSession.documents.some(
-      (doc) => doc.source === "scratch" && doc.path === SCRATCH_PATH,
-    );
-    if (!wanted) {
-      if (entries.length) setRecovery({ root: SCRATCH_PATH, entries });
-      return;
-    }
-    const baseline = loadScratch();
-    const entry = entries.find((item) => item.path === SCRATCH_PATH);
-    let content = baseline;
-    let dirty = false;
-    let consumed = false;
-    if (entry) {
-      try {
-        content = await backupRead(SCRATCH_PATH, SCRATCH_PATH);
-        dirty = content !== baseline;
-        consumed = true;
-        if (!dirty) void backupDiscard(SCRATCH_PATH, SCRATCH_PATH).catch(() => undefined);
-      } catch (cause) {
-        log("warn", `Scratch recovery copy could not be read: ${describeError(cause)}`);
-        content = baseline;
-      }
-    }
-    setDocumentText(SCRATCH_PATH, baseline);
-    if (dirty) editDocument(SCRATCH_PATH, content);
-    setDocuments((current) => [
-      ...current.filter((doc) => doc.path !== SCRATCH_PATH),
-      {
-        path: SCRATCH_PATH,
-        name: "Scratch.md",
-        source: "scratch",
-        dirty,
-        language: "markdown",
-        size: baseline.length,
-        modifiedMs: null,
-        kind: "text",
-        loaded: true,
-      },
-    ]);
-    setActivePath(SCRATCH_PATH);
-    const remaining = entries.filter((item) => !consumed || item.path !== SCRATCH_PATH);
-    setRecovery(remaining.length ? { root: SCRATCH_PATH, entries: remaining } : null);
-  }, [initialSession, log]);
+  // The scratch note was removed in 0.3.3. Old sessions may still name
+  // it and old recovery copies may still exist; clear both quietly
+  // instead of resurrecting a feature that is gone.
+  const clearLegacyScratchData = useCallback(async () => {
+    clearLegacyScratch();
+    await backupClear(LEGACY_SCRATCH_ROOT).catch(() => undefined);
+  }, []);
 
   const sessionStarted = useRef(false);
   useEffect(() => {
@@ -865,14 +772,12 @@ export default function App() {
     void (async () => {
       try {
         if (initialSession.projectPath) {
-          const restored = await loadProject(initialSession.projectPath, {
+          await loadProject(initialSession.projectPath, {
             session: initialSession,
             startup: true,
           });
-          if (!restored) await restoreScratchSession();
-        } else {
-          await restoreScratchSession();
         }
+        void clearLegacyScratchData();
       } finally {
         sessionSuspendedRef.current = false;
         sessionReadyRef.current = true;
@@ -880,7 +785,7 @@ export default function App() {
         setSessionRevision((value) => value + 1);
       }
     })();
-  }, [initialSession, loadProject, restoreScratchSession]);
+  }, [initialSession, loadProject, clearLegacyScratchData]);
 
   const performSaveDocument = useCallback(
     async (doc: OpenDocument, reason: "manual" | "auto" | "unformatted" = "manual"): Promise<boolean> => {
@@ -907,18 +812,6 @@ export default function App() {
           }
         } else if (prepared !== documentContent(doc.path)) replaceDocumentContent(doc.path, prepared);
         content = prepared;
-        if (doc.source === "scratch") {
-          saveScratch(content);
-          markDocumentSaved(doc.path, content);
-          await backupDiscard(SCRATCH_PATH, doc.path).catch(() => undefined);
-          setDocuments((current) =>
-            current.map((item) =>
-              item.path === doc.path ? { ...item, dirty: false } : item,
-            ),
-          );
-          log("success", "Scratch note saved inside Velora.");
-          return true;
-        }
         if (!workspace) throw new Error("No project is open, so there is nowhere to save this.");
         const outcome = await writeFile(workspace.path, doc.path, content, doc.modifiedMs, doc.size, false);
         if (outcome.kind === "missing") {
@@ -1262,10 +1155,9 @@ export default function App() {
     for (const doc of documentsRef.current) {
       if (doc.source === "disk") forgetDocument(doc.path);
     }
-    const scratch = documentsRef.current.find((doc) => doc.source === "scratch");
     setWorkspace(null);
-    setDocuments(scratch ? [scratch] : []);
-    setActivePath(scratch ? SCRATCH_PATH : null);
+    setDocuments([]);
+    setActivePath(null);
     setDiffView(null);
     setGit(null);
     setPreviewServer(null);
@@ -1423,32 +1315,10 @@ export default function App() {
     [workspace, fail, loadRestoredDocument],
   );
 
-  const openScratch = useCallback(() => {
-    if (!documents.some((doc) => doc.path === SCRATCH_PATH)) {
-      const content = loadScratch();
-      setDocumentText(SCRATCH_PATH, content);
-      setDocuments((current) => [
-        ...current,
-        {
-          path: SCRATCH_PATH,
-          name: "Scratch.md",
-          source: "scratch",
-          dirty: false,
-          language: "markdown",
-          size: content.length,
-          modifiedMs: null,
-          loaded: true,
-        },
-      ]);
-      log("info", "Scratch note opened. It lives in Velora, not in a project.");
-    }
-    setActivePath(SCRATCH_PATH);
-  }, [documents, log]);
-
   const closeDocument = useCallback(
     (doc: OpenDocument) => {
       const reallyClose = () => {
-        const backupRoot = doc.source === "scratch" ? SCRATCH_PATH : workspaceRef.current?.path;
+        const backupRoot = workspaceRef.current?.path;
         const pendingBackup = backupTimers.current.get(doc.path);
         if (pendingBackup !== undefined) window.clearTimeout(pendingBackup);
         backupTimers.current.delete(doc.path);
@@ -1742,13 +1612,8 @@ export default function App() {
   const runActive = useCallback(async () => {
     await checkOpenFiles();
     const doc = documentsRef.current.find((item) => item.path === activePath);
-    if (!workspace || !doc || doc.source !== "disk") {
-      notify(
-        "info",
-        doc?.source === "scratch"
-          ? "The scratch note lives inside Velora, so there's nothing on disk to run. Save the idea into a project file first."
-          : "Open a project file first, then Velora can run it.",
-      );
+    if (!workspace || !doc) {
+      notify("info", "Open a project file first, then Velora can run it.");
       return;
     }
     // HTML's obvious home is the in-app preview; the system browser is
@@ -2065,13 +1930,6 @@ export default function App() {
       run: () => requestCreate("directory"),
     },
     {
-      id: "scratch",
-      label: "Open the scratch note",
-      hint: "A page that lives inside Velora",
-      icon: <Feather size={15} />,
-      run: openScratch,
-    },
-    {
       id: "search",
       label: "Search the whole project",
       hint: "Runs natively in Rust",
@@ -2291,7 +2149,7 @@ export default function App() {
     backupTimers.current.clear();
     for (const doc of documentsRef.current) {
       if (!doc.dirty) continue;
-      const root = doc.source === "scratch" ? SCRATCH_PATH : workspaceRef.current?.path;
+      const root = workspaceRef.current?.path;
       if (!root) continue;
       try { await backupWrite(root, doc.path, documentContent(doc.path), doc.modifiedMs, doc.size); }
       catch (cause) { log("warn", `Recovery copy failed for ${doc.name}: ${describeError(cause)}`); }
@@ -2317,7 +2175,7 @@ export default function App() {
     const backupTimer = backupTimers.current.get(path);
     if (backupTimer !== undefined) window.clearTimeout(backupTimer);
     backupTimers.current.set(path, window.setTimeout(() => {
-      const root = doc.source === "scratch" ? SCRATCH_PATH : workspaceRef.current?.path;
+      const root = workspaceRef.current?.path;
       if (!root || !isDocumentDirty(path)) return;
       void backupWrite(root, path, documentContent(path), doc.modifiedMs, doc.size).catch((cause: unknown) => log("warn", `Recovery copy failed for ${doc.name}: ${describeError(cause)}`));
     }, 1000));
@@ -2335,16 +2193,6 @@ export default function App() {
     if (!recovery) return;
     try {
       const content = await backupRead(recovery.root, entry.path);
-      if (recovery.root === SCRATCH_PATH) {
-        const baseline = loadScratch();
-        setDocumentText(SCRATCH_PATH, baseline);
-        editDocument(SCRATCH_PATH, content);
-        const doc: OpenDocument = { path: SCRATCH_PATH, name: "Scratch.md", source: "scratch", dirty: true, language: "markdown", size: baseline.length, modifiedMs: null };
-        setDocuments((current) => [...current.filter((item) => item.path !== SCRATCH_PATH), doc]);
-        setActivePath(SCRATCH_PATH);
-        setRecovery(null);
-        return;
-      }
       let path = entry.path;
       let diskContent = "";
       let modifiedMs: number | null = null;
@@ -2536,10 +2384,11 @@ export default function App() {
             <button
               type="button"
               className="icon-btn !h-9 !w-9"
-              title={workspace ? "New file" : "Scratch note"}
-              onClick={() => (workspace ? requestCreate("file") : openScratch())}
+              title={workspace ? "New file" : "Open a project first"}
+              disabled={!workspace}
+              onClick={() => requestCreate("file")}
             >
-              {workspace ? <FilePlus2 size={16} /> : <Feather size={16} />}
+              <FilePlus2 size={16} />
             </button>
             <span className="mx-0.5 h-5 w-px bg-line" aria-hidden />
             <button
@@ -2876,8 +2725,8 @@ export default function App() {
                 <button
                   type="button"
                   className="icon-btn flex-none border border-line bg-glass-soft"
-                  title={workspace ? "Open a file (Ctrl+P)" : "Scratch note"}
-                  onClick={() => (workspace ? setPalette("files") : openScratch())}
+                  title={workspace ? "Open a file (Ctrl+P)" : "Run a command (Ctrl+K)"}
+                  onClick={() => setPalette(workspace ? "files" : "commands")}
                 >
                   <Plus size={15} />
                 </button>
@@ -2886,10 +2735,7 @@ export default function App() {
 
             {active && (
               <div className="flex flex-none items-center gap-1.5 px-6 pt-2 pb-1 text-[11.5px] text-ink3">
-                {active.source === "scratch" ? (
-                  <span>Velora · kept for you, not part of a project</span>
-                ) : (
-                  <>
+                <>
                     <span className="font-[580] text-ink2">{workspace?.name}</span>
                     {workspace &&
                       parentSegments(workspace.path, active.path).map((segment) => (
@@ -2900,8 +2746,7 @@ export default function App() {
                       ))}
                     <span aria-hidden>›</span>
                     <span className="text-ink2">{active.name}</span>
-                  </>
-                )}
+                </>
                 <span className="ml-auto flex flex-none items-center gap-2.5">
                   {active.kind === "image" ? (
                     <span>Image · read-only</span>
@@ -3216,7 +3061,6 @@ export default function App() {
                         onOpenFolder={() => void openFolder()}
                         onOpenRecent={openRecent}
                         onForgetRecent={(path) => setRecents((current) => forgetProject(current, path))}
-                        onScratch={openScratch}
                         onCommands={() => setPalette("commands")}
                         restoreNotice={restoreNotice}
                       />
@@ -3374,9 +3218,6 @@ export default function App() {
               onClick={() => setSettings({ ...settings, inspector: !settings.inspector })}
             >
               <PanelRight size={17} />
-            </DockButton>
-            <DockButton label="Scratch" on={activePath === SCRATCH_PATH} onClick={openScratch}>
-              <Feather size={17} />
             </DockButton>
             <span className="mx-1 h-6 w-px bg-line" aria-hidden />
             <DockButton label="Extensions" on={showExtensions} onClick={() => { setShowExtensions(true); void refreshExtensions(); }}>

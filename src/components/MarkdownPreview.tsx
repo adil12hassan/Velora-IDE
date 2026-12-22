@@ -9,7 +9,7 @@ import { documentContent, useCursorLine, useDocumentVersion } from "../lib/docum
 
 interface MarkdownPreviewProps {
   path: string;
-  /** Preview-server base URL for the project, or null (scratch, browser). */
+  /** Preview-server base URL for the project, or null (browser preview). */
   baseUrl: string | null;
   /** The file's folder, project-relative with forward slashes ("" = root). */
   folder: string;

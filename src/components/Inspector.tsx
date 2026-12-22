@@ -86,11 +86,7 @@ export function Inspector({ document: doc, root, onJump }: InspectorProps) {
               {doc.name}
             </p>
             <p className="mt-0.5 truncate text-[11px] text-ink3" title={doc.path}>
-              {doc.source === "scratch"
-                ? "Kept inside Velora"
-                : root
-                  ? relativePath(root, doc.path)
-                  : doc.path}
+              {root ? relativePath(root, doc.path) : doc.path}
             </p>
           </div>
         </div>

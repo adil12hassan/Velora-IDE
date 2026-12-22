@@ -1,4 +1,4 @@
-﻿import {
+import {
   DEFAULT_SETTINGS,
   DEFAULT_SESSION,
   RecentProjectsSchema,
@@ -11,7 +11,6 @@
 
 const SETTINGS_KEY = "velora.settings.v1";
 const RECENTS_KEY = "velora.recents.v1";
-const SCRATCH_KEY = "velora.scratch.v1";
 const SESSION_KEY = "velora.session.v1";
 
 function readJson(key: string): unknown {
@@ -89,27 +88,15 @@ export function forgetProject(
   return next;
 }
 
-export const SCRATCH_SEED = `# Scratch
-
-A quiet page that lives inside Velora. Notes, a function you are
-thinking through, a plan for the evening - write it here, press
-Ctrl+S, and it will still be here next time.
-
-Nothing on this page touches your projects.
-`;
-
-export function loadScratch(): string {
+/**
+ * The scratch note was removed in 0.3.3. Clear its stored text once
+ * so an old install does not keep data for a feature that is gone.
+ */
+export function clearLegacyScratch(): void {
   try {
-    return localStorage.getItem(SCRATCH_KEY) ?? SCRATCH_SEED;
+    localStorage.removeItem("velora.scratch.v1");
   } catch {
-    return SCRATCH_SEED;
+    // Storage cleanup must never stop the studio from opening.
   }
 }
 
-export function saveScratch(content: string): void {
-  try {
-    localStorage.setItem(SCRATCH_KEY, content);
-  } catch {
-    // See above: never interrupt editing for storage.
-  }
-}

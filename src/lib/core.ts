@@ -64,7 +64,8 @@ import {
  * `root` parameters below stay for call-site clarity and are not
  * transmitted; backup commands are the one exception, because their
  * snapshots are keyed by root, and Rust validates that key against
- * the open project (or the scratch note's virtual root).
+ * the open project. Backup commands also accept the legacy
+ * scratch root once, so pre-0.3.3 recovery copies can be cleared.
  */
 
 /** True inside the desktop app, false in a plain browser preview. */

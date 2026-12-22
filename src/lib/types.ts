@@ -291,6 +291,8 @@ export const RecentProjectsSchema = z.array(RecentProjectSchema);
  * open_workspace validation, and every restored file is read through
  * the same checked commands as a file opened by hand.
  */
+// "scratch" stays in this enum only so sessions saved before 0.3.3
+// still parse; those entries are filtered out on restore.
 export const SessionDocumentSchema = z.object({
   path: z.string().min(1).max(4096),
   source: z.enum(["disk", "scratch"]),
@@ -335,10 +337,10 @@ export const DevAddressSchema = z.string().max(2048).url().refine((value) => /^h
  * is exactly the pace React state should move at.
  */
 export interface OpenDocument {
-  /** Absolute disk path, or a velora:// id for the scratch note. */
+  /** Absolute disk path. */
   path: string;
   name: string;
-  source: "disk" | "scratch";
+  source: "disk";
   dirty: boolean;
   language: string;
   size: number;
