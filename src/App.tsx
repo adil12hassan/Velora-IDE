@@ -111,6 +111,7 @@ import {
   saveSession,
   saveSettings,
 } from "./lib/storage";
+import { loadCodeFont } from "./lib/fonts";
 import type {
   CoreInfo,
   FileNode,
@@ -446,6 +447,8 @@ export default function App() {
     document.documentElement.style.setProperty("--custom-surface", settings.customSurface);
     document.documentElement.style.zoom = `${settings.uiZoom}%`;
     saveSettings(settings);
+    // Only the chosen code font loads, and only when it changes.
+    void loadCodeFont(settings.codeFont);
     // Monaco and the terminal read these settings themselves, in their
     // own lazy chunks, so the studio shell never imports either engine.
   }, [settings]);

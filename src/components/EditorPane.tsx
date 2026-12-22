@@ -3,6 +3,7 @@ import type * as Monaco from "monaco-editor";
 import { applyEditorTheme, monaco } from "../lib/monaco";
 import { documentContent, setCursorPosition } from "../lib/documents";
 import type { OpenDocument, SessionViewState, Settings } from "../lib/types";
+import { codeFontStack } from "../lib/fonts";
 
 export type MonacoEditor = Monaco.editor.IStandaloneCodeEditor;
 
@@ -25,10 +26,10 @@ export function editorOptions(
   settings: Settings,
 ): Monaco.editor.IStandaloneEditorConstructionOptions {
   return {
-    fontFamily: '"JetBrains Mono Variable", "Cascadia Code", Consolas, monospace',
+    fontFamily: codeFontStack(settings),
     fontSize: settings.fontSize,
     lineHeight: 1.65,
-    fontLigatures: true,
+    fontLigatures: settings.fontLigatures,
     wordWrap: settings.wordWrap ? "on" : "off",
     minimap: { enabled: settings.minimap, scale: 1, renderCharacters: false },
     lineNumbers: settings.lineNumbers ? "on" : "off",

@@ -20,6 +20,7 @@ import {
   terminalWrite,
 } from "../lib/core";
 import { ACCENT_HEX } from "../lib/theme";
+import { codeFontStack } from "../lib/fonts";
 import {
   TerminalDataSchema,
   TerminalExitSchema,
@@ -311,8 +312,7 @@ export default function TerminalCard({
       if (instances.current.has(id)) return;
       const current = settingsRef.current;
       const term = new Terminal({
-        fontFamily:
-          '"JetBrains Mono Variable", "Cascadia Code", Consolas, monospace',
+        fontFamily: codeFontStack(current),
         fontSize: Math.max(12, current.fontSize - 1),
         lineHeight: 1.38,
         fontWeight: 450,
@@ -367,7 +367,7 @@ export default function TerminalCard({
         fitSession(id);
         if (activeRef.current === id) term.focus();
       });
-      // If JetBrains Mono lands after xterm first measures its cell,
+      // If the chosen font lands after xterm first measures its cell,
       // measure again rather than live with the fallback's metrics.
       void document.fonts?.ready.then(() => fitSession(id));
     },
@@ -379,6 +379,7 @@ export default function TerminalCard({
     for (const instance of instances.current.values()) {
       instance.term.options.theme = terminalTheme(settings);
       instance.term.options.fontSize = Math.max(12, settings.fontSize - 1);
+      instance.term.options.fontFamily = codeFontStack(settings);
     }
     requestAnimationFrame(() => fitSession(activeRef.current));
   }, [settings, fitSession]);

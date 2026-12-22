@@ -1,4 +1,4 @@
-﻿import { z } from "zod";
+import { z } from "zod";
 
 /**
  * Every value that crosses a boundary - Rust IPC responses, persisted
@@ -236,6 +236,9 @@ export const SettingsSchema = z.object({
   customText: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#f4f4f4"),
   customSurface: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#292929"),
   fontSize: z.number().min(11).max(22).default(14),
+  codeFont: z.string().max(64).default("jetbrains-mono"),
+  customCodeFont: z.string().max(80).default(""),
+  fontLigatures: z.boolean().default(true),
   uiZoom: z.number().int().min(70).max(150).default(100),
   wordWrap: z.boolean().default(false),
   minimap: z.boolean().default(false),
