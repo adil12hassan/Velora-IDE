@@ -24,6 +24,7 @@ import {
   FileBaselineSchema,
   BackupEntrySchema,
   WorkspaceSchema,
+  ExtensionInfoSchema,
   type CoreInfo,
   type FileContent,
   type AuthState,
@@ -43,6 +44,7 @@ import {
   type ReplaceResult,
   type TerminalSessionInfo,
   type Workspace,
+  type ExtensionInfo,
   type WriteOutcome,
 } from "./types";
 
@@ -374,4 +376,11 @@ export function watchStop(): Promise<void> {
 
 export function openExternalUrl(url: string): Promise<void> {
   return callVoid("open_external_url", { url });
+}
+
+export function listExtensions(): Promise<ExtensionInfo[]> {
+  return call("list_extensions", {}, z.array(ExtensionInfoSchema));
+}
+export function openExtensionsFolder(): Promise<string> {
+  return call("open_extensions_folder", {}, z.string());
 }

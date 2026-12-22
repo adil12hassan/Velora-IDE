@@ -9,6 +9,7 @@ import {
 } from "react";
 import {
   ArrowLeft,
+  Blocks,
   CodeXml,
   Columns2,
   Eraser,
@@ -53,6 +54,8 @@ import {
   gitDiff as fetchGitDiff,
   gitStatus as fetchGitStatus,
   isDesktop,
+  listExtensions,
+  openExtensionsFolder,
   openExternalUrl,
   openInBrowser,
   openWorkspace,
@@ -113,12 +116,15 @@ import type {
   LogKind,
   OpenDocument,
   ReplaceResult,
+  ExtensionInfo,
   RecentProject,
   Settings,
   SideView,
   Workspace,
 } from "./lib/types";
 import { runSaveParticipants } from "./lib/save-participants";
+import { publishExtensions } from "./lib/extensions";
+import { ExtensionsPanel } from "./components/ExtensionsPanel";
 import { FileTree } from "./components/FileTree";
 import { GitPanel } from "./components/GitPanel";
 import { Inspector } from "./components/Inspector";
@@ -186,6 +192,10 @@ export default function App() {
   const [showOutput, setShowOutput] = useState(false);
   const [palette, setPalette] = useState<"commands" | "files" | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [showExtensions, setShowExtensions] = useState(false);
+  const [extensions, setExtensions] = useState<ExtensionInfo[]>([]);
+  const [extensionsLoading, setExtensionsLoading] = useState(false);
+  const [extensionsError, setExtensionsError] = useState<string | null>(null);
   const [createRequest, setCreateRequest] = useState<{
     kind: "file" | "directory";
     nonce: number;
@@ -336,6 +346,37 @@ export default function App() {
     // Monaco and the terminal read these settings themselves, in their
     // own lazy chunks, so the studio shell never imports either engine.
   }, [settings]);
+
+  const refreshExtensions = useCallback(async () => {
+    if (!isDesktop) return;
+    setExtensionsLoading(true);
+    try {
+      const list = await listExtensions();
+      setExtensions(list);
+      setExtensionsError(null);
+    } catch (cause) {
+      setExtensionsError(describeError(cause));
+    } finally {
+      setExtensionsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshExtensions();
+  }, [refreshExtensions]);
+
+  // Enabled declarative contributions go live immediately: language
+  // packs re-detect open documents, snippets read the registry.
+  useEffect(() => {
+    publishExtensions(extensions, settings.disabledExtensions);
+    setDocuments((docs) =>
+      docs.map((doc) =>
+        doc.source === "disk" && doc.kind !== "image"
+          ? { ...doc, language: languageFor(doc.name) }
+          : doc,
+      ),
+    );
+  }, [extensions, settings.disabledExtensions]);
 
   useEffect(() => {
     if (booted.current) return;
@@ -685,7 +726,7 @@ export default function App() {
     [activePath, log, refreshGit],
   );
 
-  // Live files - SVGs and images - refresh themselves when another tool
+  // Live files — SVGs and images — refresh themselves when another tool
   // changes them on disk. The Rust watcher polls only those paths,
   // debounced, and stops with the project.
   const livePaths = documents
@@ -1324,6 +1365,7 @@ export default function App() {
 
     if (key === "escape") {
       if (palette) setPalette(null);
+      else if (showExtensions) setShowExtensions(false);
       else if (showSettings) setShowSettings(false);
       else if (confirm) {
         confirm.onCancel?.();
@@ -1621,6 +1663,13 @@ export default function App() {
       label: settings.lineNumbers ? "Hide line numbers" : "Show line numbers",
       icon: <ListOrdered size={15} />,
       run: () => setSettings({ ...settings, lineNumbers: !settings.lineNumbers }),
+    },
+    {
+      id: "extensions",
+      label: "Extensions…",
+      hint: "Themes, snippets, language packs",
+      icon: <Blocks size={15} />,
+      run: () => { setShowExtensions(true); void refreshExtensions(); },
     },
     {
       id: "settings",
@@ -2319,7 +2368,7 @@ export default function App() {
                         ] as [MarkdownMode, string, React.ReactNode][]
                       ).map(([mode, label, icon]) => (
                         <button key={mode} type="button" data-on={svgMode === mode}
-                          title={`${label} - the preview updates live as the SVG changes`}
+                          title={`${label} — the preview updates live as the SVG changes`}
                           className="!flex items-center gap-1.5 !px-3 !py-1 !text-[11.5px]"
                           onClick={() => setSvgModes((current) => ({ ...current, [active.path]: mode }))}>
                           {icon}{label}
@@ -2716,6 +2765,9 @@ export default function App() {
               <Feather size={17} />
             </DockButton>
             <span className="mx-1 h-6 w-px bg-line" aria-hidden />
+            <DockButton label="Extensions" on={showExtensions} onClick={() => { setShowExtensions(true); void refreshExtensions(); }}>
+              <Blocks size={17} />
+            </DockButton>
             <DockButton label="Preferences" on={showSettings} onClick={() => setShowSettings(true)}>
               <SlidersHorizontal size={17} />
             </DockButton>
@@ -2773,6 +2825,24 @@ export default function App() {
             onClose={() => setShowSettings(false)}
           />
         </Suspense>
+      )}
+
+      {showExtensions && (
+        <ExtensionsPanel
+          extensions={extensions}
+          loading={extensionsLoading}
+          error={extensionsError}
+          desktop={isDesktop}
+          settings={settings}
+          onChange={setSettings}
+          onRefresh={() => void refreshExtensions()}
+          onOpenFolder={() => {
+            void openExtensionsFolder()
+              .then((path) => log("info", `Extensions folder: ${path}`))
+              .catch((cause: unknown) => setExtensionsError(describeError(cause)));
+          }}
+          onClose={() => setShowExtensions(false)}
+        />
       )}
 
       {recovery && (

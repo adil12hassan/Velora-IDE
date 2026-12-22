@@ -142,8 +142,16 @@ export function isLicenseFile(name: string): boolean {
   return /^(license|licence|copying)[-_.].+$/.test(lower);
 }
 
+/** Extension language packs: file extension -> Monaco language id. */
+let extensionLanguages: Record<string, string> = {};
+export function setExtensionLanguages(map: Record<string, string>): void {
+  extensionLanguages = map;
+}
+
 export function languageFor(name: string): string {
   const lower = name.toLowerCase();
+  const fromExtension = extensionLanguages[extensionOf(lower)];
+  if (fromExtension) return fromExtension;
   if (LANGUAGE_BY_NAME[lower]) return LANGUAGE_BY_NAME[lower];
   if (lower.startsWith("dockerfile")) return "dockerfile";
   if (lower.startsWith(".env")) return "ini";

@@ -254,6 +254,12 @@ export const SettingsSchema = z.object({
   markdownSyncPreviewToEditor: z.boolean().default(true),
   markdownCursorMarker: z.boolean().default(true),
   previewRefresh: z.enum(["onSave", "never"]).default("onSave"),
+  disabledExtensions: z.array(z.string()).default([]),
+  extensionTheme: z.object({
+    id: z.string(), label: z.string(),
+    accent: z.string(), background: z.string(), text: z.string(), surface: z.string(),
+    editor: z.record(z.string(), z.string()).default({}),
+  }).nullable().default(null),
   previewRequestLogs: z.boolean().default(false),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
@@ -323,3 +329,33 @@ export const PreviewRequestLogSchema = z.object({
   status: z.number().int().min(100).max(599),
 });
 export type PreviewRequestLog = z.infer<typeof PreviewRequestLogSchema>;
+
+// --- Extensions -------------------------------------------------------
+export const ExtensionInfoSchema = z.object({
+  id: z.string().nullable(),
+  name: z.string(),
+  publisher: z.string().nullable(),
+  version: z.string().nullable(),
+  description: z.string(),
+  source: z.enum(["builtin", "user"]),
+  official: z.boolean(),
+  folder: z.string(),
+  permissions: z.array(z.string()),
+  themes: z.array(z.object({
+    id: z.string(), label: z.string(),
+    colors: z.object({
+      accent: z.string(), background: z.string(), text: z.string(), surface: z.string(),
+      editor: z.record(z.string(), z.string()).default({}),
+    }),
+  })),
+  snippets: z.array(z.object({
+    language: z.string(),
+    items: z.array(z.object({
+      prefix: z.string(), label: z.string().nullable().default(null),
+      body: z.string(), description: z.string().nullable().default(null),
+    })),
+  })),
+  languages: z.array(z.object({ id: z.string(), extensions: z.array(z.string()) })),
+  error: z.string().nullable(),
+});
+export type ExtensionInfo = z.infer<typeof ExtensionInfoSchema>;
