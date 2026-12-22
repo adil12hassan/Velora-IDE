@@ -77,9 +77,12 @@ Everything in this list is real. Anything that isn't built yet is labelled
 - **Command palette and quick open** - `Ctrl+K` for commands, `Ctrl+P` for
   files, `Tab` to switch between them. Fuzzy matching favours file names and
   word starts, so a few letters are usually enough.
-- **Project search in Rust** (`Ctrl+Shift+F`), with case sensitivity, matches
-  grouped by file, real timings, and a click that lands you on the exact line
-  and column.
+- **Find and replace, in the file and across the project.** `Ctrl+F` and
+  `Ctrl+H` open Monaco's find widget in the current file. `Ctrl+Shift+F`
+  searches the whole project in Rust - case, whole word and regex, every
+  match grouped by file - and replace shows exactly how many replacements
+  in how many files before writing, lets each file be left out, writes
+  atomically, and never touches a file with unsaved changes.
 - **A real terminal** (`Ctrl+\``). A proper pseudo-terminal in Rust - ConPTY on
   Windows, PowerShell by default, your project as the working directory - with
   sessions as pills, colours intact, and shells that keep running while the
@@ -125,8 +128,7 @@ Everything in this list is real. Anything that isn't built yet is labelled
 Extensions are the next big step, along with proper C++ configuration
 (include paths, build tasks, a debugger). Also coming: language servers for
 real diagnostics and go-to-definition, GitHub sign-in and pull requests, file
-watching so the tree refreshes itself, split editing, and find-and-replace
-across a project.
+watching so the tree refreshes itself, split editing.
 
 ## Keyboard
 
@@ -134,7 +136,8 @@ across a project.
 | --- | --- |
 | `Ctrl+K` / `Ctrl+Shift+P` | Command palette |
 | `Ctrl+P` | Open a file by name |
-| `Ctrl+Shift+F` | Search the project |
+| `Ctrl+F` / `Ctrl+H` | Find / replace in this file |
+| `Ctrl+Shift+F` | Search and replace across the project |
 | `Ctrl+S` | Save |
 | `Ctrl+W` | Close the document |
 | `Ctrl+B` | Hide or show the project card |

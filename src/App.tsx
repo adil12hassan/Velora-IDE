@@ -112,6 +112,7 @@ import type {
   LogEntry,
   LogKind,
   OpenDocument,
+  ReplaceResult,
   RecentProject,
   Settings,
   SideView,
@@ -648,6 +649,41 @@ export default function App() {
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [checkOpenFiles]);
+
+
+  // Project-wide replace rewrote files on disk. Open documents that were
+  // clean follow the disk; dirty ones were skipped by the core and their
+  // buffers are untouched, exactly as promised in the panel.
+  const onReplaced = useCallback(
+    async (result: ReplaceResult) => {
+      const currentWorkspace = workspaceRef.current;
+      if (!currentWorkspace || result.changed.length === 0) return;
+      for (const changed of result.changed) {
+        const doc = documentsRef.current.find((item) => item.path === changed.path);
+        if (!doc || doc.dirty || doc.kind === "image") continue;
+        try {
+          const fresh = await readFile(currentWorkspace.path, doc.path);
+          setDocumentText(doc.path, fresh.content);
+          if (editorRef.current && activePath === doc.path) {
+            const view = editorRef.current.saveViewState();
+            editorRef.current.getModel()?.setValue(fresh.content);
+            if (view) editorRef.current.restoreViewState(view);
+          }
+          setDocuments((items) =>
+            items.map((item) =>
+              item.path === doc.path
+                ? { ...item, size: fresh.size, modifiedMs: fresh.modifiedMs, lineEnding: fresh.lineEnding, saveState: undefined }
+                : item,
+            ),
+          );
+        } catch (cause) {
+          log("warn", `${doc.name} was replaced on disk but could not be re-read: ${describeError(cause)}`);
+        }
+      }
+      void refreshGit(currentWorkspace.path, true);
+    },
+    [activePath, log, refreshGit],
+  );
 
   // Live files — SVGs and images — refresh themselves when another tool
   // changes them on disk. The Rust watcher polls only those paths,
@@ -1237,6 +1273,42 @@ export default function App() {
     [active],
   );
 
+
+  // In-file find and replace is Monaco's own widget - match count, next
+  // and previous, replace one and all, case, whole word and regex -
+  // wired to the shortcuts people already know and made discoverable in
+  // the command palette instead of rebuilt worse.
+  const openFindInFile = useCallback(
+    (replace: boolean) => {
+      const doc = documentsRef.current.find((item) => item.path === activePath);
+      if (!doc || doc.kind === "image") {
+        notify("info", "Open a text file first, then find works inside it.");
+        return;
+      }
+      // A preview-only sheet has no editor to search; step back to the
+      // source first, then open the widget once Monaco is standing there.
+      if (isLicenseFile(doc.name)) {
+        setLicenseModes((current) => ({ ...current, [doc.path]: "source" }));
+      } else if (["md", "markdown", "mdx"].includes(extensionOf(doc.name))) {
+        setMarkdownModes((current) => ({ ...current, [doc.path]: "source" }));
+      } else if (extensionOf(doc.name) === "svg") {
+        setSvgModes((current) => ({ ...current, [doc.path]: "source" }));
+      }
+      setDiffView(null);
+      window.setTimeout(() => {
+        const editor = editorRef.current;
+        if (!editor) return;
+        editor.focus();
+        const action = editor.getAction(
+          replace ? "editor.action.startFindReplaceAction" : "actions.find",
+        );
+        if (action) void action.run();
+        else notify("info", "Find is not available in this view yet.");
+      }, 90);
+    },
+    [activePath, notify],
+  );
+
   // --- Keyboard -------------------------------------------------------
 
   const shortcutRef = useRef<(event: KeyboardEvent) => void>(() => { });
@@ -1306,6 +1378,8 @@ export default function App() {
         setShowProject(true);
         setSideView("search");
       });
+    else if (key === "f" && !event.shiftKey) take(() => openFindInFile(false));
+    else if (key === "h") take(() => openFindInFile(true));
     else if (key === ",") take(() => setShowSettings(true));
     else if (key === "w")
       take(() => {
@@ -1405,6 +1479,36 @@ export default function App() {
       label: "Search the whole project",
       hint: "Runs natively in Rust",
       keys: ["Ctrl", "â‡§", "F"],
+      icon: <Search size={15} />,
+      disabled: !workspace,
+      run: () => {
+        setShowProject(true);
+        setSideView("search");
+      },
+    },
+    {
+      id: "find-in-file",
+      label: "Find in this file",
+      hint: "Monaco find, with match count and next/previous",
+      keys: ["Ctrl", "F"],
+      icon: <Search size={15} />,
+      disabled: !active || active.kind === "image",
+      run: () => openFindInFile(false),
+    },
+    {
+      id: "replace-in-file",
+      label: "Replace in this file",
+      hint: "Replace one or all, case, whole word, regex",
+      keys: ["Ctrl", "H"],
+      icon: <Search size={15} />,
+      disabled: !active || active.kind === "image",
+      run: () => openFindInFile(true),
+    },
+    {
+      id: "replace-in-project",
+      label: "Find and replace in the whole project",
+      hint: "Every match, grouped by file, confirmed before writing",
+      keys: ["Ctrl", "\u21e7", "F"],
       icon: <Search size={15} />,
       disabled: !workspace,
       run: () => {
@@ -1931,7 +2035,11 @@ export default function App() {
                   <SearchPanel
                     root={workspace.path}
                     active={sideView === "search"}
+                    dirtyPaths={dirtyDocuments
+                      .filter((doc) => doc.source === "disk")
+                      .map((doc) => doc.path)}
                     onOpenAt={(path, line, column) => void openFile(path, line, column)}
+                    onReplaced={(result) => void onReplaced(result)}
                     onLog={log}
                   />
                 </div>

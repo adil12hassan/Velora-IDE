@@ -35,6 +35,9 @@ getrandom = "0.4"
 # GitHub sign-in: the token lives in the OS credential store, and the
 # device flow talks HTTPS to github.com / api.github.com only.
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
+# Find and replace across the project. The regex engine runs in linear
+# time, so a careless pattern cannot hang the studio.
+regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

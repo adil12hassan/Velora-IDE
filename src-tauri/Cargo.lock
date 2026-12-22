@@ -3832,6 +3832,7 @@ dependencies = [
  "getrandom 0.4.4",
  "keyring",
  "portable-pty",
+ "regex",
  "reqwest 0.12.28",
  "serde",
  "serde_json",

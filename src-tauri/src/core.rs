@@ -143,15 +143,51 @@ pub struct SearchHit {
     pub path: String,
     pub line: usize,
     pub column: usize,
+    /// Match length in characters, so the interface can highlight it.
+    pub length: usize,
     pub preview: String,
+    /// Where the match starts inside `preview`, in characters, 1-based.
+    pub preview_column: usize,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchResult {
     pub hits: Vec<SearchHit>,
+    /// Every match found, even past the display cap in `hits`.
+    pub total_matches: usize,
+    pub matching_files: usize,
     pub files_searched: usize,
     pub truncated: bool,
+    pub elapsed_ms: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReplacedFile {
+    pub path: String,
+    pub replacements: usize,
+    pub size: u64,
+    pub modified_ms: Option<u64>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReplaceError {
+    pub path: String,
+    pub message: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReplaceResult {
+    pub files_changed: usize,
+    pub replacements: usize,
+    pub changed: Vec<ReplacedFile>,
+    /// Files left alone on purpose (open with unsaved changes), named
+    /// so the interface can say exactly what was skipped and why.
+    pub skipped: Vec<String>,
+    pub errors: Vec<ReplaceError>,
     pub elapsed_ms: u64,
 }
 
@@ -1090,15 +1126,19 @@ fn collect_files(nodes: &[FileNode], out: &mut Vec<String>) {
 }
 
 /// A readable window around a match, rather than the first 240 characters
-/// of a very long line that may not contain the match at all.
-fn preview_around(line: &str, match_column: usize) -> String {
+/// of a very long line that may not contain the match at all. Also returns
+/// where the match starts inside the preview, in characters, 1-based.
+fn preview_around(line: &str, match_column: usize) -> (String, usize) {
     let trimmed = line.trim();
     let characters: Vec<char> = trimmed.chars().collect();
+    let leading = line.chars().count() - line.trim_start().chars().count();
+    let centre = match_column
+        .saturating_sub(1)
+        .saturating_sub(leading)
+        .min(characters.len());
     if characters.len() <= 200 {
-        return trimmed.to_string();
+        return (trimmed.to_string(), centre + 1);
     }
-    let leading = line.len() - line.trim_start().len();
-    let centre = match_column.saturating_sub(leading).min(characters.len());
     let start = centre.saturating_sub(60);
     let end = (start + 200).min(characters.len());
     let mut preview: String = characters[start..end].iter().collect();
@@ -1108,69 +1148,217 @@ fn preview_around(line: &str, match_column: usize) -> String {
     if end < characters.len() {
         preview.push('…');
     }
-    preview
+    (preview, centre - start + 1 + usize::from(start > 0))
 }
 
-/// The byte offset of a match in one line, without allocating a copy of
-/// the line to look at. The old search lowercased every line of every
-/// file even when nothing matched, which was most of its cost after the
-/// scan itself.
-///
-/// An ASCII query can be matched on raw bytes even inside UTF-8 text,
-/// because no continuation byte ever looks like ASCII. A query with real
-/// Unicode in it keeps the careful lowercasing path.
-fn find_in_line(line: &str, query: &str, lowered: &str, case_sensitive: bool) -> Option<usize> {
+/// How a search query matches. Literal queries keep the fast byte path;
+/// whole-word and regular expressions go through the `regex` crate,
+/// whose engine runs in linear time, so a hostile or careless pattern
+/// cannot hang the studio the way a backtracking engine could.
+enum Matcher {
+    Literal {
+        query: String,
+        case_sensitive: bool,
+        whole_word: bool,
+    },
+    Regex {
+        pattern: regex::Regex,
+        /// True when the person typed a regex, so `$1` in the
+        /// replacement means a capture group. For a literal query the
+        /// replacement is plain text, dollar signs included.
+        expand_replacement: bool,
+    },
+}
+
+impl Matcher {
+    fn build(
+        query: &str,
+        case_sensitive: bool,
+        whole_word: bool,
+        use_regex: bool,
+    ) -> Result<Self, String> {
+        if query.is_empty() {
+            return Err("Type something to search for.".to_string());
+        }
+        if query.chars().count() > 200 {
+            return Err("That search is too long. Two hundred characters is plenty.".to_string());
+        }
+        // A literal query with real Unicode in it, matched without case,
+        // goes through the regex engine too: lowercasing text by hand can
+        // change byte lengths and report matches at wrong columns.
+        let literal_is_safe = !use_regex && (case_sensitive || query.is_ascii());
+        if literal_is_safe {
+            return Ok(Self::Literal {
+                query: query.to_string(),
+                case_sensitive,
+                whole_word,
+            });
+        }
+        let body = if use_regex {
+            query.to_string()
+        } else {
+            regex::escape(query)
+        };
+        let body = if whole_word {
+            format!(r"\b(?:{body})\b")
+        } else {
+            body
+        };
+        let pattern = regex::RegexBuilder::new(&body)
+            .case_insensitive(!case_sensitive)
+            .multi_line(true)
+            .size_limit(1024 * 1024)
+            .build()
+            .map_err(|error| {
+                let detail = error.to_string();
+                let first = detail.lines().next().unwrap_or("invalid pattern");
+                format!("That regular expression does not work: {first}")
+            })?;
+        Ok(Self::Regex {
+            pattern,
+            expand_replacement: use_regex,
+        })
+    }
+
+    /// Every non-empty match in `text`, as byte ranges. Zero-width regex
+    /// matches are skipped: replacing them would insert text between
+    /// every character, which is never what a person meant.
+    fn matches(&self, text: &str) -> Vec<(usize, usize)> {
+        match self {
+            Self::Regex { pattern, .. } => pattern
+                .find_iter(text)
+                .filter(|found| found.start() < found.end())
+                .map(|found| (found.start(), found.end()))
+                .collect(),
+            Self::Literal {
+                query,
+                case_sensitive,
+                whole_word,
+            } => {
+                let mut found = Vec::new();
+                let mut from = 0_usize;
+                while from < text.len() {
+                    let Some(at) = find_literal(text, query, *case_sensitive, from) else {
+                        break;
+                    };
+                    let end = at + query.len();
+                    if !whole_word || is_whole_word(text, at, end, query) {
+                        found.push((at, end));
+                        from = end;
+                    } else {
+                        // Step one character past this candidate and keep
+                        // looking; the next match may still be whole.
+                        from = at + text[at..].chars().next().map_or(1, char::len_utf8);
+                    }
+                }
+                found
+            }
+        }
+    }
+
+    /// `text` with every match replaced, and how many there were.
+    fn replace_all(&self, text: &str, replacement: &str) -> (String, usize) {
+        match self {
+            Self::Regex {
+                pattern,
+                expand_replacement: true,
+            } => {
+                let mut out = String::with_capacity(text.len());
+                let mut last = 0_usize;
+                let mut count = 0_usize;
+                for captures in pattern.captures_iter(text) {
+                    let whole = captures.get(0).expect("group 0 always exists");
+                    if whole.start() == whole.end() {
+                        continue;
+                    }
+                    out.push_str(&text[last..whole.start()]);
+                    captures.expand(replacement, &mut out);
+                    last = whole.end();
+                    count += 1;
+                }
+                out.push_str(&text[last..]);
+                (out, count)
+            }
+            _ => {
+                let ranges = self.matches(text);
+                if ranges.is_empty() {
+                    return (text.to_string(), 0);
+                }
+                let mut out = String::with_capacity(text.len());
+                let mut last = 0_usize;
+                for (start, end) in &ranges {
+                    out.push_str(&text[last..*start]);
+                    out.push_str(replacement);
+                    last = *end;
+                }
+                out.push_str(&text[last..]);
+                (out, ranges.len())
+            }
+        }
+    }
+}
+
+/// The byte offset of a literal match at or after `from`, without
+/// allocating a copy of the text to look at. An ASCII query can be
+/// matched on raw bytes even inside UTF-8 text, because no continuation
+/// byte ever looks like ASCII.
+fn find_literal(text: &str, query: &str, case_sensitive: bool, from: usize) -> Option<usize> {
     if case_sensitive {
-        return line.find(query);
+        return text[from..].find(query).map(|at| at + from);
     }
-    if !query.is_ascii() {
-        // Lowercasing can change byte lengths, so the offset found in
-        // the lowered line is only trusted when it lands on a character
-        // boundary of the original; otherwise the match is skipped
-        // rather than reported at a wrong column.
-        let haystack = line.to_lowercase();
-        let found = haystack.find(lowered)?;
-        return line.is_char_boundary(found).then_some(found);
-    }
-    let (haystack, needle) = (line.as_bytes(), query.as_bytes());
+    let (haystack, needle) = (text.as_bytes(), query.as_bytes());
     if needle.is_empty() || needle.len() > haystack.len() {
         return None;
     }
     let first = needle[0].to_ascii_lowercase();
-    haystack
+    haystack[from..]
         .iter()
         .enumerate()
         .filter(|(_, byte)| byte.to_ascii_lowercase() == first)
-        .map(|(index, _)| index)
+        .map(|(index, _)| index + from)
         .find(|&index| {
             haystack.len() - index >= needle.len()
                 && haystack[index..index + needle.len()].eq_ignore_ascii_case(needle)
         })
 }
 
+/// Whole word, the way a person means it: the characters touching the
+/// match must not continue a word. Only the sides where the query itself
+/// starts or ends with a word character are checked, so searching whole
+/// word for `.env` still finds it after a slash.
+fn is_whole_word(text: &str, start: usize, end: usize, query: &str) -> bool {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let first_is_word = query.chars().next().is_some_and(word);
+    let last_is_word = query.chars().last().is_some_and(word);
+    let before_ok = !first_is_word || text[..start].chars().last().is_none_or(|c| !word(c));
+    let after_ok = !last_is_word || text[end..].chars().next().is_none_or(|c| !word(c));
+    before_ok && after_ok
+}
+
+/// Counting stops here even though searching does not need the hits:
+/// a number past this is "a lot, narrow it down" either way, and the
+/// replace path recounts for real before it writes anything.
+const MAX_COUNTED_MATCHES: usize = 100_000;
+
 pub fn search_workspace(
     root: &str,
     query: &str,
     case_sensitive: bool,
+    whole_word: bool,
+    use_regex: bool,
 ) -> Result<SearchResult, String> {
-    let query = query.trim();
-    if query.is_empty() {
-        return Err("Type something to search for.".to_string());
-    }
-    if query.chars().count() > 200 {
-        return Err("That search is too long. Two hundred characters is plenty.".to_string());
-    }
+    let matcher = Matcher::build(query, case_sensitive, whole_word, use_regex)?;
     let started = Instant::now();
     let workspace = open_workspace(root)?;
     let mut files = Vec::new();
     collect_files(&workspace.tree, &mut files);
 
-    let lowered = query.to_lowercase();
     let mut hits = Vec::new();
+    let mut total_matches = 0_usize;
+    let mut matching_files = 0_usize;
     let mut files_searched = 0_usize;
-    let mut truncated = false;
 
-    'files: for path in &files {
+    for path in &files {
         let Ok(metadata) = fs::metadata(path) else {
             continue;
         };
@@ -1188,30 +1376,228 @@ pub fn search_workspace(
         };
         files_searched += 1;
 
+        let mut file_matches = 0_usize;
         for (index, line) in content.lines().enumerate() {
-            let Some(found) = find_in_line(line, query, &lowered, case_sensitive) else {
-                continue;
-            };
-            // Columns are counted in characters, the way the editor counts
-            // them, not in bytes.
-            let column = line[..found].chars().count() + 1;
-            hits.push(SearchHit {
-                path: path.clone(),
-                line: index + 1,
-                column,
-                preview: preview_around(line, column),
-            });
-            if hits.len() >= MAX_SEARCH_HITS {
-                truncated = true;
-                break 'files;
+            for (start, end) in matcher.matches(line) {
+                file_matches += 1;
+                total_matches += 1;
+                if hits.len() < MAX_SEARCH_HITS {
+                    // Columns are counted in characters, the way the
+                    // editor counts them, not in bytes.
+                    let column = line[..start].chars().count() + 1;
+                    let (preview, preview_column) = preview_around(line, column);
+                    hits.push(SearchHit {
+                        path: path.clone(),
+                        line: index + 1,
+                        column,
+                        length: line[start..end].chars().count(),
+                        preview,
+                        preview_column,
+                    });
+                }
+                if total_matches >= MAX_COUNTED_MATCHES {
+                    break;
+                }
             }
+            if total_matches >= MAX_COUNTED_MATCHES {
+                break;
+            }
+        }
+        if file_matches > 0 {
+            matching_files += 1;
+        }
+        if total_matches >= MAX_COUNTED_MATCHES {
+            break;
         }
     }
 
     Ok(SearchResult {
+        truncated: total_matches > hits.len(),
         hits,
+        total_matches,
+        matching_files,
         files_searched,
-        truncated,
+        elapsed_ms: started.elapsed().as_millis() as u64,
+    })
+}
+
+/// Replace across the project, in the files the person chose.
+///
+/// The search results are only a preview; this recounts from disk before
+/// writing, so a file that changed since the search gets the truth, not
+/// a stale plan. Writes are atomic with the same changed-underneath
+/// check as a normal save, binary and oversized files are refused by
+/// name, and files open with unsaved changes are skipped untouched -
+/// the interface names them, and their buffers stay exactly as they are.
+#[allow(clippy::too_many_arguments)]
+pub fn replace_workspace(
+    root: &str,
+    query: &str,
+    replacement: &str,
+    case_sensitive: bool,
+    whole_word: bool,
+    use_regex: bool,
+    paths: &[String],
+    all_files: bool,
+    exclude_paths: &[String],
+) -> Result<ReplaceResult, String> {
+    let matcher = Matcher::build(query, case_sensitive, whole_word, use_regex)?;
+    if replacement.chars().count() > 10_000 {
+        return Err(
+            "That replacement is longer than Velora will write everywhere at once.".to_string(),
+        );
+    }
+    let started = Instant::now();
+    let canonical = canonical_root(root)?;
+
+    let mut candidates: Vec<String> = Vec::new();
+    if all_files {
+        let workspace = open_workspace(root)?;
+        collect_files(&workspace.tree, &mut candidates);
+    } else {
+        if paths.len() > 2_000 {
+            return Err(
+                "That is more files than Velora will rewrite in one go. Narrow the search first."
+                    .to_string(),
+            );
+        }
+        let mut seen = HashSet::new();
+        for path in paths {
+            if seen.insert(path.clone()) {
+                candidates.push(path.clone());
+            }
+        }
+    }
+
+    // Excluded files are compared by canonical path where possible, so
+    // the same file spelled two ways is still protected.
+    let excluded: HashSet<PathBuf> = exclude_paths
+        .iter()
+        .filter_map(|path| fs::canonicalize(path).ok())
+        .collect();
+    let excluded_names: HashSet<&str> = exclude_paths.iter().map(String::as_str).collect();
+
+    let mut changed = Vec::new();
+    let mut skipped = Vec::new();
+    let mut errors = Vec::new();
+    let mut replacements = 0_usize;
+
+    for path in &candidates {
+        let target = match resolve_inside(root, path) {
+            Ok(target) if target.starts_with(&canonical) => target,
+            _ => {
+                if errors.len() < 100 {
+                    errors.push(ReplaceError {
+                        path: path.clone(),
+                        message: "Outside the open project, or no longer there. Left alone."
+                            .to_string(),
+                    });
+                }
+                continue;
+            }
+        };
+        let is_excluded = excluded.contains(&target) || excluded_names.contains(path.as_str());
+        let fail = |errors: &mut Vec<ReplaceError>, message: String| {
+            if errors.len() < 100 {
+                errors.push(ReplaceError {
+                    path: path.clone(),
+                    message,
+                });
+            }
+        };
+        let metadata = match fs::metadata(&target) {
+            Ok(metadata) if metadata.is_file() => metadata,
+            _ => {
+                fail(&mut errors, "Not a file any more. Left alone.".to_string());
+                continue;
+            }
+        };
+        if metadata.len() > MAX_SEARCH_FILE_BYTES {
+            // Only worth naming when the person picked the file; in an
+            // all-files sweep, big files are simply not search territory.
+            if !all_files {
+                fail(
+                    &mut errors,
+                    format!(
+                        "Larger than {} MB, so Velora left it alone.",
+                        MAX_SEARCH_FILE_BYTES / (1024 * 1024)
+                    ),
+                );
+            }
+            continue;
+        }
+        let bytes = match fs::read(&target) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                fail(&mut errors, format!("Could not be read: {error}"));
+                continue;
+            }
+        };
+        if looks_binary(&bytes) {
+            if !all_files {
+                fail(
+                    &mut errors,
+                    "Looks binary, so Velora left it alone.".to_string(),
+                );
+            }
+            continue;
+        }
+        let content = match String::from_utf8(bytes) {
+            Ok(content) => content,
+            Err(_) => {
+                if !all_files {
+                    fail(
+                        &mut errors,
+                        "Not valid UTF-8, so Velora left it alone.".to_string(),
+                    );
+                }
+                continue;
+            }
+        };
+        let (next, count) = matcher.replace_all(&content, replacement);
+        if count == 0 {
+            continue;
+        }
+        if is_excluded {
+            skipped.push(path.clone());
+            continue;
+        }
+        if next.len() as u64 > MAX_FILE_BYTES {
+            fail(
+                &mut errors,
+                "Replacing would grow it past Velora's 5 MB editing limit, so it was left alone."
+                    .to_string(),
+            );
+            continue;
+        }
+        if metadata.permissions().readonly() {
+            fail(
+                &mut errors,
+                "This file is read-only, so Velora cannot rewrite it.".to_string(),
+            );
+            continue;
+        }
+        let expected = Some((metadata.len(), metadata_modified_ms(&metadata)));
+        if let Err(error) = atomic_write(&target, next.as_bytes(), expected) {
+            fail(&mut errors, error);
+            continue;
+        }
+        let after = fs::metadata(&target).ok();
+        replacements += count;
+        changed.push(ReplacedFile {
+            path: path.clone(),
+            replacements: count,
+            size: after.as_ref().map_or(next.len() as u64, fs::Metadata::len),
+            modified_ms: after.as_ref().and_then(metadata_modified_ms),
+        });
+    }
+
+    Ok(ReplaceResult {
+        files_changed: changed.len(),
+        replacements,
+        changed,
+        skipped,
+        errors,
         elapsed_ms: started.elapsed().as_millis() as u64,
     })
 }
@@ -1435,15 +1821,17 @@ pub(crate) mod tests {
         project.write("src/b.ts", "nothing here\n".as_bytes());
         project.write("node_modules/x.js", "velora\n".as_bytes());
 
-        let result = search_workspace(&project.root(), "velora", false).expect("search");
+        let result =
+            search_workspace(&project.root(), "velora", false, false, false).expect("search");
         assert_eq!(result.hits.len(), 2);
         assert_eq!(result.files_searched, 2);
         assert_eq!(result.hits[0].line, 1);
         assert_eq!(result.hits[0].column, 7);
 
-        let sensitive = search_workspace(&project.root(), "Velora", true).expect("search");
+        let sensitive =
+            search_workspace(&project.root(), "Velora", true, false, false).expect("search");
         assert_eq!(sensitive.hits.len(), 1);
-        assert!(search_workspace(&project.root(), "   ", false).is_err());
+        assert!(search_workspace(&project.root(), "", false, false, false).is_err());
     }
 
     #[test]
@@ -1554,10 +1942,149 @@ pub(crate) mod tests {
     fn search_columns_survive_unicode_before_the_match() {
         let project = TempProject::new();
         project.write("a.ts", "// héllo VELORA here\n".as_bytes());
-        let result = search_workspace(&project.root(), "velora", false).expect("search");
+        let result =
+            search_workspace(&project.root(), "velora", false, false, false).expect("search");
         assert_eq!(result.hits.len(), 1);
         assert_eq!(result.hits[0].column, 10);
     }
+
+    #[test]
+    fn search_counts_every_match_not_just_every_line() {
+        let project = TempProject::new();
+        project.write("a.md", "one — two — three\n".as_bytes());
+        let result = search_workspace(&project.root(), "—", false, false, false).expect("search");
+        assert_eq!(result.total_matches, 2);
+        assert_eq!(result.hits.len(), 2);
+        assert_eq!(result.matching_files, 1);
+        assert_eq!(result.hits[1].column, 11);
+    }
+
+    #[test]
+    fn whole_word_and_regex_search_mean_what_they_say() {
+        let project = TempProject::new();
+        project.write("a.ts", b"cat scatter cat-like CAT\n");
+        let whole = search_workspace(&project.root(), "cat", false, true, false).expect("whole");
+        assert_eq!(whole.total_matches, 3);
+        let sensitive = search_workspace(&project.root(), "cat", true, true, false).expect("case");
+        assert_eq!(sensitive.total_matches, 2);
+        let regex = search_workspace(&project.root(), r"c.t", false, false, true).expect("regex");
+        assert_eq!(regex.total_matches, 4);
+        assert!(search_workspace(&project.root(), "(", false, false, true).is_err());
+    }
+
+    #[test]
+    fn replace_all_rewrites_chosen_files_atomically() {
+        let project = TempProject::new();
+        let a = project.write("a.md", "one — two —\n".as_bytes());
+        let b = project.write("b.md", "keep — this\n".as_bytes());
+        let result = replace_workspace(
+            &project.root(),
+            "—",
+            "-",
+            false,
+            false,
+            false,
+            &[a.to_string_lossy().into_owned()],
+            false,
+            &[],
+        )
+        .expect("replace");
+        assert_eq!(result.replacements, 2);
+        assert_eq!(result.files_changed, 1);
+        assert_eq!(fs::read_to_string(&a).expect("a"), "one - two -\n");
+        assert_eq!(fs::read_to_string(&b).expect("b"), "keep — this\n");
+    }
+
+    #[test]
+    fn replace_skips_excluded_and_binary_and_reports_errors() {
+        let project = TempProject::new();
+        let dirty = project.write("dirty.md", "a — b\n".as_bytes());
+        let clean = project.write("clean.md", "a — b\n".as_bytes());
+        let binary = project.write("logo.png", &[0x89, b'P', 0, 0xe2, 0x80, 0x94]);
+        let paths: Vec<String> = [&dirty, &clean, &binary]
+            .iter()
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect();
+        let result = replace_workspace(
+            &project.root(),
+            "—",
+            "-",
+            false,
+            false,
+            false,
+            &paths,
+            false,
+            &[dirty.to_string_lossy().into_owned()],
+        )
+        .expect("replace");
+        assert_eq!(result.replacements, 1);
+        assert_eq!(result.skipped.len(), 1);
+        assert_eq!(result.errors.len(), 1);
+        assert_eq!(fs::read_to_string(&dirty).expect("dirty"), "a — b\n");
+        assert_eq!(fs::read_to_string(&clean).expect("clean"), "a - b\n");
+    }
+
+    #[test]
+    fn regex_replace_expands_groups_but_literal_does_not() {
+        let project = TempProject::new();
+        let a = project.write("a.txt", b"version 12 and version 3\n");
+        let result = replace_workspace(
+            &project.root(),
+            r"version (\d+)",
+            "v$1",
+            false,
+            false,
+            true,
+            &[a.to_string_lossy().into_owned()],
+            false,
+            &[],
+        )
+        .expect("regex replace");
+        assert_eq!(result.replacements, 2);
+        assert_eq!(fs::read_to_string(&a).expect("a"), "v12 and v3\n");
+
+        let b = project.write("b.txt", b"price $5 and $5\n");
+        replace_workspace(
+            &project.root(),
+            "$5",
+            "$$6",
+            false,
+            false,
+            false,
+            &[b.to_string_lossy().into_owned()],
+            false,
+            &[],
+        )
+        .expect("literal replace");
+        assert_eq!(fs::read_to_string(&b).expect("b"), "price $$6 and $$6\n");
+    }
+
+    #[test]
+    fn replace_all_files_respects_gitignore() {
+        let project = TempProject::new();
+        project.write(".gitignore", b"ignored.md\n");
+        project.write("ignored.md", "a — b\n".as_bytes());
+        let kept = project.write("kept.md", "a — b\n".as_bytes());
+        let result = replace_workspace(
+            &project.root(),
+            "—",
+            "-",
+            false,
+            false,
+            false,
+            &[],
+            true,
+            &[],
+        )
+        .expect("replace all");
+        assert_eq!(result.replacements, 1);
+        assert_eq!(fs::read_to_string(&kept).expect("kept"), "a - b\n");
+        assert_eq!(
+            fs::read_to_string(project.0.join("ignored.md")).expect("ignored"),
+            "a — b\n"
+        );
+    }
+
     #[test]
     fn images_are_read_for_display_and_text_files_are_refused() {
         let project = TempProject::new();

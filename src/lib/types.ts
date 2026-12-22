@@ -72,17 +72,36 @@ export const SearchHitSchema = z.object({
   path: z.string(),
   line: z.number().int().positive(),
   column: z.number().int().positive(),
+  length: z.number().int().positive(),
   preview: z.string(),
+  previewColumn: z.number().int().positive(),
 });
 export type SearchHit = z.infer<typeof SearchHitSchema>;
 
 export const SearchResultSchema = z.object({
   hits: z.array(SearchHitSchema),
+  totalMatches: z.number().int().nonnegative(),
+  matchingFiles: z.number().int().nonnegative(),
   filesSearched: z.number().int().nonnegative(),
   truncated: z.boolean(),
   elapsedMs: z.number().nonnegative(),
 });
 export type SearchResult = z.infer<typeof SearchResultSchema>;
+
+export const ReplaceResultSchema = z.object({
+  filesChanged: z.number().int().nonnegative(),
+  replacements: z.number().int().nonnegative(),
+  changed: z.array(z.object({
+    path: z.string(),
+    replacements: z.number().int().positive(),
+    size: z.number().nonnegative(),
+    modifiedMs: z.number().nullable(),
+  })),
+  skipped: z.array(z.string()),
+  errors: z.array(z.object({ path: z.string(), message: z.string() })),
+  elapsedMs: z.number().nonnegative(),
+});
+export type ReplaceResult = z.infer<typeof ReplaceResultSchema>;
 
 export const GitEntrySchema = z.object({
   /** Porcelain v1 XY code, exactly as git printed it. */

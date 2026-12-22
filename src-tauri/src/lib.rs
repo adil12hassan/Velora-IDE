@@ -20,8 +20,8 @@ mod watcher;
 
 use auth::{Auth, AuthState, DevicePoll, DeviceStart};
 use core::{
-    CoreInfo, FileBaseline, FileContent, ImageContent, SavedFile, SearchResult, Workspace,
-    WriteOutcome,
+    CoreInfo, FileBaseline, FileContent, ImageContent, ReplaceResult, SavedFile, SearchResult,
+    Workspace, WriteOutcome,
 };
 use git::{GitCommitInfo, GitDiff, GitIdentity, GitOutput, GitStatus};
 use preview::{Preview, PreviewRequestLog, PreviewServer};
@@ -174,8 +174,36 @@ async fn search_workspace(
     root: String,
     query: String,
     case_sensitive: bool,
+    whole_word: bool,
+    use_regex: bool,
 ) -> Result<SearchResult, String> {
-    core::search_workspace(&root, &query, case_sensitive)
+    core::search_workspace(&root, &query, case_sensitive, whole_word, use_regex)
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn replace_workspace(
+    root: String,
+    query: String,
+    replacement: String,
+    case_sensitive: bool,
+    whole_word: bool,
+    use_regex: bool,
+    paths: Vec<String>,
+    all_files: bool,
+    exclude_paths: Vec<String>,
+) -> Result<ReplaceResult, String> {
+    core::replace_workspace(
+        &root,
+        &query,
+        &replacement,
+        case_sensitive,
+        whole_word,
+        use_regex,
+        &paths,
+        all_files,
+        &exclude_paths,
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -551,6 +579,7 @@ pub fn run() {
             rename_entry,
             delete_entry,
             search_workspace,
+            replace_workspace,
             auth_state,
             auth_device_start,
             auth_device_poll,

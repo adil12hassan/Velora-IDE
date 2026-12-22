@@ -11,6 +11,15 @@ development releases as well as the original release history.
 
 ### Added
 
+- Find and replace like VS Code. In the current file, `Ctrl+F` and
+  `Ctrl+H` open Monaco's widget with match count, next/previous, replace
+  one and all, case, whole word and regex. Across the project
+  (`Ctrl+Shift+F`), search counts every match grouped by file, and
+  replace previews how many replacements in how many files, lets each
+  file be included or left out, confirms before writing, writes
+  atomically, skips binary and gitignored files, and never touches a
+  file open with unsaved changes - those are named and skipped.
+
 - GitHub sign-in like VS Code, through GitHub's OAuth device flow: a
   code in Velora, approved at github.com/login/device, no password in
   the app and no client secret. The token lives in the operating

@@ -18,6 +18,7 @@ import {
   RunPlanSchema,
   SavedFileSchema,
   SearchResultSchema,
+  ReplaceResultSchema,
   TerminalSessionSchema,
   WriteOutcomeSchema,
   FileBaselineSchema,
@@ -39,6 +40,7 @@ import {
   type RunPlan,
   type SavedFile,
   type SearchResult,
+  type ReplaceResult,
   type TerminalSessionInfo,
   type Workspace,
   type WriteOutcome,
@@ -135,15 +137,37 @@ export function createEntry(
   );
 }
 
+export interface SearchOptions {
+  caseSensitive: boolean;
+  wholeWord: boolean;
+  useRegex: boolean;
+}
+
 export function searchWorkspace(
   root: string,
   query: string,
-  caseSensitive: boolean,
+  options: SearchOptions,
 ): Promise<SearchResult> {
   return call(
     "search_workspace",
-    { root, query, caseSensitive },
+    { root, query, ...options },
     SearchResultSchema,
+  );
+}
+
+export function replaceWorkspace(
+  root: string,
+  query: string,
+  replacement: string,
+  options: SearchOptions,
+  paths: string[],
+  allFiles: boolean,
+  excludePaths: string[],
+): Promise<ReplaceResult> {
+  return call(
+    "replace_workspace",
+    { root, query, replacement, ...options, paths, allFiles, excludePaths },
+    ReplaceResultSchema,
   );
 }
 
