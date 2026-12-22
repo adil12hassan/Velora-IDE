@@ -257,7 +257,7 @@ export function GitPanel({
 
   if (!status || !status.isRepository) {
     return (
-      <div className="px-5 py-10 text-center">
+      <div className="soft-scroll h-full min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain px-5 py-10 text-center">
         <GitBranch size={22} className="mx-auto text-ink3" />
         <p className="font-display mt-4 text-[17px] text-ink2 italic">
           No repository here.
@@ -468,8 +468,13 @@ export function GitPanel({
     </div>
   );
 
+  /* One scroll container for the whole panel. The auth card, branch
+     card and commit box used to sit fixed above the only scroll area,
+     so the wheel did nothing over most of the panel and at short
+     window heights the scroll area was squeezed to nothing - the
+     section felt scroll-locked. Now everything scrolls together. */
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="soft-scroll h-full min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain">
       <div className="relative px-3.5 pb-3">
         <AuthCard auth={auth} device={device} busy={busy} onSignIn={() => void startSignIn()} onCancel={cancelSignIn} onSignOut={() => void signOut()} authError={authError} onRetryAuth={refreshAuth} />
         <div className="mt-2.5 rounded-3xl border border-line bg-glass-soft p-4">
@@ -672,7 +677,7 @@ export function GitPanel({
         </button>
       </div>
 
-      <div className="soft-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2 pb-3">
+      <div className="px-2 pb-3">
         {status.entries.length === 0 ? (
           <div className="px-4 py-8 text-center">
             <p className="font-display text-[17px] text-ink2 italic">
