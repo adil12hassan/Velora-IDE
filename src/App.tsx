@@ -1675,6 +1675,7 @@ export default function App() {
           command: plan.command,
           label: plan.label,
           cwd: workspace.path,
+          banner: plan.banner,
         });
       } else if (plan.kind === "browser") {
         await previewHtml(doc);

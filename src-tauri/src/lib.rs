@@ -17,6 +17,7 @@ mod git;
 mod preview;
 mod runner;
 mod terminal;
+mod termtint;
 mod watcher;
 
 use auth::{Auth, AuthState, DevicePoll, DeviceStart};

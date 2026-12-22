@@ -20,6 +20,7 @@
 #[cfg(not(windows))]
 use crate::core::hide_console;
 use crate::core::{SavedFile, find_on_path, resolve_inside};
+use crate::termtint::Role;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 #[cfg(not(windows))]
@@ -35,6 +36,10 @@ pub struct RunPlan {
     pub label: String,
     /// Why not, when kind is "unsupported".
     pub message: Option<String>,
+    /// A styled line the terminal shows before the command runs,
+    /// produced by the TermTint Rust port. Display only - it is
+    /// never typed into the shell.
+    pub banner: Option<String>,
 }
 
 /// The shell a command line is being written for. Velora spawns
@@ -104,11 +109,16 @@ impl Shell {
 }
 
 fn terminal(command: String, label: String) -> RunPlan {
+    // The banner is Velora speaking in its own terminal, styled by
+    // the TermTint port's info role. It is written to the terminal
+    // display by the interface, never sent to the shell as input.
+    let banner = Role::Info.render(&format!("- Velora run: {label} -"));
     RunPlan {
         kind: "terminal".to_string(),
         command: Some(command),
         label,
         message: None,
+        banner: Some(banner),
     }
 }
 
@@ -118,6 +128,7 @@ fn unsupported(label: String, message: String) -> RunPlan {
         command: None,
         label,
         message: Some(message),
+        banner: None,
     }
 }
 
@@ -466,6 +477,7 @@ impl Planner<'_> {
                 command: None,
                 label: format!("Open {} in the browser", self.name),
                 message: None,
+                banner: None,
             },
             "" => unsupported(
                 format!("Run {}", self.name),
