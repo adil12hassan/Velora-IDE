@@ -86,6 +86,7 @@ import {
   extensionOf,
   flattenFiles,
   isImageFile,
+  isLicenseFile,
   isInside,
   joinPath,
   languageFor,
@@ -122,6 +123,7 @@ import { GitPanel } from "./components/GitPanel";
 import { Inspector } from "./components/Inspector";
 import { ImagePane } from "./components/ImagePane";
 import { SvgPreview } from "./components/SvgPreview";
+import { LicensePreview } from "./components/LicensePreview";
 import { VeloraMark, Wordmark } from "./components/Logo";
 import {
   ConfirmSheet,
@@ -208,6 +210,7 @@ export default function App() {
   } | null>(null);
   const [markdownModes, setMarkdownModes] = useState<Record<string, MarkdownMode>>({});
   const [svgModes, setSvgModes] = useState<Record<string, MarkdownMode>>({});
+  const [licenseModes, setLicenseModes] = useState<Record<string, MarkdownMode>>({});
   const [focusNonce, setFocusNonce] = useState(0);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -1535,8 +1538,13 @@ export default function App() {
     if (view === "git" && workspace) void refreshGit(workspace.path, true);
   };
 
+  const isLicense = Boolean(active && isLicenseFile(active.name));
+  const licenseMode: MarkdownMode = active
+    ? (licenseModes[active.path] ?? "preview")
+    : "preview";
+  const showingLicense = isLicense && licenseMode !== "source" && !diffView;
   const isMarkdown = Boolean(
-    active && ["md", "markdown", "mdx"].includes(extensionOf(active.name)),
+    active && !isLicense && ["md", "markdown", "mdx"].includes(extensionOf(active.name)),
   );
   const isHtml = Boolean(
     active?.source === "disk" && ["html", "htm"].includes(extensionOf(active.name)),
@@ -2211,6 +2219,24 @@ export default function App() {
                       ))}
                     </span>
                   )}
+                  {isLicense && !diffView && (
+                    <span className="segmented !p-[2px]" role="group" aria-label="Licence view">
+                      {(
+                        [
+                          ["source", "Source", <CodeXml key="i" size={13} />],
+                          ["split", "Split", <Columns2 key="i" size={13} />],
+                          ["preview", "Preview", <Eye key="i" size={13} />],
+                        ] as [MarkdownMode, string, React.ReactNode][]
+                      ).map(([mode, label, icon]) => (
+                        <button key={mode} type="button" data-on={licenseMode === mode}
+                          title={`${label} - the licence preview updates as you edit`}
+                          className="!flex items-center gap-1.5 !px-3 !py-1 !text-[11.5px]"
+                          onClick={() => setLicenseModes((current) => ({ ...current, [active.path]: mode }))}>
+                          {icon}{label}
+                        </button>
+                      ))}
+                    </span>
+                  )}
                   {isHtml && !diffView && (
                     <>
                       <button
@@ -2241,7 +2267,7 @@ export default function App() {
                       </button>
                     </>
                   )}
-                  {active.source === "disk" && active.kind !== "image" && !isMarkdown && !isHtml && !isSvg && !diffView && (
+                  {active.source === "disk" && active.kind !== "image" && !isMarkdown && !isHtml && !isSvg && !isLicense && !diffView && (
                     <button
                       type="button"
                       className="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-[620] text-ink transition-transform duration-150 hover:-translate-y-px"
@@ -2312,7 +2338,7 @@ export default function App() {
                     className="min-w-0 flex-1"
                     style={{
                       display:
-                        diffView || active.kind === "image" || (showingMarkdown && markdownMode === "preview") || (showingSvg && svgMode === "preview")
+                        diffView || active.kind === "image" || (showingMarkdown && markdownMode === "preview") || (showingSvg && svgMode === "preview") || (showingLicense && licenseMode === "preview")
                           ? "none"
                           : undefined,
                     }}
@@ -2353,6 +2379,12 @@ export default function App() {
                 {showingSvg && active && (
                   <div className={`min-w-0 flex-1 ${svgMode === "split" ? "border-l border-line" : ""}`}>
                     <SvgPreview path={active.path} name={active.name} />
+                  </div>
+                )}
+
+                {showingLicense && active && (
+                  <div className={`min-w-0 flex-1 ${licenseMode === "split" ? "border-l border-line" : ""}`}>
+                    <LicensePreview path={active.path} name={active.name} />
                   </div>
                 )}
 

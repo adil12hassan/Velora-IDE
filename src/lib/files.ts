@@ -117,6 +117,31 @@ export function isImageFile(name: string): boolean {
   return IMAGE_EXTENSIONS.has(extensionOf(name));
 }
 
+const LICENSE_NAMES = new Set([
+  "license",
+  "licence",
+  "license.md",
+  "licence.md",
+  "license.txt",
+  "licence.txt",
+  "copying",
+  "copying.md",
+  "copying.txt",
+  "notice",
+  "notice.md",
+  "notice.txt",
+  "unlicense",
+  "unlicense.md",
+  "unlicense.txt",
+]);
+
+/** Licence files Velora opens with a readable preview, GitHub-style. */
+export function isLicenseFile(name: string): boolean {
+  const lower = name.toLowerCase();
+  if (LICENSE_NAMES.has(lower)) return true;
+  return /^(license|licence|copying)[-_.].+$/.test(lower);
+}
+
 export function languageFor(name: string): string {
   const lower = name.toLowerCase();
   if (LANGUAGE_BY_NAME[lower]) return LANGUAGE_BY_NAME[lower];
