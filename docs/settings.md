@@ -8,8 +8,9 @@ Two lights: *Evening*, deep ink with aurora colour, and *Morning*, warm
 paper with soft colour. Four accents: Iris, Champagne, Jade, and Rose.
 Extension themes from the official Themes extension - Aurora Dusk,
 Jade Studio, Champagne Evening, Rose Quartz - apply to the whole
-studio and the editor at once. Choose them in the Extensions sidebar
-or with the command palette's **Change theme** commands. Disabling or
+studio and the editor at once. Choose them with **Select theme** on
+the Themes extension page (Extensions in the dock, then click
+Themes) or with the command palette's **Change theme** commands. Disabling or
 uninstalling Themes falls back to Evening and Morning.
 
 Motion respects `prefers-reduced-motion`.
@@ -24,8 +25,8 @@ shows a live preview line. The choice applies to the editor and the
 terminal, is remembered, and only the chosen font loads. Ligatures
 can be switched off, and code size sits beside the picker.
 
-The same choice lives in the Extensions sidebar under Fonts and in
-the command palette under **Change font**. Disabling or uninstalling
+The same choice lives on the Fonts extension page under **Select
+font** and in the command palette under **Change font**. Disabling or uninstalling
 the Fonts extension falls back to the built-in JetBrains Mono.
 
 You can also type the name of a font installed on your computer, such

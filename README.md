@@ -137,8 +137,10 @@ Everything in this list is real. Anything that isn't built yet is labelled
 - **Declarative extensions, managed in the sidebar.** Themes, fonts,
   snippets and language packs from a manifest, validated in the Rust
   core. Official ARQYON Tech extensions - Themes, Fonts, Everyday
-  Snippets, Language Pack - ship built in and can be installed,
-  disabled and uninstalled from the Extensions sidebar; your own are
+  Snippets, Language Pack - ship built in. The Extensions sidebar
+  lists them; clicking one opens its page in the editor sheet,
+  where it can be installed, disabled, uninstalled and chosen
+  from. Your own are
   added by dropping a folder into the extensions folder. Publishing
   is official-only, by request. No extension code runs, and there is
   no online marketplace yet. See `docs/extensions.md`.

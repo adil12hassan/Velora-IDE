@@ -11,10 +11,12 @@ development releases as well as the original release history.
 
 ### Added
 
-- Extension management in the sidebar, like an IDE should have:
-  Installed and Available sections with search and details, and
-  Install, Uninstall, Disable and Enable buttons instead of a toggle
-  switch. Uninstalling a built-in official extension removes it from
+- Extension management like an IDE should have: the sidebar lists
+  Installed and Available extensions with search, and clicking one
+  opens its page in the editor sheet, like opening a file. Install,
+  Uninstall, Disable and Enable live on that page, instead of a
+  toggle switch, and so does selection: Select theme in Themes,
+  Select font in Fonts. Uninstalling a built-in official extension removes it from
   Installed and stops its contributions without pretending files were
   deleted; uninstalling your own extension folder sends it to the
   Recycle Bin. There is no online marketplace yet, no download counts
@@ -23,8 +25,8 @@ development releases as well as the original release history.
   theirs published requests it through a GitHub issue for review.
 - Official Fonts and Themes extensions. All ten bundled code fonts
   live in Fonts; Themes carries Aurora Dusk, Jade Studio, Champagne
-  Evening and Rose Quartz. Choose a font or theme in the Extensions
-  sidebar, in Preferences, or from the command palette with the new
+  Evening and Rose Quartz. Choose a font or theme on the extension
+  page, in Preferences, or from the command palette with the new
   Change font and Change theme commands - one shared choice.
   Disabling or uninstalling Fonts falls back to the built-in
   JetBrains Mono; disabling or uninstalling Themes falls back to the

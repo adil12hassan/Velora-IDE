@@ -13,11 +13,14 @@ in the manifest so that step is honest when it arrives.
 ## Managing extensions
 
 Click **Extensions** in the dock. The sidebar lists **Installed**
-extensions and **Available** ones, with search and details for the
-selected extension.
+extensions and **Available** ones, with search; each row says what
+the extension is about and whether it is installed, disabled or
+not installed. Click an extension and its page opens in the editor
+sheet, like opening a file, with its own closable pill. Everything
+you do to an extension happens on that page.
 
-- **Install** moves an available official extension into Installed
-  and turns its contributions on.
+- **Install**, on the extension page, moves an available official
+  extension into Installed and turns its contributions on.
 - **Disable** keeps it installed but stops its contributions, at
   once, with no restart. **Enable** turns them back on.
 - **Uninstall** removes it from Installed. For a built-in official
@@ -111,9 +114,9 @@ token colours:
 }
 ```
 
-Colours are hex. In the Extensions sidebar, **Use** applies the theme
-to the whole studio and the editor immediately. The command palette's
-**Change theme** commands do the same.
+Colours are hex. On the Themes extension page, **Select theme**
+applies the theme to the whole studio and the editor immediately.
+The command palette's **Change theme** commands do the same.
 
 ### Snippets
 
@@ -153,8 +156,9 @@ or disabled.
 A font contribution declares a code font choice: `id`, `label`, the
 CSS `family` name, a short `note`, and whether it supports
 `ligatures`. The official Fonts extension declares the ten fonts
-bundled with Velora, and choosing one in the Extensions sidebar,
-Preferences, or the command palette applies it to the editor and
+bundled with Velora, and choosing one with **Select font** on the
+Fonts extension page, in Preferences, or from the command palette
+applies it to the editor and
 terminal at once. A manifest only declares the choice; it cannot
 point Velora at arbitrary font files on disk. To use a font installed
 on your computer, type its name in Preferences under *Your own font*.
@@ -200,6 +204,7 @@ can use it.
 }
 ```
 
-4. Drop the folder into the extensions folder, click **Refresh**,
-   select it in the Extensions sidebar, then **Use My First Theme**.
-   The studio changes colour at once.
+4. Drop the folder into the extensions folder, click **Refresh** in
+   the Extensions sidebar, click your extension to open its page,
+   then **Select theme** next to My First Theme. The studio changes
+   colour at once.
