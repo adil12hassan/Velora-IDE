@@ -123,12 +123,18 @@ Everything in this list is real. Anything that isn't built yet is labelled
 - **Real output** (`Ctrl+J`): what Velora has actually done this session, with
   times and timings.
 
+- **GitHub sign-in** through the OAuth device flow - no password typed into
+  Velora, token only in your OS credential store. Commit and GitHub actions
+  wait for sign-in; an already signed-in GitHub CLI is recognised.
 ### Coming, and not pretended at today
 
-Extensions are the next big step, along with proper C++ configuration
-(include paths, build tasks, a debugger). Also coming: language servers for
-real diagnostics and go-to-definition, GitHub sign-in and pull requests, file
-watching so the tree refreshes itself, split editing.
+Proper C++ configuration (include paths, build tasks, a debugger) is the
+next big step, along with language servers for real diagnostics and
+go-to-definition. Also coming: GitHub pull requests inside Velora and split
+editing. GitHub sign-in already works; declarative extensions (themes,
+snippets, language packs) are being built on the current release branch,
+and code-running extensions come later, in a separate process with clear
+permissions.
 
 ## Keyboard
 

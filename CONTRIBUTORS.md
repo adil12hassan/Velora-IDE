@@ -1,8 +1,8 @@
 # Contributors
 
 Velora is a personal, premium desktop IDE by **ARQYON Tech**, designed from
-scratch rather than borrowed from another editor. Every person who shapes it -
-with code, design, testing, documentation, or a good bug report - belongs on
+scratch rather than borrowed from another editor. Every person who shapes it —
+with code, design, testing, documentation, or a good bug report — belongs on
 this page.
 
 ## The people
@@ -10,6 +10,7 @@ this page.
 | | Contributor | Role | Contributions |
 | --- | --- | --- | --- |
 | <img src="https://github.com/adil12hassan.png?size=80" width="48" alt="Syed Adil Hassan" /> | **[Syed Adil Hassan](https://github.com/adil12hassan)** | Founder, ARQYON Tech · Creator and maintainer | The idea, the direction, and every product decision: an original design that refuses to copy VS Code, a Rust core for speed, VS Code-style file creation, the terminal, run-current-file, working Git, previews, and the rule that nothing in Velora is faked. Repository owner, release publisher, and the person who tests it on Windows. |
+| | **Hasher Amin** (`hasheramin-5` on GitHub) | Early tester | Early testing and feedback on Velora and its website while the IDE was still taking shape. |
 
 ## AI assistance
 
@@ -18,22 +19,10 @@ anyone guessing.
 
 | Assistant | What it did |
 | --- | --- |
-| **Hassan Bro (Muse, by Meta)** | Designed and implemented v0.0.1 and v0.2.0 under Adil's direction: the studio-canvas interface, the Rust core, terminal, Git, previews, performance work, tests, and documentation. Also studied VS Code and RSCode to write the autosave and preview specification. |
+| **Hassan Bro (Muse, by Meta)** | Designed and implemented v0.0.1 and v0.2.0 under Adil's direction: the studio-canvas interface, the Rust core, terminal, Git, previews, performance work, tests, and documentation. |
 
 AI doesn't hold copyright here and doesn't make product decisions. Adil reviews,
 tests, and owns everything that ships.
-
-## Standing on good work
-
-Velora isn't a fork, and no editor code was copied into it. Two open-source
-projects still deserve thanks for what they taught us:
-
-- **[Visual Studio Code](https://github.com/microsoft/vscode)** (Microsoft, MIT) -
-  a decade of getting autosave, hot-exit backup, conflicts, and preview scroll
-  sync right. Velora's editor engine is Monaco, which comes from this project.
-- **[RSCode](https://github.com/rokartur/rscode)** (Artur Rok, Apache-2.0) -
-  proof that those behaviours work in a Rust-native editor, and an honest lesson
-  in what extension compatibility really costs.
 
 ## Built with
 
@@ -47,7 +36,7 @@ the type. Each library keeps its own licence; see `package.json` and
 Contributions are welcome, and they don't have to be code.
 
 1. **Report something real.** A bug with steps to reproduce, a Windows quirk we
-   couldn't test, a design detail that feels off - open an issue.
+   couldn't test, a design detail that feels off — open an issue.
 2. **Fix or build something.** Fork the repo, keep the change focused, and open a
    pull request. Match what's already there: Rust validates its inputs, Zod
    validates everything crossing into the interface, heavy panels load lazily,
@@ -57,7 +46,7 @@ Contributions are welcome, and they don't have to be code.
 4. **Add yourself here** in the same pull request, in the table above, with a
    line about what you did. If you'd rather we add you, just say so.
 
-Commits stay clean and meaningful - one commit per completed piece of work,
+Commits stay clean and meaningful — one commit per completed piece of work,
 written so the next person understands why, not just what.
 
 ## A note on credit
