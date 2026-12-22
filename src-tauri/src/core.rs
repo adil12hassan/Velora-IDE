@@ -24,7 +24,10 @@ use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::time::{Instant, UNIX_EPOCH};
 
-/// Folders Velora never walks into, whatever the project says.
+/// Folders Velora never walks into during the opening scan, whatever
+/// the project says. They still show in the tree, dimmed, and their
+/// children load one level at a time when the person expands them -
+/// showing node_modules must never mean scanning it.
 const ALWAYS_IGNORED: &[&str] = &[
     ".git",
     "node_modules",
@@ -68,6 +71,12 @@ pub struct FileNode {
     /// "file" or "directory".
     pub kind: String,
     pub children: Vec<FileNode>,
+    /// Gitignored, or a heavy folder such as node_modules. Shown in
+    /// the tree dimmed, but search, replace and the palette skip it.
+    pub ignored: bool,
+    /// A directory whose children were not scanned yet. Expanding it
+    /// loads exactly one level through `list_directory`.
+    pub lazy: bool,
 }
 
 #[derive(Serialize)]
@@ -488,50 +497,62 @@ fn scan_directory(
             break;
         }
         let name = entry.file_name().to_string_lossy().into_owned();
-        if name == ".DS_Store" || name == "Thumbs.db" || name == "desktop.ini" {
-            continue;
-        }
         let Ok(file_type) = entry.file_type() else {
             continue;
         };
-        // Symlinks are skipped outright: they are how scans loop forever
-        // and how a project quietly reaches outside itself.
-        if file_type.is_symlink() {
-            continue;
-        }
         let child_relative = if relative.is_empty() {
             name.clone()
         } else {
             format!("{relative}/{name}")
         };
-        if file_type.is_dir() && ALWAYS_IGNORED.contains(&name.as_str()) {
-            continue;
-        }
-        if rules.ignores(&name, &child_relative) {
-            continue;
-        }
-
+        // Everything shows in the tree. Ignored and heavy entries are
+        // marked, not hidden: folders among them are not descended
+        // into during the scan, so node_modules costs one node, and
+        // expanding it later loads a single level at a time.
+        let ignored = rules.ignores(&name, &child_relative)
+            || (file_type.is_dir() && ALWAYS_IGNORED.contains(&name.as_str()));
         state.entries += 1;
         let path = entry.path();
-        if file_type.is_dir() {
-            let children = scan_directory(&path, &child_relative, depth + 1, rules, state);
+        if file_type.is_dir() && !file_type.is_symlink() {
+            let (children, lazy) = if ignored {
+                (Vec::new(), true)
+            } else {
+                (
+                    scan_directory(&path, &child_relative, depth + 1, rules, state),
+                    false,
+                )
+            };
             nodes.push(FileNode {
                 name,
                 path: path.to_string_lossy().into_owned(),
                 kind: "directory".to_string(),
                 children,
+                ignored,
+                lazy,
             });
-        } else if file_type.is_file() {
-            state.files += 1;
+        } else {
+            // Files, and symlinks shown as files: a link is never
+            // descended into, so scans cannot loop or leave the
+            // project, and opening one still goes through the same
+            // inside-the-project check as everything else.
+            if !ignored {
+                state.files += 1;
+            }
             nodes.push(FileNode {
                 name,
                 path: path.to_string_lossy().into_owned(),
                 kind: "file".to_string(),
                 children: Vec::new(),
+                ignored,
+                lazy: false,
             });
         }
     }
+    sort_nodes(&mut nodes);
+    nodes
+}
 
+fn sort_nodes(nodes: &mut [FileNode]) {
     // Folders first, then names without regard to case. The key is
     // cached because lowercasing inside a comparator would redo that
     // work for every comparison the sort happens to make.
@@ -542,7 +563,81 @@ fn scan_directory(
             node.name.clone(),
         )
     });
-    nodes
+}
+
+/// Is this root-relative path ignored, by name, by rule, or by living
+/// inside a folder that is? Used when one lazy level is listed, where
+/// the parent chain is not in hand.
+fn path_is_ignored(rules: &IgnoreRules, relative: &str) -> bool {
+    let mut prefix = String::new();
+    for part in relative.split('/') {
+        if !prefix.is_empty() {
+            prefix.push('/');
+        }
+        prefix.push_str(part);
+        if ALWAYS_IGNORED.contains(&part) || rules.ignores(part, &prefix) {
+            return true;
+        }
+    }
+    false
+}
+
+/// One level of a folder the opening scan deliberately did not walk:
+/// node_modules, a gitignored folder, and anything inside them.
+/// Exactly one level, never recursive, so expanding a dependency
+/// folder is as cheap as expanding any other.
+pub fn list_directory(root: &str, path: &str) -> Result<Vec<FileNode>, String> {
+    let canonical = canonical_root(root)?;
+    let target = resolve_inside(root, path)?;
+    // Child paths are spelled the way the interface spelled the
+    // parent, not canonicalised, so they match the rest of the tree
+    // (on Windows a canonical path carries a prefix nothing else has).
+    let parent_display = display_root(path);
+    let separator = if parent_display.contains('\\') {
+        "\\"
+    } else {
+        "/"
+    };
+    let root_display = display_root(root).replace('\\', "/");
+    let parent_relative = parent_display
+        .replace('\\', "/")
+        .strip_prefix(&format!("{root_display}/"))
+        .map(str::to_string)
+        .unwrap_or_default();
+    if !target.is_dir() {
+        return Err("That is a file, not a folder.".to_string());
+    }
+    let rules = read_gitignore(&canonical);
+    let reader = fs::read_dir(&target)
+        .map_err(|error| format!("Velora could not list that folder: {error}"))?;
+    let mut nodes = Vec::new();
+    for entry in reader.filter_map(Result::ok) {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        let relative = if parent_relative.is_empty() {
+            name.clone()
+        } else {
+            format!("{parent_relative}/{name}")
+        };
+        // Inside a lazy folder everything is ignored territory, so
+        // every child folder stays lazy too: one level per expand,
+        // all the way down.
+        let ignored = path_is_ignored(&rules, &relative);
+        let directory = file_type.is_dir() && !file_type.is_symlink();
+        let display_path = format!("{parent_display}{separator}{name}");
+        nodes.push(FileNode {
+            name,
+            path: display_path,
+            kind: if directory { "directory" } else { "file" }.to_string(),
+            children: Vec::new(),
+            ignored,
+            lazy: directory,
+        });
+    }
+    sort_nodes(&mut nodes);
+    Ok(nodes)
 }
 
 pub fn open_workspace(path: &str) -> Result<Workspace, String> {
@@ -1127,6 +1222,12 @@ pub fn delete_entry(root: &str, path: &str) -> Result<SavedFile, String> {
 
 fn collect_files(nodes: &[FileNode], out: &mut Vec<String>) {
     for node in nodes {
+        // The tree shows ignored entries, but search and replace keep
+        // skipping them: that is what .gitignore is for, and it keeps
+        // both fast and safe.
+        if node.ignored {
+            continue;
+        }
         if node.kind == "file" {
             out.push(node.path.clone());
         } else {
@@ -1670,7 +1771,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_scan_skips_dependency_folders_and_gitignored_files() {
+    fn a_scan_shows_dependency_folders_and_gitignored_files_dimmed_and_lazy() {
         let project = TempProject::new();
         project.write(".gitignore", b"*.log\nsecrets/\n");
         project.write("src/main.rs", b"fn main() {}");
@@ -1687,9 +1788,77 @@ pub(crate) mod tests {
             .map(|node| node.name.as_str())
             .collect();
 
-        assert_eq!(names, vec!["src", ".gitignore", "README.md"]);
+        // Everything shows, folders first.
+        assert_eq!(
+            names,
+            vec![
+                "node_modules",
+                "secrets",
+                "src",
+                "target",
+                ".gitignore",
+                "debug.log",
+                "README.md"
+            ]
+        );
+        // Only real project files count; ignored files do not.
         assert_eq!(workspace.file_count, 3);
         assert!(!workspace.truncated);
+
+        let by_name = |name: &str| {
+            workspace
+                .tree
+                .iter()
+                .find(|node| node.name == name)
+                .expect("node present")
+        };
+        // Heavy and gitignored folders are present but unscanned.
+        for folder in ["node_modules", "target", "secrets"] {
+            let node = by_name(folder);
+            assert!(node.ignored, "{folder} should be marked ignored");
+            assert!(node.lazy, "{folder} should load lazily");
+            assert!(node.children.is_empty());
+        }
+        assert!(by_name("debug.log").ignored);
+        assert!(!by_name("src").ignored);
+        assert!(!by_name("src").lazy);
+        assert_eq!(by_name("src").children.len(), 1);
+    }
+
+    #[test]
+    fn listing_a_lazy_folder_loads_exactly_one_level() {
+        let project = TempProject::new();
+        project.write(".gitignore", b"node_modules/\n");
+        project.write("node_modules/react/index.js", b"module.exports = {}");
+        project.write("node_modules/react/package.json", b"{}");
+        project.write("node_modules/lodash/index.js", b"module.exports = {}");
+        project.write("src/main.rs", b"fn main() {}");
+
+        let root = project.root();
+        let workspace = open_workspace(&root).expect("scan");
+        let modules = workspace
+            .tree
+            .iter()
+            .find(|node| node.name == "node_modules")
+            .expect("node_modules shows");
+
+        let children = list_directory(&root, &modules.path).expect("list one level");
+        let names: Vec<&str> = children.iter().map(|node| node.name.as_str()).collect();
+        assert_eq!(names, vec!["lodash", "react"]);
+        // Child folders stay lazy and ignored: one level per expand.
+        assert!(children.iter().all(|node| node.lazy && node.ignored));
+        assert!(children.iter().all(|node| node.children.is_empty()));
+
+        let react = &children[1];
+        let files = list_directory(&root, &react.path).expect("list react");
+        let names: Vec<&str> = files.iter().map(|node| node.name.as_str()).collect();
+        assert_eq!(names, vec!["index.js", "package.json"]);
+        assert!(files.iter().all(|node| node.ignored && !node.lazy));
+
+        // Search still never sees inside ignored folders.
+        let result =
+            search_workspace(&root, "module.exports", false, false, false).expect("search");
+        assert_eq!(result.total_matches, 0);
     }
 
     #[test]

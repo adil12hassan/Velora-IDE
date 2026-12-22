@@ -13,6 +13,11 @@ export interface FileNode {
   path: string;
   kind: "file" | "directory";
   children: FileNode[];
+  /** Gitignored or heavy (node_modules and friends): shown dimmed in
+   * the tree, skipped by search, replace and the palette. */
+  ignored: boolean;
+  /** Directory not scanned yet; expanding loads one level. */
+  lazy: boolean;
 }
 
 export const FileNodeSchema: z.ZodType<FileNode> = z.lazy(() =>
@@ -21,6 +26,8 @@ export const FileNodeSchema: z.ZodType<FileNode> = z.lazy(() =>
     path: z.string(),
     kind: z.enum(["file", "directory"]),
     children: z.array(FileNodeSchema),
+    ignored: z.boolean(),
+    lazy: z.boolean(),
   }),
 );
 

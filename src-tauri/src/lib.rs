@@ -112,6 +112,18 @@ async fn open_workspace(
     Ok(workspace)
 }
 
+/// One level of a lazy folder (node_modules, gitignored folders):
+/// the tree shows everything, but heavy folders are only ever listed
+/// a level at a time, when the person expands them.
+#[tauri::command]
+async fn list_directory(
+    path: String,
+    project: State<'_, ProjectRoot>,
+) -> Result<Vec<core::FileNode>, String> {
+    let root = project.root()?;
+    core::list_directory(&root, &path)
+}
+
 #[tauri::command]
 fn close_workspace(
     project: State<'_, ProjectRoot>,
@@ -759,6 +771,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             core_info,
             open_workspace,
+            list_directory,
             close_workspace,
             read_file,
             read_image,

@@ -24,6 +24,7 @@ import {
   FileBaselineSchema,
   BackupEntrySchema,
   WorkspaceSchema,
+  FileNodeSchema,
   ExtensionInfoSchema,
   type CoreInfo,
   type FileContent,
@@ -44,6 +45,7 @@ import {
   type ReplaceResult,
   type TerminalSessionInfo,
   type Workspace,
+  type FileNode,
   type ExtensionInfo,
   type WriteOutcome,
 } from "./types";
@@ -110,6 +112,11 @@ export function openWorkspace(path: string): Promise<Workspace> {
 }
 
 /** Clears Rust's authoritative project root, watcher and preview server. */
+/** One level of a lazy folder, loaded when it is expanded. */
+export function listDirectory(path: string): Promise<FileNode[]> {
+  return call("list_directory", { path }, z.array(FileNodeSchema));
+}
+
 export function closeWorkspace(): Promise<void> {
   return callVoid("close_workspace", {});
 }
