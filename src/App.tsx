@@ -35,6 +35,9 @@ import {
   SquareTerminal,
   Search,
   SlidersHorizontal,
+  Sparkles,
+  Type,
+  Palette as PaletteIcon,
   Sun,
   WrapText,
   X,
@@ -59,6 +62,7 @@ import {
   openExternalUrl,
   openInBrowser,
   openWorkspace,
+  uninstallExtension,
   pickFolder,
   planRun,
   previewServerStart,
@@ -109,7 +113,7 @@ import {
   saveSession,
   saveSettings,
 } from "./lib/storage";
-import { bundledFontsAvailable, loadCodeFont } from "./lib/fonts";
+import { bundledFontsAvailable, CODE_FONTS, loadCodeFont } from "./lib/fonts";
 import type {
   CoreInfo,
   FileNode,
@@ -128,8 +132,9 @@ import type {
   Workspace,
 } from "./lib/types";
 import { runSaveParticipants } from "./lib/save-participants";
-import { publishExtensions } from "./lib/extensions";
+import { extensionActive, publishExtensions } from "./lib/extensions";
 import { ExtensionsPanel } from "./components/ExtensionsPanel";
+import { UpcomingPanel } from "./components/UpcomingPanel";
 import { FileTree } from "./components/FileTree";
 import { GitPanel } from "./components/GitPanel";
 import { Inspector } from "./components/Inspector";
@@ -203,7 +208,6 @@ export default function App() {
   const [newTerminalNonce, setNewTerminalNonce] = useState(0);
   const [palette, setPalette] = useState<"commands" | "files" | null>(null);
   const [showSettings, setShowSettings] = useState(false);
-  const [showExtensions, setShowExtensions] = useState(false);
   const [extensions, setExtensions] = useState<ExtensionInfo[]>([]);
   const [extensionsLoading, setExtensionsLoading] = useState(false);
   const [extensionsError, setExtensionsError] = useState<string | null>(null);
@@ -489,6 +493,7 @@ export default function App() {
     if (booted.current) return;
     booted.current = true;
     if (!isDesktop) {
+      clearLegacyScratch();
       sessionSuspendedRef.current = false;
       sessionReadyRef.current = true;
       setSessionReady(true);
@@ -1776,7 +1781,6 @@ export default function App() {
 
     if (key === "escape") {
       if (palette) setPalette(null);
-      else if (showExtensions) setShowExtensions(false);
       else if (showSettings) setShowSettings(false);
       else if (confirm) {
         confirm.onCancel?.();
@@ -2096,11 +2100,64 @@ export default function App() {
     },
     {
       id: "extensions",
-      label: "Extensions…",
-      hint: "Themes, snippets, language packs",
+      label: "Extensions",
+      hint: "Installed and available, official publishing",
       icon: <Blocks size={15} />,
-      run: () => { setShowExtensions(true); void refreshExtensions(); },
+      run: () => showSide("extensions"),
     },
+    {
+      id: "upcoming",
+      label: "Upcoming",
+      hint: "What is coming, honestly labelled not built yet",
+      icon: <Sparkles size={15} />,
+      run: () => showSide("upcoming"),
+    },
+    ...CODE_FONTS.map((font) => ({
+      id: `change-font-${font.id}`,
+      label: `Change font: ${font.label}`,
+      hint: bundledFontsAvailable(settings)
+        ? settings.codeFont === font.id
+          ? "In use"
+          : font.note
+        : "Fonts extension is disabled or uninstalled",
+      icon: <Type size={15} />,
+      disabled: !bundledFontsAvailable(settings),
+      run: () => setSettings({ ...settings, codeFont: font.id }),
+    })),
+    {
+      id: "change-theme-evening",
+      label: "Change theme: Evening (built in)",
+      hint: "Dark, no extension needed",
+      icon: <Moon size={15} />,
+      run: () => setSettings({ ...settings, theme: "dark", extensionTheme: null, accent: "custom", customAccent: "#c8c8c8", customBackground: "#101010", customText: "#f4f4f4", customSurface: "#292929" }),
+    },
+    {
+      id: "change-theme-morning",
+      label: "Change theme: Morning (built in)",
+      hint: "Light, no extension needed",
+      icon: <Sun size={15} />,
+      run: () => setSettings({ ...settings, theme: "light", extensionTheme: null, accent: "custom", customAccent: "#c8c8c8", customBackground: "#101010", customText: "#f4f4f4", customSurface: "#292929" }),
+    },
+    ...extensions
+      .filter((ext) => ext.id && !ext.error && extensionActive(ext.id, settings.disabledExtensions, settings.uninstalledExtensions))
+      .flatMap((ext) =>
+        ext.themes.map((theme) => ({
+          id: `change-theme-${theme.id}`,
+          label: `Change theme: ${theme.label}`,
+          hint: settings.extensionTheme?.id === theme.id ? "In use" : `From ${ext.name}`,
+          icon: <PaletteIcon size={15} />,
+          run: () =>
+            setSettings({
+              ...settings,
+              accent: "custom" as const,
+              customAccent: theme.colors.accent,
+              customBackground: theme.colors.background,
+              customText: theme.colors.text,
+              customSurface: theme.colors.surface,
+              extensionTheme: { id: theme.id, label: theme.label, ...theme.colors },
+            }),
+        })),
+      ),
     {
       id: "settings",
       label: "Preferences…",
@@ -2119,6 +2176,7 @@ export default function App() {
     setShowProject(true);
     setSideView(view);
     if (view === "git" && workspace) void refreshGit(workspace.path, true);
+    if (view === "extensions") void refreshExtensions();
   };
 
   const isLicense = Boolean(active && isLicenseFile(active.name));
@@ -2419,7 +2477,7 @@ export default function App() {
 
         {/* Middle: the cards */}
         <main className="flex min-h-0 flex-1 gap-3">
-          {workspace && showProject && (
+          {showProject && (workspace || sideView === "extensions" || sideView === "upcoming") && (
             <div
               ref={sidebarRef}
               className="relative flex-none"
@@ -2429,13 +2487,22 @@ export default function App() {
               <div className="flex-none px-4.5 pt-4.5 pb-3">
                 <div className="flex items-baseline justify-between gap-2">
                   <h2 className="font-display truncate text-[19px] font-[560] text-ink">
-                    {sideView === "project"
-                      ? workspace.name
-                      : sideView === "search"
-                        ? "Search"
-                        : "Git"}
+                    {sideView === "extensions"
+                      ? "Extensions"
+                      : sideView === "upcoming"
+                        ? "Upcoming"
+                        : sideView === "search"
+                          ? "Search"
+                          : sideView === "git"
+                            ? "Git"
+                            : (workspace?.name ?? "Project")}
                   </h2>
-                  {sideView === "project" && (
+                  {(sideView === "extensions" || sideView === "upcoming") && (
+                    <button type="button" className="icon-btn !h-7 !w-7 flex-none" title="Hide the sidebar (Ctrl+B)" aria-label="Hide the sidebar" onClick={() => setShowProject(false)}>
+                      <PanelLeftClose size={14} />
+                    </button>
+                  )}
+                  {sideView === "project" && workspace && (
                     <div className="flex flex-none gap-0.5">
                       <button type="button" className="icon-btn !h-7 !w-7" title="Hide the sidebar (Ctrl+B)" aria-label="Hide the sidebar" onClick={() => setShowProject(false)}>
                         <PanelLeftClose size={14} />
@@ -2452,6 +2519,7 @@ export default function App() {
                     </div>
                   )}
                 </div>
+                {workspace && sideView !== "extensions" && sideView !== "upcoming" && (
                 <div className="segmented mt-3">
                   {(
                     [
@@ -2476,11 +2544,13 @@ export default function App() {
                     </button>
                   ))}
                 </div>
+                )}
               </div>
 
               <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
-                {/* All three stay mounted, so a search survives a glance
-                    at the tree and the tree keeps its open folders. */}
+                {/* Project views stay mounted, so a search survives a
+                    glance at the tree and the tree keeps its folders. */}
+                {workspace && (<>
                 <div className={sideView === "project" ? "h-full" : "hidden"}>
                   <FileTree
                     nodes={workspace.tree}
@@ -2558,9 +2628,42 @@ export default function App() {
                     }
                   />
                 </div>
+                </>)}
+                {sideView === "extensions" && (
+                  <ExtensionsPanel
+                    extensions={extensions}
+                    loading={extensionsLoading}
+                    error={extensionsError}
+                    desktop={isDesktop}
+                    settings={settings}
+                    onChange={setSettings}
+                    onRefresh={() => void refreshExtensions()}
+                    onOpenFolder={() => {
+                      void openExtensionsFolder()
+                        .then((path) => log("info", `Extensions folder: ${path}`))
+                        .catch((cause: unknown) => setExtensionsError(describeError(cause)));
+                    }}
+                    onUninstallUser={async (ext) => {
+                      try {
+                        await uninstallExtension(ext.folder);
+                        log("success", `Uninstalled ${ext.name}; its folder went to the Recycle Bin.`);
+                        await refreshExtensions();
+                      } catch (cause) {
+                        setExtensionsError(describeError(cause));
+                        throw cause;
+                      }
+                    }}
+                    onPublishRequest={() => {
+                      void openExternalUrl("https://github.com/adil12hassan/velora-ide/issues/new").catch((cause: unknown) =>
+                        setExtensionsError(describeError(cause)),
+                      );
+                    }}
+                  />
+                )}
+                {sideView === "upcoming" && <UpcomingPanel />}
               </div>
 
-              {git?.isRepository && (
+              {workspace && git?.isRepository && sideView !== "extensions" && sideView !== "upcoming" && (
                 <button
                   type="button"
                   onClick={() => setSideView("git")}
@@ -3222,11 +3325,14 @@ export default function App() {
               <PanelRight size={17} />
             </DockButton>
             <span className="mx-1 h-6 w-px bg-line" aria-hidden />
-            <DockButton label="Extensions" on={showExtensions} onClick={() => { setShowExtensions(true); void refreshExtensions(); }}>
+            <DockButton label="Extensions" on={Boolean(showProject && sideView === "extensions")} onClick={() => showSide("extensions")}>
               <Blocks size={17} />
             </DockButton>
             <DockButton label="Preferences" on={showSettings} onClick={() => setShowSettings(true)}>
               <SlidersHorizontal size={17} />
+            </DockButton>
+            <DockButton label="Upcoming" on={Boolean(showProject && sideView === "upcoming")} onClick={() => showSide("upcoming")}>
+              <Sparkles size={17} />
             </DockButton>
           </nav>
 
@@ -3282,24 +3388,6 @@ export default function App() {
             onClose={() => setShowSettings(false)}
           />
         </Suspense>
-      )}
-
-      {showExtensions && (
-        <ExtensionsPanel
-          extensions={extensions}
-          loading={extensionsLoading}
-          error={extensionsError}
-          desktop={isDesktop}
-          settings={settings}
-          onChange={setSettings}
-          onRefresh={() => void refreshExtensions()}
-          onOpenFolder={() => {
-            void openExtensionsFolder()
-              .then((path) => log("info", `Extensions folder: ${path}`))
-              .catch((cause: unknown) => setExtensionsError(describeError(cause)));
-          }}
-          onClose={() => setShowExtensions(false)}
-        />
       )}
 
       {recovery && (
