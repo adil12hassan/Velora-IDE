@@ -3,7 +3,7 @@ import type * as Monaco from "monaco-editor";
 import { applyEditorTheme, monaco } from "../lib/monaco";
 import { documentContent, setCursorPosition } from "../lib/documents";
 import type { OpenDocument, SessionViewState, Settings } from "../lib/types";
-import { codeFontStack } from "../lib/fonts";
+import { codeFontStack, loadSelectedCodeFont, onCodeFontLoaded } from "../lib/fonts";
 
 export type MonacoEditor = Monaco.editor.IStandaloneCodeEditor;
 
@@ -159,7 +159,23 @@ export default function EditorPane({
   useEffect(() => {
     applyEditorTheme(settings);
     editorRef.current?.updateOptions(editorOptions(settings));
+    // The chosen webfont loads lazily, after Monaco has already
+    // measured the fallback. When it lands, measure again and
+    // re-apply the options so the new font really shows.
+    void loadSelectedCodeFont(settings);
   }, [settings]);
+
+  useEffect(
+    () =>
+      onCodeFontLoaded(() => {
+        const editor = editorRef.current;
+        if (!editor) return;
+        monaco.editor.remeasureFonts();
+        editor.updateOptions(editorOptions(settingsRef.current));
+        editor.layout();
+      }),
+    [],
+  );
 
   useEffect(() => {
     const editor = editorRef.current;

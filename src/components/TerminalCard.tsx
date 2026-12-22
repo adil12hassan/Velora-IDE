@@ -20,7 +20,7 @@ import {
   terminalWrite,
 } from "../lib/core";
 import { ACCENT_HEX } from "../lib/theme";
-import { codeFontStack } from "../lib/fonts";
+import { codeFontStack, loadSelectedCodeFont, onCodeFontLoaded } from "../lib/fonts";
 import {
   TerminalDataSchema,
   TerminalExitSchema,
@@ -382,7 +382,22 @@ export default function TerminalCard({
       instance.term.options.fontFamily = codeFontStack(settings);
     }
     requestAnimationFrame(() => fitSession(activeRef.current));
+    // The webfont lands after this first fit; loadSelectedCodeFont
+    // announces it below so cells are measured with the real font.
+    void loadSelectedCodeFont(settings);
   }, [settings, fitSession]);
+
+  useEffect(
+    () =>
+      onCodeFontLoaded(() => {
+        for (const instance of instances.current.values()) {
+          instance.term.options.fontFamily = codeFontStack(settingsRef.current);
+          instance.term.refresh(0, instance.term.rows - 1);
+        }
+        requestAnimationFrame(() => fitSession(activeRef.current));
+      }),
+    [fitSession],
+  );
 
   useEffect(() => {
     if (!visible) return;

@@ -152,19 +152,79 @@ export const CODE_FONTS: CodeFont[] = [
 ];
 
 const loaded = new Set<string>(["jetbrains-mono"]);
+const loading = new Map<string, Promise<void>>();
+const listeners = new Set<() => void>();
+
+/**
+ * Tell the editor and terminal when a code font has actually
+ * arrived. Both measure character cells when the font family
+ * changes, which happens before the lazy webfont files land, so
+ * without this they keep the fallback font's metrics - and in
+ * WebView2 the old glyphs - until something else forces a
+ * remeasure. That is why a chosen font could look unchanged.
+ */
+export function onCodeFontLoaded(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function announceLoaded(): void {
+  for (const listener of listeners) listener();
+}
+
+/** Wait until the browser has the face itself, not just its CSS. */
+async function awaitFace(family: string): Promise<void> {
+  if (!document.fonts) return;
+  const name = family.replace(/[";{}]/g, "");
+  if (!name) return;
+  await Promise.all([
+    document.fonts.load(`400 14px "${name}"`),
+    document.fonts.load(`700 14px "${name}"`),
+    document.fonts.load(`italic 400 14px "${name}"`),
+  ]);
+}
 
 /** Load one bundled font's files, once. Safe to call repeatedly. */
-export async function loadCodeFont(id: string): Promise<void> {
+export function loadCodeFont(id: string): Promise<void> {
   const font = CODE_FONTS.find((item) => item.id === id);
-  if (!font || loaded.has(id)) return;
-  loaded.add(id);
-  try {
-    await font.load();
-  } catch {
-    // A font that fails to load falls back to the stack below;
-    // editing never waits on typography.
-    loaded.delete(id);
+  if (!font || loaded.has(id)) return Promise.resolve();
+  const pending = loading.get(id);
+  if (pending) return pending;
+  const task = (async () => {
+    try {
+      await font.load();
+      await awaitFace(font.family);
+      loaded.add(id);
+      announceLoaded();
+    } catch {
+      // A font that fails to load falls back to the stack below;
+      // editing never waits on typography.
+    } finally {
+      loading.delete(id);
+    }
+  })();
+  loading.set(id, task);
+  return task;
+}
+
+/**
+ * Load whatever font the settings currently select, bundled or a
+ * custom system font, and announce when it is ready to measure.
+ */
+export async function loadSelectedCodeFont(settings: Settings): Promise<void> {
+  if (settings.codeFont === "custom") {
+    const name = settings.customCodeFont.trim();
+    if (!name) return;
+    try {
+      await awaitFace(name);
+      announceLoaded();
+    } catch {
+      // A missing system font falls back to the stack, plainly.
+    }
+    return;
   }
+  if (!bundledFontsAvailable(settings)) return;
+  await loadCodeFont(settings.codeFont);
 }
 
 /** Load every bundled font, for the Preferences preview lines. */
