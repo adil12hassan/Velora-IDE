@@ -118,8 +118,12 @@ Everything in this list is real. Anything that isn't built yet is labelled
 - **Preferences that all do something**: light, accent, code size, wrapping,
   line numbers, minimap, context card, saving, Markdown sync and preview logs.
   They persist immediately.
-- **Recent projects** on the welcome screen, plus a scratch note that lives
-  inside Velora and survives restarts.
+- **Session restore.** Velora reopens the project you left open, with its
+  tabs, active file, cursor and scroll positions, sidebar and bottom panel.
+  Inactive tabs load lazily when first opened, and unsaved work returns
+  through the recovery copies. Closing the project from the command palette
+  returns to the welcome screen and makes the next launch start there.
+  Recent projects and the scratch note survive restarts too.
 - **Real output** (`Ctrl+J`): what Velora has actually done this session, with
   times and timings.
 
@@ -227,7 +231,7 @@ src/
     monaco.ts             offline workers and Velora's own editor themes
     outline.ts            the document outline
     files.ts              paths, languages, fuzzy matching
-    storage.ts            preferences, recent projects, the scratch note
+    storage.ts            preferences, session restore, recents, scratch note
   index.css               the design system
   src-tauri/src/
   lib.rs                  a thin shell that names the commands

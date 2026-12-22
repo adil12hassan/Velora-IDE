@@ -11,6 +11,16 @@ development releases as well as the original release history.
 
 ### Added
 
+- Session restore: launching Velora reopens the last project through the
+  same Rust workspace validation as a hand-picked folder, with open tabs,
+  active file, cursor/scroll positions, sidebar view and width, bottom
+  panel state and preview modes. Inactive tabs are metadata-only until
+  first opened, so launch stays lazy. Unsaved buffers return through the
+  existing recovery copies; recovery copies for files outside the restored
+  session still prompt. If the last folder is missing or inaccessible,
+  Velora falls back to the welcome screen with a plain note and keeps the
+  project in Recent projects. A new Close project command clears the
+  Rust-held root and makes the next launch start on the welcome screen.
 - Declarative extensions, step 1: themes, snippets and language
   packs from a `velora-extension.json` manifest, discovered and
   validated in the Rust core. Official ARQYON Tech extensions ship
