@@ -6,6 +6,7 @@ import htmlWorker from "monaco-editor/esm/vs/language/html/html.worker?worker";
 import tsWorker from "monaco-editor/esm/vs/language/typescript/ts.worker?worker";
 import type { Settings } from "./types";
 import { ACCENT_HEX } from "./theme";
+import { snippetsFor } from "./extensions";
 
 /**
  * Monaco, bundled rather than fetched. Velora makes no network requests:
@@ -47,6 +48,41 @@ for (const defaults of [
     strict: true,
     esModuleInterop: true,
     skipLibCheck: true,
+  });
+}
+
+/**
+ * Declarative extension snippets, offered in completion for their
+ * language. Providers read the live registry, so enabling or
+ * disabling an extension takes effect without a restart.
+ */
+for (const language of [
+  "typescript", "javascript", "rust", "python", "go", "java", "cpp", "c",
+  "csharp", "php", "html", "css", "markdown", "json", "yaml", "toml",
+  "shell", "powershell", "sql", "lua", "ruby", "kotlin", "swift", "dart",
+]) {
+  monaco.languages.registerCompletionItemProvider(language, {
+    provideCompletionItems(model, position) {
+      const word = model.getWordUntilPosition(position);
+      const range = {
+        startLineNumber: position.lineNumber,
+        endLineNumber: position.lineNumber,
+        startColumn: word.startColumn,
+        endColumn: word.endColumn,
+      };
+      return {
+        suggestions: snippetsFor(language).map((item) => ({
+          label: item.label ?? item.prefix,
+          kind: monaco.languages.CompletionItemKind.Snippet,
+          insertText: item.body,
+          insertTextRules:
+            monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
+          detail: item.description ?? "Extension snippet",
+          filterText: item.prefix,
+          range,
+        })),
+      };
+    },
   });
 }
 
@@ -208,6 +244,35 @@ export function applyEditorTheme(settings: Settings): string {
           focusBorder: "#00000000",
         },
   });
+
+  const extTheme = settings.extensionTheme;
+  if (extTheme) {
+    const token = (key: string, fallback: string) =>
+      (extTheme.editor[key] ?? fallback).replace(/^#/, "");
+    monaco.editor.defineTheme("velora-extension", {
+      base: dark ? "vs-dark" : "vs",
+      inherit: true,
+      rules: [
+        { token: "", foreground: extTheme.text.replace(/^#/, "") },
+        { token: "comment", foreground: token("comment", "6f6b8c"), fontStyle: "italic" },
+        { token: "keyword", foreground: token("keyword", "b8a6ff") },
+        { token: "string", foreground: token("string", "a8dcb8") },
+        { token: "number", foreground: token("number", "f0c98a") },
+        { token: "function", foreground: token("function", "a8c8ff") },
+        { token: "type", foreground: token("type", "8fd4d9") },
+      ],
+      colors: {
+        "editor.background": extTheme.surface,
+        "editor.foreground": extTheme.text,
+        "editorCursor.foreground": extTheme.accent,
+        "editor.selectionBackground": `${extTheme.accent}33`,
+        "minimap.background": extTheme.surface,
+        "editorGutter.background": extTheme.surface,
+      },
+    });
+    monaco.editor.setTheme("velora-extension");
+    return "velora-extension";
+  }
 
   monaco.editor.setTheme(name);
   return name;

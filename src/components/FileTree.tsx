@@ -25,6 +25,7 @@ import {
   parentPath,
   relativePath,
 } from "../lib/files";
+import { describeError, listDirectory } from "../lib/core";
 import type { FileNode } from "../lib/types";
 
 export type TreeOutcome = { path: string } | { error: string };
@@ -66,15 +67,16 @@ type Edit =
 type Row =
   | { type: "node"; node: FileNode; depth: number }
   | { type: "create"; depth: number }
-  | { type: "empty"; depth: number; key: string };
+  | { type: "empty"; depth: number; key: string }
+  | { type: "note"; depth: number; key: string; text: string };
 
 /**
  * The project tree, with the manners people expect from VS Code and the
  * clothes Velora already wore.
  *
- * Selection decides where new things land — a folder takes the new entry
+ * Selection decides where new things land - a folder takes the new entry
  * inside itself, a file gives it to its own folder, nothing selected
- * means the project root — and the name is typed in place, at the right
+ * means the project root - and the name is typed in place, at the right
  * indentation, with errors shown under the input instead of in a modal
  * that throws the name away. Visible rows are windowed, so a project
  * with ten thousand files costs the same handful of DOM nodes as one
@@ -116,6 +118,14 @@ export function FileTree({
   const [editBusy, setEditBusy] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number; node: FileNode | null } | null>(null);
   const [seenProject, setSeenProject] = useState(projectPath);
+  // Children of lazy folders (node_modules, gitignored folders),
+  // loaded one level at a time when expanded. The opening scan never
+  // walks them, so a huge dependency folder costs one tree node
+  // until the person actually opens it.
+  const [lazyChildren, setLazyChildren] = useState<Map<string, FileNode[]>>(new Map());
+  const [lazyErrors, setLazyErrors] = useState<Map<string, string>>(new Map());
+  const lazyLoading = useRef<Set<string>>(new Set());
+  const [seenNodes, setSeenNodes] = useState(nodes);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewport, setViewport] = useState(600);
 
@@ -131,19 +141,56 @@ export function FileTree({
     setSelectedPath(null);
     setEdit(null);
     setMenu(null);
+    setLazyChildren(new Map());
+    setLazyErrors(new Map());
   }
+  // A rescan hands us a fresh tree; lazy levels loaded against the
+  // old one may be stale, so they load again when still expanded.
+  if (seenNodes !== nodes) {
+    setSeenNodes(nodes);
+    if (lazyChildren.size > 0) setLazyChildren(new Map());
+    if (lazyErrors.size > 0) setLazyErrors(new Map());
+  }
+
+  const childrenOf = useCallback(
+    (node: FileNode): FileNode[] | null =>
+      node.lazy ? (lazyChildren.get(node.path) ?? null) : node.children,
+    [lazyChildren],
+  );
 
   const byPath = useMemo(() => {
     const map = new Map<string, FileNode>();
     const walk = (list: FileNode[]) => {
       for (const node of list) {
         map.set(node.path, node);
-        walk(node.children);
+        walk(node.lazy ? (lazyChildren.get(node.path) ?? []) : node.children);
       }
     };
     walk(nodes);
     return map;
-  }, [nodes]);
+  }, [nodes, lazyChildren]);
+
+  // Expanding a lazy folder loads exactly that one level.
+  useEffect(() => {
+    for (const path of expanded) {
+      const node = byPath.get(path);
+      if (!node?.lazy || lazyChildren.has(path) || lazyErrors.has(path)) continue;
+      if (lazyLoading.current.has(path)) continue;
+      lazyLoading.current.add(path);
+      void listDirectory(path)
+        .then((children) => {
+          setLazyChildren((current) => new Map(current).set(path, children));
+        })
+        .catch((cause: unknown) => {
+          setLazyErrors((current) =>
+            new Map(current).set(path, describeError(cause)),
+          );
+        })
+        .finally(() => {
+          lazyLoading.current.delete(path);
+        });
+    }
+  }, [expanded, byPath, lazyChildren, lazyErrors]);
 
   const selected = selectedPath ? (byPath.get(selectedPath) ?? null) : null;
 
@@ -221,12 +268,12 @@ export function FileTree({
       return;
     }
     if (edit.mode === "rename" && /[\\/]/.test(value)) {
-      setEditError("A name, not a path — rename doesn't move things between folders.");
+      setEditError("A name, not a path - rename doesn't move things between folders.");
       inputRef.current?.focus();
       return;
     }
     if (value.split(/[\\/]/).includes("..")) {
-      setEditError("Paths stay inside the project — no “..” here.");
+      setEditError("Paths stay inside the project - no “..” here.");
       inputRef.current?.focus();
       return;
     }
@@ -298,16 +345,27 @@ export function FileTree({
           if (creating && creating.parent === node.path) {
             out.push({ type: "create", depth: depth + 1 });
           }
-          if (node.children.length === 0 && creating?.parent !== node.path) {
-            out.push({ type: "empty", depth: depth + 1, key: `${node.path}:empty` });
+          const children = childrenOf(node);
+          if (children === null) {
+            const error = lazyErrors.get(node.path);
+            out.push({
+              type: "note",
+              depth: depth + 1,
+              key: `${node.path}:note`,
+              text: error ?? "loading…",
+            });
+          } else {
+            if (children.length === 0 && creating?.parent !== node.path) {
+              out.push({ type: "empty", depth: depth + 1, key: `${node.path}:empty` });
+            }
+            walk(children, depth + 1);
           }
-          walk(node.children, depth + 1);
         }
       }
     };
     walk(nodes, 0);
     return out;
-  }, [nodes, expanded, edit]);
+  }, [nodes, expanded, edit, childrenOf, lazyErrors]);
 
   const rowHeight = useCallback(
     (row: Row) => {
@@ -573,7 +631,7 @@ export function FileTree({
             placeholder={
               edit.mode === "create"
                 ? kind === "file"
-                  ? "name.ts — folders in the path work too"
+                  ? "name.ts - folders in the path work too"
                   : "folder name"
                 : undefined
             }
@@ -632,7 +690,7 @@ export function FileTree({
         }}
       >
         <p className="text-[12.5px] leading-relaxed text-ink3">
-          This folder is empty, or everything in it is ignored.
+          This folder is empty.
           <br />
           Right-click to make the first file.
         </p>
@@ -676,7 +734,7 @@ export function FileTree({
           if (!row) return null;
           const top = offsets[index] ?? 0;
           if (row.type === "create") return renderEditRow(row.depth, top, "create");
-          if (row.type === "empty") {
+          if (row.type === "empty" || row.type === "note") {
             return (
               <div
                 key={row.key}
@@ -684,7 +742,7 @@ export function FileTree({
                 style={{ top, height: ROW, paddingLeft: Math.min(10 + row.depth * 14, 150) + 19 }}
               >
                 <Guides depth={row.depth} />
-                empty
+                {row.type === "note" ? row.text : "empty"}
               </div>
             );
           }
@@ -702,6 +760,7 @@ export function FileTree({
               isSelected={row.node.path === selectedPath}
               isOpenFile={openPaths.has(row.node.path)}
               isDirty={dirtyPaths.has(row.node.path)}
+              childCount={childrenOf(row.node)?.length ?? null}
               actions={actions}
             />
           );
@@ -736,6 +795,8 @@ interface RowProps {
   isSelected: boolean;
   isOpenFile: boolean;
   isDirty: boolean;
+  /** Null while a lazy folder has not been loaded yet. */
+  childCount: number | null;
   actions: {
     click: (node: FileNode) => void;
     context: (node: FileNode, x: number, y: number) => void;
@@ -752,6 +813,7 @@ const TreeRow = memo(function TreeRow({
   isSelected,
   isOpenFile,
   isDirty,
+  childCount,
   actions,
 }: RowProps) {
   const indent = Math.min(10 + depth * 14, 150);
@@ -769,7 +831,7 @@ const TreeRow = memo(function TreeRow({
           event.stopPropagation();
           actions.context(node, event.clientX, event.clientY);
         }}
-        className="group flex h-full cursor-pointer items-center gap-1.5 rounded-xl pr-2 text-left transition-colors duration-150"
+        className={`group flex h-full cursor-pointer items-center gap-1.5 rounded-xl pr-2 text-left transition-colors duration-150 ${node.ignored ? "opacity-55" : ""}`}
         style={{
           paddingLeft: directory ? indent : indent + 19,
           background:
@@ -788,7 +850,11 @@ const TreeRow = memo(function TreeRow({
           if (!isSelected && !isActive)
             event.currentTarget.style.background = "transparent";
         }}
-        title={node.path}
+        title={
+          node.ignored
+            ? `${node.path} - ignored, shown dimmed; search and replace skip it`
+            : node.path
+        }
       >
         {directory ? (
           <>
@@ -802,7 +868,7 @@ const TreeRow = memo(function TreeRow({
               {node.name}
             </span>
             <span className="flex-none pl-2 text-[10.5px] tabular-nums text-ink3 group-hover:hidden">
-              {node.children.length > 0 ? node.children.length : ""}
+              {childCount !== null && childCount > 0 ? childCount : ""}
             </span>
             <span className="hidden flex-none gap-0.5 group-hover:flex">
               <button
@@ -855,7 +921,7 @@ const TreeRow = memo(function TreeRow({
   );
 });
 
-/** The context menu, in glass like everything else — never the OS default. */
+/** The context menu, in glass like everything else - never the OS default. */
 function TreeMenu({
   menu,
   projectPath,

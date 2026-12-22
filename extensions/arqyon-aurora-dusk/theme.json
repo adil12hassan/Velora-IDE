@@ -1,0 +1,14 @@
+{
+  "accent": "#b18cff",
+  "background": "#120e24",
+  "text": "#f2eefc",
+  "surface": "#241b45",
+  "editor": {
+    "keyword": "c4a6ff",
+    "string": "a8dcb8",
+    "comment": "7d74a8",
+    "number": "f0c98a",
+    "function": "a8c8ff",
+    "type": "8fd4d9"
+  }
+}

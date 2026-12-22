@@ -9,7 +9,6 @@ import {
   Globe,
   Play,
   Plus,
-  SquareTerminal,
   X,
 } from "lucide-react";
 import {
@@ -21,6 +20,7 @@ import {
   terminalWrite,
 } from "../lib/core";
 import { ACCENT_HEX } from "../lib/theme";
+import { codeFontStack, loadSelectedCodeFont, onCodeFontLoaded } from "../lib/fonts";
 import {
   TerminalDataSchema,
   TerminalExitSchema,
@@ -57,10 +57,12 @@ interface TerminalCardProps {
   settings: Settings;
   root: string | null;
   runRequest: RunRequest | null;
+  /** Bumped by Ctrl+Shift+` - every bump is one new shell. */
+  newTerminalNonce: number;
   onHide: () => void;
   onLog: (kind: LogKind, message: string) => void;
   onOpenBrowser: (url: string) => void;
-  /** A shell exited — files may have changed, so git is worth a re-read. */
+  /** A shell exited - files may have changed, so git is worth a re-read. */
   onSessionExit: () => void;
 }
 
@@ -71,13 +73,14 @@ interface TerminalCardProps {
  * the login shell elsewhere), rendered by xterm with its colours intact.
  * The card hides rather than unmounts, so a dev server started an hour
  * ago is still running, with its scrollback, when you come back. This
- * whole component is a lazy chunk — xterm costs startup nothing.
+ * whole component is a lazy chunk - xterm costs startup nothing.
  */
 export default function TerminalCard({
   visible,
   settings,
   root,
   runRequest,
+  newTerminalNonce,
   onHide,
   onLog,
   onOpenBrowser,
@@ -86,10 +89,6 @@ export default function TerminalCard({
   const [sessions, setSessions] = useState<Session[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [detected, setDetected] = useState<string | null>(null);
-  const [height, setHeight] = useState(() => {
-    const saved = Number(localStorage.getItem("velora.terminalHeight"));
-    return saved >= 150 && saved <= 900 ? saved : 288;
-  });
   const [problem, setProblem] = useState<string | null>(null);
 
   const instances = useRef(new Map<string, Instance>());
@@ -143,7 +142,7 @@ export default function TerminalCard({
       setDetected(found);
       callbacksRef.current.onLog(
         "info",
-        `A dev server is up at ${found} — the terminal is offering to open it in Velora's browser.`,
+        `A dev server is up at ${found} - the terminal is offering to open it in Velora's browser.`,
       );
     }
   }, []);
@@ -176,7 +175,7 @@ export default function TerminalCard({
         if (!parsed.success) return;
         const instance = instances.current.get(parsed.data.id);
         instance?.term.write(
-          `\r\n\x1b[2m— shell exited${parsed.data.code === null ? "" : ` with code ${parsed.data.code}`}. Close this pill, or open a new terminal. —\x1b[0m\r\n`,
+          `\r\n\x1b[2m- shell exited${parsed.data.code === null ? "" : ` with code ${parsed.data.code}`}. Close this pill, or open a new terminal. -\x1b[0m\r\n`,
         );
         setSessions((current) =>
           current.map((session) =>
@@ -249,6 +248,15 @@ export default function TerminalCard({
     void createSession("shell", rootRef.current);
   }, [visible, createSession, runRequest]);
 
+  // Ctrl+Shift+`: a new shell on every press, however many already run.
+  const handledNewTerminal = useRef(0);
+  useEffect(() => {
+    if (newTerminalNonce === 0 || newTerminalNonce === handledNewTerminal.current) return;
+    handledNewTerminal.current = newTerminalNonce;
+    booted.current = true;
+    if (isDesktop) void createSession("shell", rootRef.current);
+  }, [newTerminalNonce, createSession]);
+
   const closeSession = useCallback((id: string) => {
     const session = sessionsRef.current.find((item) => item.id === id);
     if (session && !session.exited) void terminalClose(id).catch(() => {});
@@ -304,8 +312,7 @@ export default function TerminalCard({
       if (instances.current.has(id)) return;
       const current = settingsRef.current;
       const term = new Terminal({
-        fontFamily:
-          '"JetBrains Mono Variable", "Cascadia Code", Consolas, monospace',
+        fontFamily: codeFontStack(current),
         fontSize: Math.max(12, current.fontSize - 1),
         lineHeight: 1.38,
         fontWeight: 450,
@@ -360,7 +367,7 @@ export default function TerminalCard({
         fitSession(id);
         if (activeRef.current === id) term.focus();
       });
-      // If JetBrains Mono lands after xterm first measures its cell,
+      // If the chosen font lands after xterm first measures its cell,
       // measure again rather than live with the fallback's metrics.
       void document.fonts?.ready.then(() => fitSession(id));
     },
@@ -372,9 +379,25 @@ export default function TerminalCard({
     for (const instance of instances.current.values()) {
       instance.term.options.theme = terminalTheme(settings);
       instance.term.options.fontSize = Math.max(12, settings.fontSize - 1);
+      instance.term.options.fontFamily = codeFontStack(settings);
     }
     requestAnimationFrame(() => fitSession(activeRef.current));
+    // The webfont lands after this first fit; loadSelectedCodeFont
+    // announces it below so cells are measured with the real font.
+    void loadSelectedCodeFont(settings);
   }, [settings, fitSession]);
+
+  useEffect(
+    () =>
+      onCodeFontLoaded(() => {
+        for (const instance of instances.current.values()) {
+          instance.term.options.fontFamily = codeFontStack(settingsRef.current);
+          instance.term.refresh(0, instance.term.rows - 1);
+        }
+        requestAnimationFrame(() => fitSession(activeRef.current));
+      }),
+    [fitSession],
+  );
 
   useEffect(() => {
     if (!visible) return;
@@ -400,46 +423,12 @@ export default function TerminalCard({
     };
   }, [fitSession]);
 
-  // --- Resizing the card -----------------------------------------------------
-
-  const startDrag = (event: React.PointerEvent) => {
-    event.preventDefault();
-    const startY = event.clientY;
-    const startHeight = height;
-    const move = (pointer: PointerEvent) => {
-      const next = Math.max(
-        150,
-        Math.min(window.innerHeight * 0.75, startHeight + (startY - pointer.clientY)),
-      );
-      setHeight(next);
-    };
-    const up = (pointer: PointerEvent) => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      const next = Math.max(
-        150,
-        Math.min(window.innerHeight * 0.75, startHeight + (startY - pointer.clientY)),
-      );
-      localStorage.setItem("velora.terminalHeight", String(Math.round(next)));
-      fitSession(activeRef.current);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-  };
-
   if (!isDesktop) {
     return (
       <section
-        className="glass-card anim-sheet flex h-[170px] flex-none flex-col overflow-hidden"
+        className="flex min-h-0 flex-1 flex-col overflow-hidden"
         style={{ display: visible ? undefined : "none" }}
       >
-        <header className="flex flex-none items-center gap-3 px-5 pt-3.5 pb-2">
-          <SquareTerminal size={14.5} className="text-accent" />
-          <h2 className="text-[13px] font-[620] text-ink">Terminal</h2>
-          <button type="button" className="icon-btn ml-auto !h-7 !w-7" title="Hide terminal (Ctrl+`)" onClick={onHide}>
-            <X size={14} />
-          </button>
-        </header>
         <p className="px-5 py-4 text-[12.5px] leading-relaxed text-ink3">
           The terminal is a real shell in the Rust core, so it needs the
           desktop app. Run{" "}
@@ -455,23 +444,11 @@ export default function TerminalCard({
   return (
     <section
       data-velora-terminal
-      className="glass-card anim-sheet relative flex flex-none flex-col overflow-hidden"
-      style={{ height, display: visible ? undefined : "none" }}
+      className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
+      style={{ display: visible ? undefined : "none" }}
       aria-label="Terminal"
     >
-      {/* The handle: a small capsule on the top edge, like a sheet you pull. */}
-      <div
-        role="separator"
-        aria-label="Resize terminal"
-        onPointerDown={startDrag}
-        className="group absolute inset-x-0 top-0 z-10 flex h-[14px] cursor-ns-resize items-start justify-center"
-      >
-        <span className="mt-[5px] h-[4px] w-11 rounded-full bg-line-strong transition-colors group-hover:bg-accent" />
-      </div>
-
-      <header className="flex flex-none items-center gap-2.5 px-4.5 pt-4 pb-2.5">
-        <SquareTerminal size={14.5} className="flex-none text-accent" />
-        <h2 className="flex-none text-[13px] font-[620] text-ink">Terminal</h2>
+      <header className="flex flex-none items-center gap-2.5 px-4.5 pt-1.5 pb-2.5">
 
         <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
           {sessions.map((session) => {
@@ -565,7 +542,7 @@ export default function TerminalCard({
         <button
           type="button"
           className="icon-btn flex-none !h-7 !w-7"
-          title="Hide terminal (Ctrl+`) — sessions keep running"
+          title="Hide panel (Ctrl+J) - sessions keep running"
           onClick={onHide}
         >
           <X size={14} />
@@ -616,8 +593,8 @@ export default function TerminalCard({
 }
 
 /**
- * Velora's ANSI palettes. A terminal's colours are information — errors
- * red, paths blue — so these keep every hue honest and only tune them to
+ * Velora's ANSI palettes. A terminal's colours are information - errors
+ * red, paths blue - so these keep every hue honest and only tune them to
  * sit on the sheet the way the editor's syntax colours do.
  */
 function terminalTheme(settings: Settings) {

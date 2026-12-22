@@ -1,8 +1,8 @@
 //! Git, through the system git and nothing else.
 //!
 //! Velora does not embed a git implementation. It runs the `git` the
-//! person already has — the same one their terminal, credentials and
-//! config belong to — with explicit arguments, never through a shell.
+//! person already has - the same one their terminal, credentials and
+//! config belong to - with explicit arguments, never through a shell.
 //! That choice is what makes the output honest: when something fails,
 //! the interface shows git's own words, not a paraphrase that might be
 //! wrong about why.
@@ -52,7 +52,7 @@ pub struct GitEntry {
     pub index_status: String,
     /// The worktree half: what is not.
     pub worktree_status: String,
-    /// Repository-relative, with forward slashes — git's own spelling.
+    /// Repository-relative, with forward slashes - git's own spelling.
     pub path: String,
     /// For a rename or copy, where the file came from.
     pub original_path: Option<String>,
@@ -361,7 +361,7 @@ fn has_head(repo: &Path) -> bool {
 
 fn parse_porcelain_z(raw: &str) -> Vec<GitEntry> {
     // Porcelain v1 with -z: NUL-separated records, paths never quoted,
-    // and a rename or copy is "XY new\0old\0" — the reverse of the
+    // and a rename or copy is "XY new\0old\0" - the reverse of the
     // arrow form, which is exactly the kind of detail -z exists to make
     // unambiguous. Spaces and accents in names need no special casing.
     let mut fields = raw.split('\0').filter(|field| !field.is_empty());
@@ -580,7 +580,7 @@ pub fn git_unstage(root: &str, paths: &[String], all: bool) -> Result<GitOutput,
 /// Throw away one file's changes, the way the button promises.
 ///
 /// Untracked means the file itself goes, because git holds no other
-/// copy. Tracked means both halves — staged and unstaged — go back to
+/// copy. Tracked means both halves - staged and unstaged - go back to
 /// HEAD, with a rename's original path included, since restoring only
 /// the new name would leave the old one staged as deleted.
 pub fn git_discard(root: &str, path: &str) -> Result<GitOutput, String> {
@@ -717,7 +717,7 @@ fn explain_credentials(error: String) -> String {
     .any(|needle| lowered.contains(needle));
     if credential_shaped {
         format!(
-            "{error}\n\nVelora never asks for git credentials itself. Sign in once from the terminal — Git Credential Manager on Windows, or an SSH key — and this will work from then on."
+            "{error}\n\nVelora never asks for git credentials itself. Sign in once from the terminal - Git Credential Manager on Windows, or an SSH key - and this will work from then on."
         )
     } else {
         error
@@ -820,7 +820,7 @@ fn integrate(root: &str, branch: &str, verb: &str) -> Result<GitOutput, String> 
             // offers continue/abort. Say exactly that.
             if operation_of(&repo).is_some() {
                 Err(format!(
-                    "{error}\n\nThe {verb} is paused on conflicts. Open each conflicted file, fix it, stage it, then choose Continue — or Abort to go back to how things were."
+                    "{error}\n\nThe {verb} is paused on conflicts. Open each conflicted file, fix it, stage it, then choose Continue - or Abort to go back to how things were."
                 ))
             } else {
                 Err(error)
@@ -840,7 +840,7 @@ pub fn git_rebase(root: &str, branch: &str) -> Result<GitOutput, String> {
 pub fn git_operation(root: &str, action: &str) -> Result<GitOutput, String> {
     let repo = require_repository(root)?;
     let operation = operation_of(&repo).ok_or_else(|| {
-        "Nothing is paused right now — no merge, rebase or cherry-pick to continue or abort."
+        "Nothing is paused right now - no merge, rebase or cherry-pick to continue or abort."
             .to_string()
     })?;
     let flag = match action {
@@ -865,7 +865,7 @@ pub fn git_operation(root: &str, action: &str) -> Result<GitOutput, String> {
     match git_ok(&repo, &[&operation, flag], LOCAL_TIMEOUT) {
         Ok(run) => Ok(output_of(run)),
         Err(error) if operation_of(&repo).is_some() && action == "continue" => Err(format!(
-            "{error}\n\nStill paused — more conflicts may have appeared. Fix, stage, and continue again, or abort."
+            "{error}\n\nStill paused - more conflicts may have appeared. Fix, stage, and continue again, or abort."
         )),
         Err(error) => Err(error),
     }
@@ -974,7 +974,7 @@ pub fn git_remote_remove(root: &str, name: &str) -> Result<GitOutput, String> {
 }
 
 /// The github.com address for this repository, or for one file in it,
-/// derived from the origin remote. None when origin isn't GitHub —
+/// derived from the origin remote. None when origin isn't GitHub -
 /// Velora links only where it is sure.
 pub fn git_github_url(root: &str, path: Option<&str>) -> Result<Option<String>, String> {
     let repo = require_repository(root)?;

@@ -2,7 +2,8 @@ import { useEffect, useRef } from "react";
 import type * as Monaco from "monaco-editor";
 import { applyEditorTheme, monaco } from "../lib/monaco";
 import { documentContent, setCursorPosition } from "../lib/documents";
-import type { OpenDocument, Settings } from "../lib/types";
+import type { OpenDocument, SessionViewState, Settings } from "../lib/types";
+import { codeFontStack, loadSelectedCodeFont, onCodeFontLoaded } from "../lib/fonts";
 
 export type MonacoEditor = Monaco.editor.IStandaloneCodeEditor;
 
@@ -15,6 +16,9 @@ interface EditorPaneProps {
   focusNonce: number;
   onEdit: (path: string, content: string) => void;
   onBlur: (path: string) => void;
+  /** Cursor/scroll remembered for session restore, by document path. */
+  initialViewStates: Record<string, SessionViewState>;
+  onViewState: (path: string, state: SessionViewState) => void;
   onEditor: (editor: MonacoEditor | null) => void;
 }
 
@@ -22,10 +26,10 @@ export function editorOptions(
   settings: Settings,
 ): Monaco.editor.IStandaloneEditorConstructionOptions {
   return {
-    fontFamily: '"JetBrains Mono Variable", "Cascadia Code", Consolas, monospace',
+    fontFamily: codeFontStack(settings),
     fontSize: settings.fontSize,
     lineHeight: 1.65,
-    fontLigatures: true,
+    fontLigatures: settings.fontLigatures,
     wordWrap: settings.wordWrap ? "on" : "off",
     minimap: { enabled: settings.minimap, scale: 1, renderCharacters: false },
     lineNumbers: settings.lineNumbers ? "on" : "off",
@@ -84,6 +88,8 @@ export default function EditorPane({
   focusNonce,
   onEdit,
   onBlur,
+  initialViewStates,
+  onViewState,
   onEditor,
 }: EditorPaneProps) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -93,8 +99,10 @@ export default function EditorPane({
   );
   const currentPathRef = useRef<string | null>(null);
   const applyingRef = useRef(false);
-  const callbacksRef = useRef({ onEdit, onEditor, onBlur });
-  callbacksRef.current = { onEdit, onEditor, onBlur };
+  const callbacksRef = useRef({ onEdit, onEditor, onBlur, onViewState });
+  callbacksRef.current = { onEdit, onEditor, onBlur, onViewState };
+  const initialViewStatesRef = useRef(initialViewStates);
+  initialViewStatesRef.current = initialViewStates;
   const openPathsRef = useRef(openPaths);
   openPathsRef.current = openPaths;
   const settingsRef = useRef(settings);
@@ -114,9 +122,21 @@ export default function EditorPane({
       const path = currentPathRef.current;
       if (path) callbacksRef.current.onEdit(path, editor.getValue());
     });
-    const cursor = editor.onDidChangeCursorPosition((event) =>
-      setCursorPosition(event.position.lineNumber, event.position.column),
-    );
+    const rememberView = () => {
+      const path = currentPathRef.current;
+      const position = editor.getPosition();
+      if (!path || !position) return;
+      callbacksRef.current.onViewState(path, {
+        line: position.lineNumber,
+        column: position.column,
+        scrollTop: editor.getScrollTop(),
+      });
+    };
+    const cursor = editor.onDidChangeCursorPosition((event) => {
+      setCursorPosition(event.position.lineNumber, event.position.column);
+      rememberView();
+    });
+    const scroll = editor.onDidScrollChange(rememberView);
     const blur = editor.onDidBlurEditorText(() => {
       const path = currentPathRef.current;
       if (path) callbacksRef.current.onBlur(path);
@@ -125,6 +145,7 @@ export default function EditorPane({
     return () => {
       changed.dispose();
       cursor.dispose();
+      scroll.dispose();
       blur.dispose();
       callbacksRef.current.onEditor(null);
       editor.dispose();
@@ -138,7 +159,23 @@ export default function EditorPane({
   useEffect(() => {
     applyEditorTheme(settings);
     editorRef.current?.updateOptions(editorOptions(settings));
+    // The chosen webfont loads lazily, after Monaco has already
+    // measured the fallback. When it lands, measure again and
+    // re-apply the options so the new font really shows.
+    void loadSelectedCodeFont(settings);
   }, [settings]);
+
+  useEffect(
+    () =>
+      onCodeFontLoaded(() => {
+        const editor = editorRef.current;
+        if (!editor) return;
+        monaco.editor.remeasureFonts();
+        editor.updateOptions(editorOptions(settingsRef.current));
+        editor.layout();
+      }),
+    [],
+  );
 
   useEffect(() => {
     const editor = editorRef.current;
@@ -156,9 +193,7 @@ export default function EditorPane({
         model: monaco.editor.createModel(
           text,
           doc.language,
-          doc.path.startsWith("velora://")
-            ? monaco.Uri.parse("velora:///Scratch.md")
-            : monaco.Uri.file(doc.path),
+          monaco.Uri.file(doc.path),
         ),
         view: null,
       };
@@ -179,6 +214,13 @@ export default function EditorPane({
     if (editor.getModel() !== entry.model) {
       editor.setModel(entry.model);
       if (entry.view) editor.restoreViewState(entry.view);
+      else {
+        const remembered = initialViewStatesRef.current[doc.path];
+        if (remembered) {
+          editor.setPosition({ lineNumber: remembered.line, column: remembered.column });
+          editor.setScrollTop(remembered.scrollTop);
+        }
+      }
       const position = editor.getPosition();
       if (position) setCursorPosition(position.lineNumber, position.column);
     }

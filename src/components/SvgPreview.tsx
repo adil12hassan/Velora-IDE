@@ -5,8 +5,8 @@ import { documentContent, useDocumentVersion } from "../lib/documents";
  * A live SVG preview. The source is rendered through an <img> data URL,
  * which is the sandbox: scripts inside an SVG never run in an image
  * context, and external references are not fetched. Editing the source
- * — or another tool changing the file on disk, which the watcher
- * reports — re-renders within a beat.
+ * - or another tool changing the file on disk, which the watcher
+ * reports - re-renders within a beat.
  */
 export function SvgPreview({ path, name }: { path: string; name: string }) {
   const version = useDocumentVersion(path);
@@ -55,7 +55,7 @@ export function SvgPreview({ path, name }: { path: string; name: string }) {
         ) : (
           <p className="max-w-sm text-center text-[12.5px] leading-relaxed text-ink3">
             {looksLikeSvg
-              ? "This SVG does not render yet — the preview returns as soon as the markup is valid again."
+              ? "This SVG does not render yet - the preview returns as soon as the markup is valid again."
               : "No <svg> element yet. The preview appears as soon as the source has one."}
           </p>
         )}

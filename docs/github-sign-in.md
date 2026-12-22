@@ -15,7 +15,7 @@ The token lives in the operating system's credential store (Windows
 Credential Manager, macOS Keychain, Linux Secret Service). It is
 never written to a file, `.git/config`, a remote URL or a log, and
 signing out deletes it. Push/pull/fetch still travel through the
-system git's own credentials — Velora does not hand its token to git,
+system git's own credentials - Velora does not hand its token to git,
 where it could leak into a config or a log.
 
 If the GitHub CLI is installed and signed in (`gh auth login`),
@@ -30,12 +30,12 @@ can create:
    App**.
 2. Application name: `Velora`
 3. Homepage URL: `https://velora-website-rho-three.vercel.app`
-4. Authorization callback URL: anything — device flow doesn't use
+4. Authorization callback URL: anything - device flow doesn't use
    it. The homepage URL again is fine.
 5. Register the application, then open its settings and enable
    **Device flow** ("Enable Device Flow" checkbox). This step is
    required; without it GitHub refuses the sign-in code.
-6. Copy the **Client ID**. It is public and safe to ship in the app —
+6. Copy the **Client ID**. It is public and safe to ship in the app -
    it is not a secret, and no client secret is needed.
 7. Paste it into `GITHUB_CLIENT_ID` at the top of
    `src-tauri/src/auth.rs`, where the comment says "ADIL: paste the

@@ -1,4 +1,6 @@
+import { useEffect } from "react";
 import { Check, Moon, X } from "lucide-react";
+import { bundledFontsAvailable, CODE_FONTS, codeFontLabel, loadAllCodeFonts } from "../lib/fonts";
 import type { Accent, CoreInfo, Settings } from "../lib/types";
 import { VeloraMark } from "./Logo";
 
@@ -31,6 +33,13 @@ export function SettingsSheet({
 }: SettingsSheetProps) {
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) =>
     onChange({ ...settings, [key]: value });
+
+  // Preview lines need every bundled font; they load when
+  // Preferences opens, never at launch.
+  const fontsAvailable = bundledFontsAvailable(settings);
+  useEffect(() => {
+    if (fontsAvailable) void loadAllCodeFonts();
+  }, [fontsAvailable]);
 
   return (
     <div
@@ -105,7 +114,7 @@ export function SettingsSheet({
               <Row label="Interface zoom" hint={`${settings.uiZoom}% · Ctrl+- / Ctrl++ / Ctrl+0`}>
                 <div className="flex items-center gap-2"><button type="button" className="btn-quiet !px-3 !py-1" aria-label="Zoom out" onClick={() => set("uiZoom", Math.max(70, settings.uiZoom - 10))}>−</button><span className="min-w-10 text-center text-xs tabular-nums text-ink2">{settings.uiZoom}%</span><button type="button" className="btn-quiet !px-3 !py-1" aria-label="Zoom in" onClick={() => set("uiZoom", Math.min(150, settings.uiZoom + 10))}>+</button><button type="button" className="btn-quiet !px-3 !py-1" onClick={() => set("uiZoom", 100)}>Reset</button></div>
               </Row>
-              <Row label="Code size" hint={`${settings.fontSize} pt · JetBrains Mono`}>
+              <Row label="Code size" hint={`${settings.fontSize} pt · ${codeFontLabel(settings)}`}>
                 <div className="flex items-center gap-3">
                   <span className="text-[11px] text-ink3">A</span>
                   <input
@@ -120,6 +129,43 @@ export function SettingsSheet({
                   />
                   <span className="text-[16px] text-ink3">A</span>
                 </div>
+              </Row>
+
+              <div className="border-b border-line px-5 py-4">
+                <p className="text-[13px] font-[580] text-ink">Code font</p>
+                <p className="mt-0.5 text-[11.5px] text-ink3">From the official Fonts extension. Applies to the editor and terminal.</p>
+                {!fontsAvailable && (
+                  <p className="mt-2 rounded-2xl bg-glass-soft px-3.5 py-2.5 text-[11.5px] leading-relaxed text-ink2">
+                    The Fonts extension is disabled or uninstalled, so Velora is using the built-in JetBrains Mono. Install or enable Fonts in Extensions to choose again. Your own system font below still works.
+                  </p>
+                )}
+                <div className="mt-3 grid grid-cols-1 gap-2">
+                  {CODE_FONTS.map((font) => {
+                    const on = settings.codeFont === font.id;
+                    return (
+                      <button key={font.id} type="button" aria-pressed={on} disabled={!fontsAvailable} onClick={() => set("codeFont", font.id)}
+                        className="rounded-2xl border px-4 py-3 text-left transition-all duration-200 disabled:opacity-45"
+                        style={{ borderColor: on ? "var(--accent)" : "var(--line)", background: on ? "var(--accent-soft)" : "transparent" }}>
+                        <span className="flex items-baseline justify-between gap-3">
+                          <span className="text-[12.5px] font-[620] text-ink">{font.label}</span>
+                          <span className="text-[10.5px] text-ink3">{font.note}</span>
+                        </span>
+                        <span className="mt-1.5 block truncate text-[13px] text-ink2" style={{ fontFamily: `"${font.family}", monospace` }}>
+                          {"const velora = (a) => a !== null && a >= 0; // 0O1lI"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  <div className="rounded-2xl border px-4 py-3" style={{ borderColor: settings.codeFont === "custom" ? "var(--accent)" : "var(--line)", background: settings.codeFont === "custom" ? "var(--accent-soft)" : "transparent" }}>
+                    <p className="text-[12.5px] font-[620] text-ink">Your own font</p>
+                    <p className="mt-0.5 text-[10.5px] text-ink3">A font installed on this computer, by name. Velora cannot bundle it for you.</p>
+                    <input className="mt-2 w-full rounded-full border border-line bg-glass-soft px-3 py-2 text-[12px] text-ink" placeholder="e.g. Consolas" value={settings.customCodeFont}
+                      onChange={(event) => onChange({ ...settings, customCodeFont: event.target.value, codeFont: "custom" })} aria-label="Custom code font name" />
+                  </div>
+                </div>
+              </div>
+              <Row label="Ligatures" hint="Join !=, => and -> into single symbols where the font supports it">
+                <Switch on={settings.fontLigatures} onClick={() => set("fontLigatures", !settings.fontLigatures)} label="Ligatures" />
               </Row>
               <Row label="Wrap long lines" hint="Soft-wrap instead of scrolling sideways">
                 <Switch on={settings.wordWrap} onClick={() => set("wordWrap", !settings.wordWrap)} label="Wrap long lines" />
@@ -189,7 +235,7 @@ export function SettingsSheet({
             <VeloraMark size={46} />
             <div className="min-w-0 text-[12.5px] leading-relaxed text-ink2">
               <p className="text-[13.5px] font-[620] text-ink">
-                Velora {core?.version ?? "0.3.0"} · by ARQYON Tech
+                Velora {core?.version ?? "0.3.3"} · by ARQYON Tech
               </p>
               <p className="mt-0.5">
                 {desktop && core

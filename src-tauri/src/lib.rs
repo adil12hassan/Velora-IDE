@@ -12,6 +12,7 @@
 mod auth;
 mod backup;
 mod core;
+mod extensions;
 mod git;
 mod preview;
 mod runner;
@@ -23,6 +24,7 @@ use core::{
     CoreInfo, FileBaseline, FileContent, ImageContent, ReplaceResult, SavedFile, SearchResult,
     Workspace, WriteOutcome,
 };
+use extensions::ExtensionInfo;
 use git::{GitCommitInfo, GitDiff, GitIdentity, GitOutput, GitStatus};
 use preview::{Preview, PreviewRequestLog, PreviewServer};
 use runner::RunPlan;
@@ -31,6 +33,74 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 use terminal::{TerminalEvent, TerminalInfo, Terminals};
 use watcher::Watcher;
+
+/// The opened project, held by Rust. Commands resolve against this
+/// root and never against a root value sent by the interface, so a
+/// compromised or confused frontend cannot point Velora at a folder
+/// the person never opened. Set only by `open_workspace`.
+#[derive(Default)]
+struct ProjectRoot(std::sync::Mutex<Option<String>>);
+
+impl ProjectRoot {
+    fn set(&self, root: String) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(root);
+    }
+    fn clear(&self) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+    fn root(&self) -> Result<String, String> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .ok_or_else(|| "No project is open in Velora yet.".to_string())
+    }
+    /// Backup snapshots are keyed by root, including the scratch note's
+    /// virtual root. Accept only the open project or that one virtual
+    /// root, nothing the interface invents.
+    fn check_backup_root(&self, root: &str) -> Result<(), String> {
+        if root == "velora://scratch" {
+            return Ok(());
+        }
+        let open = self.root()?;
+        let same = core::canonical_root(root)
+            .ok()
+            .zip(core::canonical_root(&open).ok())
+            .is_some_and(|(a, b)| a == b);
+        if same {
+            Ok(())
+        } else {
+            Err("That recovery folder does not belong to the open project.".to_string())
+        }
+    }
+}
+
+#[tauri::command]
+fn list_extensions(app: AppHandle) -> Result<Vec<ExtensionInfo>, String> {
+    let app_data = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("Velora could not find its data folder: {error}"))?;
+    Ok(extensions::list_extensions(&app_data))
+}
+
+#[tauri::command]
+fn open_extensions_folder(app: AppHandle) -> Result<String, String> {
+    let app_data = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("Velora could not find its data folder: {error}"))?;
+    extensions::open_extensions_folder(&app_data)
+}
+
+#[tauri::command]
+fn uninstall_extension(app: AppHandle, folder: String) -> Result<(), String> {
+    let app_data = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("Velora could not find its data folder: {error}"))?;
+    extensions::uninstall_user_extension(&app_data, &folder)
+}
 
 #[tauri::command]
 fn core_info() -> CoreInfo {
@@ -42,29 +112,60 @@ fn core_info() -> CoreInfo {
 // on a slow network, should never freeze the window.
 
 #[tauri::command]
-async fn open_workspace(path: String) -> Result<Workspace, String> {
-    core::open_workspace(&path)
+async fn open_workspace(
+    path: String,
+    project: State<'_, ProjectRoot>,
+) -> Result<Workspace, String> {
+    let workspace = core::open_workspace(&path)?;
+    project.set(workspace.path.clone());
+    Ok(workspace)
+}
+
+/// One level of a lazy folder (node_modules, gitignored folders):
+/// the tree shows everything, but heavy folders are only ever listed
+/// a level at a time, when the person expands them.
+#[tauri::command]
+async fn list_directory(
+    path: String,
+    project: State<'_, ProjectRoot>,
+) -> Result<Vec<core::FileNode>, String> {
+    let root = project.root()?;
+    core::list_directory(&root, &path)
 }
 
 #[tauri::command]
-async fn read_file(root: String, path: String) -> Result<FileContent, String> {
+fn close_workspace(
+    project: State<'_, ProjectRoot>,
+    watcher: State<'_, Watcher>,
+    preview: State<'_, Preview>,
+) {
+    watcher.stop();
+    preview.stop();
+    project.clear();
+}
+
+#[tauri::command]
+async fn read_file(path: String, project: State<'_, ProjectRoot>) -> Result<FileContent, String> {
+    let root = project.root()?;
     core::read_file(&root, &path)
 }
 
 #[tauri::command]
-async fn read_image(root: String, path: String) -> Result<ImageContent, String> {
+async fn read_image(path: String, project: State<'_, ProjectRoot>) -> Result<ImageContent, String> {
+    let root = project.root()?;
     core::read_image(&root, &path)
 }
 
 #[tauri::command]
 async fn write_file(
-    root: String,
     path: String,
     content: String,
     expected_modified_ms: Option<u64>,
     expected_size: Option<u64>,
     force: bool,
+    project: State<'_, ProjectRoot>,
 ) -> Result<WriteOutcome, String> {
+    let root = project.root()?;
     core::write_file(
         &root,
         &path,
@@ -76,7 +177,11 @@ async fn write_file(
 }
 
 #[tauri::command]
-async fn stat_files(root: String, paths: Vec<String>) -> Result<Vec<FileBaseline>, String> {
+async fn stat_files(
+    paths: Vec<String>,
+    project: State<'_, ProjectRoot>,
+) -> Result<Vec<FileBaseline>, String> {
+    let root = project.root()?;
     core::stat_files(&root, &paths)
 }
 
@@ -88,7 +193,12 @@ fn backup_root(root: &str) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn backup_list(app: AppHandle, root: String) -> Result<Vec<backup::BackupEntry>, String> {
+fn backup_list(
+    app: AppHandle,
+    project: State<'_, ProjectRoot>,
+    root: String,
+) -> Result<Vec<backup::BackupEntry>, String> {
+    project.check_backup_root(&root)?;
     backup::list(
         &app.path()
             .app_data_dir()
@@ -98,7 +208,13 @@ fn backup_list(app: AppHandle, root: String) -> Result<Vec<backup::BackupEntry>,
 }
 
 #[tauri::command]
-fn backup_read(app: AppHandle, root: String, path: String) -> Result<String, String> {
+fn backup_read(
+    app: AppHandle,
+    project: State<'_, ProjectRoot>,
+    root: String,
+    path: String,
+) -> Result<String, String> {
+    project.check_backup_root(&root)?;
     backup::read(
         &app.path()
             .app_data_dir()
@@ -111,12 +227,14 @@ fn backup_read(app: AppHandle, root: String, path: String) -> Result<String, Str
 #[tauri::command]
 fn backup_write(
     app: AppHandle,
+    project: State<'_, ProjectRoot>,
     root: String,
     path: String,
     content: String,
     modified_ms: Option<u64>,
     size: u64,
 ) -> Result<(), String> {
+    project.check_backup_root(&root)?;
     backup::write(
         &app.path()
             .app_data_dir()
@@ -130,7 +248,13 @@ fn backup_write(
 }
 
 #[tauri::command]
-fn backup_discard(app: AppHandle, root: String, path: String) -> Result<(), String> {
+fn backup_discard(
+    app: AppHandle,
+    project: State<'_, ProjectRoot>,
+    root: String,
+    path: String,
+) -> Result<(), String> {
+    project.check_backup_root(&root)?;
     backup::discard(
         &app.path()
             .app_data_dir()
@@ -141,7 +265,12 @@ fn backup_discard(app: AppHandle, root: String, path: String) -> Result<(), Stri
 }
 
 #[tauri::command]
-fn backup_clear(app: AppHandle, root: String) -> Result<(), String> {
+fn backup_clear(
+    app: AppHandle,
+    project: State<'_, ProjectRoot>,
+    root: String,
+) -> Result<(), String> {
+    project.check_backup_root(&root)?;
     backup::clear(
         &app.path()
             .app_data_dir()
@@ -152,38 +281,45 @@ fn backup_clear(app: AppHandle, root: String) -> Result<(), String> {
 
 #[tauri::command]
 async fn create_entry(
-    root: String,
     relative_path: String,
     kind: String,
+    project: State<'_, ProjectRoot>,
 ) -> Result<SavedFile, String> {
+    let root = project.root()?;
     core::create_entry(&root, &relative_path, &kind)
 }
 
 #[tauri::command]
-async fn rename_entry(root: String, path: String, new_name: String) -> Result<SavedFile, String> {
+async fn rename_entry(
+    path: String,
+    new_name: String,
+    project: State<'_, ProjectRoot>,
+) -> Result<SavedFile, String> {
+    let root = project.root()?;
     core::rename_entry(&root, &path, &new_name)
 }
 
 #[tauri::command]
-async fn delete_entry(root: String, path: String) -> Result<SavedFile, String> {
+async fn delete_entry(path: String, project: State<'_, ProjectRoot>) -> Result<SavedFile, String> {
+    let root = project.root()?;
     core::delete_entry(&root, &path)
 }
 
 #[tauri::command]
 async fn search_workspace(
-    root: String,
     query: String,
     case_sensitive: bool,
     whole_word: bool,
     use_regex: bool,
+    project: State<'_, ProjectRoot>,
 ) -> Result<SearchResult, String> {
+    let root = project.root()?;
     core::search_workspace(&root, &query, case_sensitive, whole_word, use_regex)
 }
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 async fn replace_workspace(
-    root: String,
     query: String,
     replacement: String,
     case_sensitive: bool,
@@ -192,7 +328,9 @@ async fn replace_workspace(
     paths: Vec<String>,
     all_files: bool,
     exclude_paths: Vec<String>,
+    project: State<'_, ProjectRoot>,
 ) -> Result<ReplaceResult, String> {
+    let root = project.root()?;
     core::replace_workspace(
         &root,
         &query,
@@ -262,165 +400,221 @@ async fn auth_sign_out(auth: State<'_, std::sync::Arc<Auth>>) -> Result<AuthStat
 // must never wait on a sign-in.
 
 #[tauri::command]
-async fn git_status(root: String) -> Result<GitStatus, String> {
+async fn git_status(project: State<'_, ProjectRoot>) -> Result<GitStatus, String> {
+    let root = project.root()?;
     git::git_status(&root)
 }
 
 #[tauri::command]
-async fn git_init(root: String) -> Result<GitOutput, String> {
+async fn git_init(project: State<'_, ProjectRoot>) -> Result<GitOutput, String> {
+    let root = project.root()?;
     git::git_init(&root)
 }
 
 #[tauri::command]
-async fn git_stage(root: String, paths: Vec<String>, all: bool) -> Result<GitOutput, String> {
+async fn git_stage(
+    paths: Vec<String>,
+    all: bool,
+    project: State<'_, ProjectRoot>,
+) -> Result<GitOutput, String> {
+    let root = project.root()?;
     git::git_stage(&root, &paths, all)
 }
 
 #[tauri::command]
-async fn git_unstage(root: String, paths: Vec<String>, all: bool) -> Result<GitOutput, String> {
+async fn git_unstage(
+    paths: Vec<String>,
+    all: bool,
+    project: State<'_, ProjectRoot>,
+) -> Result<GitOutput, String> {
+    let root = project.root()?;
     git::git_unstage(&root, &paths, all)
 }
 
 #[tauri::command]
-async fn git_discard(root: String, path: String) -> Result<GitOutput, String> {
+async fn git_discard(path: String, project: State<'_, ProjectRoot>) -> Result<GitOutput, String> {
+    let root = project.root()?;
     git::git_discard(&root, &path)
 }
 
 #[tauri::command]
 async fn git_commit(
-    root: String,
     message: String,
     auth: State<'_, std::sync::Arc<Auth>>,
+    project: State<'_, ProjectRoot>,
 ) -> Result<GitOutput, String> {
+    let root = project.root()?;
     auth.require_signed_in("commit")?;
     git::git_commit(&root, &message)
 }
 
 #[tauri::command]
-async fn git_branch_switch(root: String, name: String) -> Result<GitOutput, String> {
+async fn git_branch_switch(
+    name: String,
+    project: State<'_, ProjectRoot>,
+) -> Result<GitOutput, String> {
+    let root = project.root()?;
     git::git_branch_switch(&root, &name)
 }
 
 #[tauri::command]
-async fn git_branch_create(root: String, name: String) -> Result<GitOutput, String> {
+async fn git_branch_create(
+    name: String,
+    project: State<'_, ProjectRoot>,
+) -> Result<GitOutput, String> {
+    let root = project.root()?;
     git::git_branch_create(&root, &name)
 }
 
 #[tauri::command]
 async fn git_pull(
-    root: String,
     auth: State<'_, std::sync::Arc<Auth>>,
+    project: State<'_, ProjectRoot>,
 ) -> Result<GitOutput, String> {
+    let root = project.root()?;
     auth.require_signed_in("pull")?;
     git::git_pull(&root)
 }
 
 #[tauri::command]
 async fn git_push(
-    root: String,
     auth: State<'_, std::sync::Arc<Auth>>,
+    project: State<'_, ProjectRoot>,
 ) -> Result<GitOutput, String> {
+    let root = project.root()?;
     auth.require_signed_in("push")?;
     git::git_push(&root)
 }
 
 #[tauri::command]
-async fn git_diff(root: String, path: String, staged: bool) -> Result<GitDiff, String> {
+async fn git_diff(
+    path: String,
+    staged: bool,
+    project: State<'_, ProjectRoot>,
+) -> Result<GitDiff, String> {
+    let root = project.root()?;
     git::git_diff(&root, &path, staged)
 }
 
 #[tauri::command]
 async fn git_fetch(
-    root: String,
     auth: State<'_, std::sync::Arc<Auth>>,
+    project: State<'_, ProjectRoot>,
 ) -> Result<GitOutput, String> {
+    let root = project.root()?;
     auth.require_signed_in("fetch")?;
     git::git_fetch(&root)
 }
 #[tauri::command]
 async fn git_push_force(
-    root: String,
     auth: State<'_, std::sync::Arc<Auth>>,
+    project: State<'_, ProjectRoot>,
 ) -> Result<GitOutput, String> {
+    let root = project.root()?;
     auth.require_signed_in("force-push")?;
     git::git_push_force(&root)
 }
 #[tauri::command]
-async fn git_branch_delete(root: String, name: String, force: bool) -> Result<GitOutput, String> {
+async fn git_branch_delete(
+    name: String,
+    force: bool,
+    project: State<'_, ProjectRoot>,
+) -> Result<GitOutput, String> {
+    let root = project.root()?;
     git::git_branch_delete(&root, &name, force)
 }
 #[tauri::command]
 async fn git_merge(
-    root: String,
     branch: String,
     auth: State<'_, std::sync::Arc<Auth>>,
+    project: State<'_, ProjectRoot>,
 ) -> Result<GitOutput, String> {
+    let root = project.root()?;
     auth.require_signed_in("merge")?;
     git::git_merge(&root, &branch)
 }
 #[tauri::command]
 async fn git_rebase(
-    root: String,
     branch: String,
     auth: State<'_, std::sync::Arc<Auth>>,
+    project: State<'_, ProjectRoot>,
 ) -> Result<GitOutput, String> {
+    let root = project.root()?;
     auth.require_signed_in("rebase")?;
     git::git_rebase(&root, &branch)
 }
 #[tauri::command]
 async fn git_operation(
-    root: String,
     action: String,
     auth: State<'_, std::sync::Arc<Auth>>,
+    project: State<'_, ProjectRoot>,
 ) -> Result<GitOutput, String> {
+    let root = project.root()?;
     if action == "continue" {
         auth.require_signed_in("continue this operation")?;
     }
     git::git_operation(&root, &action)
 }
 #[tauri::command]
-async fn git_stash(root: String, action: String, message: String) -> Result<GitOutput, String> {
+async fn git_stash(
+    action: String,
+    message: String,
+    project: State<'_, ProjectRoot>,
+) -> Result<GitOutput, String> {
+    let root = project.root()?;
     git::git_stash(&root, &action, &message)
 }
 #[tauri::command]
-async fn git_log(root: String, limit: u32) -> Result<Vec<GitCommitInfo>, String> {
+async fn git_log(
+    limit: u32,
+    project: State<'_, ProjectRoot>,
+) -> Result<Vec<GitCommitInfo>, String> {
+    let root = project.root()?;
     git::git_log(&root, limit)
 }
 #[tauri::command]
 async fn git_remote_add(
-    root: String,
     name: String,
     url: String,
     auth: State<'_, std::sync::Arc<Auth>>,
+    project: State<'_, ProjectRoot>,
 ) -> Result<GitOutput, String> {
+    let root = project.root()?;
     auth.require_signed_in("change remotes")?;
     git::git_remote_add(&root, &name, &url)
 }
 #[tauri::command]
 async fn git_remote_remove(
-    root: String,
     name: String,
     auth: State<'_, std::sync::Arc<Auth>>,
+    project: State<'_, ProjectRoot>,
 ) -> Result<GitOutput, String> {
+    let root = project.root()?;
     auth.require_signed_in("change remotes")?;
     git::git_remote_remove(&root, &name)
 }
 #[tauri::command]
-async fn git_identity(root: String) -> Result<GitIdentity, String> {
+async fn git_identity(project: State<'_, ProjectRoot>) -> Result<GitIdentity, String> {
+    let root = project.root()?;
     git::git_identity(&root)
 }
 
 #[tauri::command]
 async fn git_identity_set_local(
-    root: String,
     name: String,
     email: String,
+    project: State<'_, ProjectRoot>,
 ) -> Result<GitIdentity, String> {
+    let root = project.root()?;
     git::git_identity_set_local(&root, &name, &email)
 }
 
 #[tauri::command]
-async fn git_github_url(root: String, path: Option<String>) -> Result<Option<String>, String> {
+async fn git_github_url(
+    path: Option<String>,
+    project: State<'_, ProjectRoot>,
+) -> Result<Option<String>, String> {
+    let root = project.root()?;
     git::git_github_url(&root, path.as_deref())
 }
 
@@ -429,12 +623,17 @@ async fn git_github_url(root: String, path: Option<String>) -> Result<Option<Str
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
-async fn plan_run(root: String, path: String) -> Result<RunPlan, String> {
+async fn plan_run(path: String, project: State<'_, ProjectRoot>) -> Result<RunPlan, String> {
+    let root = project.root()?;
     runner::plan_run(&root, &path)
 }
 
 #[tauri::command]
-async fn open_in_browser(root: String, path: String) -> Result<SavedFile, String> {
+async fn open_in_browser(
+    path: String,
+    project: State<'_, ProjectRoot>,
+) -> Result<SavedFile, String> {
+    let root = project.root()?;
     runner::open_in_browser(&root, &path)
 }
 
@@ -445,9 +644,10 @@ fn open_external_url(url: String) -> Result<(), String> {
 
 #[tauri::command]
 fn preview_server_start(
-    root: String,
     preview: State<'_, Preview>,
+    project: State<'_, ProjectRoot>,
 ) -> Result<PreviewServer, String> {
+    let root = project.root()?;
     preview.start(&root)
 }
 
@@ -493,7 +693,19 @@ fn terminal_create(
     rows: u32,
     app: AppHandle,
     terminals: State<'_, Terminals>,
+    project: State<'_, ProjectRoot>,
 ) -> Result<TerminalInfo, String> {
+    // A terminal is the person's own shell, but its starting folder
+    // still comes from the project Rust has open, not from a path the
+    // interface invents. No project open: home, as before.
+    let cwd = match (project.root(), cwd) {
+        (Ok(root), Some(requested)) => {
+            core::resolve_inside(&root, &requested)?;
+            Some(requested)
+        }
+        (Ok(root), None) => Some(root),
+        (Err(_), _) => None,
+    };
     let sink: terminal::EventSink = Arc::new(move |event| match event {
         TerminalEvent::Data { id, bytes } => {
             let _ = app.emit(
@@ -534,10 +746,11 @@ fn terminal_close(id: String, terminals: State<'_, Terminals>) {
 #[tauri::command]
 fn watch_files(
     app: AppHandle,
-    root: String,
     paths: Vec<String>,
     watcher: State<'_, Watcher>,
+    project: State<'_, ProjectRoot>,
 ) -> Result<(), String> {
+    let root = project.root()?;
     watcher.start(
         &root,
         &paths,
@@ -559,6 +772,7 @@ pub fn run() {
         // general filesystem plugin, because every disk operation should
         // go through the checked commands above.
         .plugin(tauri_plugin_dialog::init())
+        .manage(ProjectRoot::default())
         .manage(std::sync::Arc::new(Auth::default()))
         .manage(Terminals::default())
         .manage(Preview::default())
@@ -566,6 +780,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             core_info,
             open_workspace,
+            list_directory,
+            close_workspace,
             read_file,
             read_image,
             write_file,
@@ -621,7 +837,10 @@ pub fn run() {
             terminal_resize,
             terminal_close,
             watch_files,
-            watch_stop
+            watch_stop,
+            list_extensions,
+            open_extensions_folder,
+            uninstall_extension
         ])
         .build(tauri::generate_context!())
         .expect("error while building Velora");

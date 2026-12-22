@@ -9,12 +9,12 @@ import {
 } from "react";
 import {
   ArrowLeft,
+  Blocks,
   CodeXml,
   Columns2,
   Eraser,
   ExternalLink,
   Eye,
-  Feather,
   FilePlus2,
   FolderOpen,
   FolderPlus,
@@ -35,6 +35,9 @@ import {
   SquareTerminal,
   Search,
   SlidersHorizontal,
+  Sparkles,
+  Type,
+  Palette as PaletteIcon,
   Sun,
   WrapText,
   X,
@@ -48,14 +51,18 @@ import {
   backupList,
   backupRead,
   backupWrite,
+  closeWorkspace,
   deleteEntry,
   describeError,
   gitDiff as fetchGitDiff,
   gitStatus as fetchGitStatus,
   isDesktop,
+  listExtensions,
+  openExtensionsFolder,
   openExternalUrl,
   openInBrowser,
   openWorkspace,
+  uninstallExtension,
   pickFolder,
   planRun,
   previewServerStart,
@@ -96,14 +103,17 @@ import {
   rerootPath,
 } from "./lib/files";
 import {
+  clearSession,
   forgetProject,
   loadRecents,
-  loadScratch,
+  clearLegacyScratch,
+  loadSession,
   loadSettings,
   rememberProject,
-  saveScratch,
+  saveSession,
   saveSettings,
 } from "./lib/storage";
+import { bundledFontsAvailable, CODE_FONTS, loadCodeFont } from "./lib/fonts";
 import type {
   CoreInfo,
   FileNode,
@@ -113,12 +123,19 @@ import type {
   LogKind,
   OpenDocument,
   ReplaceResult,
+  ExtensionInfo,
   RecentProject,
+  SessionState,
+  SessionViewState,
   Settings,
   SideView,
   Workspace,
 } from "./lib/types";
 import { runSaveParticipants } from "./lib/save-participants";
+import { extensionActive, publishExtensions } from "./lib/extensions";
+import { ExtensionsPanel, extensionKey } from "./components/ExtensionsPanel";
+import { ExtensionDetail } from "./components/ExtensionDetail";
+import { UpcomingPanel } from "./components/UpcomingPanel";
 import { FileTree } from "./components/FileTree";
 import { GitPanel } from "./components/GitPanel";
 import { Inspector } from "./components/Inspector";
@@ -161,7 +178,8 @@ const SettingsSheet = lazy(() =>
 
 type MarkdownMode = "source" | "split" | "preview";
 
-const SCRATCH_PATH = "velora://scratch";
+/** Legacy scratch backups are cleared once on launch; the note itself is gone. */
+const LEGACY_SCRATCH_ROOT = "velora://scratch";
 
 function canAffectPreview(name: string): boolean {
   return ["html", "htm", "css", "js", "mjs", "cjs", "json", "svg", "png", "jpg", "jpeg", "gif", "webp", "avif", "ico", "woff", "woff2", "ttf", "otf"].includes(extensionOf(name));
@@ -177,21 +195,37 @@ function canAffectPreview(name: string): boolean {
  * when it has something to say, and a dock holds the rest.
  */
 export default function App() {
+  const [initialSession] = useState<SessionState>(loadSession);
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [documents, setDocuments] = useState<OpenDocument[]>([]);
   const [activePath, setActivePath] = useState<string | null>(null);
-  const [sideView, setSideView] = useState<SideView>("project");
-  const [showProject, setShowProjectState] = useState(() => loadSettings().sidebarOpen);
-  const [showOutput, setShowOutput] = useState(false);
+  const [sideView, setSideView] = useState<SideView>(initialSession.sideView);
+  const [showProject, setShowProjectState] = useState(initialSession.sidebarOpen);
+  // One bottom panel, two tabs: Terminal and Output share a single
+  // sheet, the way Ctrl+J behaves in the editors people know.
+  const [panelOpen, setPanelOpen] = useState(initialSession.panelOpen);
+  const [panelTab, setPanelTab] = useState<"terminal" | "output">(initialSession.panelTab);
+  const [newTerminalNonce, setNewTerminalNonce] = useState(0);
   const [palette, setPalette] = useState<"commands" | "files" | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [extensions, setExtensions] = useState<ExtensionInfo[]>([]);
+  const [extensionsLoading, setExtensionsLoading] = useState(false);
+  const [extensionsError, setExtensionsError] = useState<string | null>(null);
+  // Extension pages open in the editor sheet like files, one pill
+  // each. They are not part of the saved session: on relaunch the
+  // project and its documents return, extension pages do not.
+  const [extensionTabs, setExtensionTabs] = useState<{ key: string; name: string }[]>([]);
+  const [activeExtensionKey, setActiveExtensionKey] = useState<string | null>(null);
   const [createRequest, setCreateRequest] = useState<{
     kind: "file" | "directory";
     nonce: number;
   } | null>(null);
-  const [showTerminal, setShowTerminal] = useState(false);
-  const [terminalMounted, setTerminalMounted] = useState(false);
+  const [terminalMounted, setTerminalMounted] = useState(
+    initialSession.panelOpen && initialSession.panelTab === "terminal",
+  );
+  const showTerminal = panelOpen && panelTab === "terminal";
+  const showOutput = panelOpen && panelTab === "output";
   const [runRequest, setRunRequest] = useState<RunRequest | null>(null);
   const [runBusy, setRunBusy] = useState(false);
   const [showBrowser, setShowBrowser] = useState(false);
@@ -209,9 +243,9 @@ export default function App() {
     diff: GitDiff;
     conflict?: boolean;
   } | null>(null);
-  const [markdownModes, setMarkdownModes] = useState<Record<string, MarkdownMode>>({});
-  const [svgModes, setSvgModes] = useState<Record<string, MarkdownMode>>({});
-  const [licenseModes, setLicenseModes] = useState<Record<string, MarkdownMode>>({});
+  const [markdownModes, setMarkdownModes] = useState<Record<string, MarkdownMode>>(initialSession.markdownModes);
+  const [svgModes, setSvgModes] = useState<Record<string, MarkdownMode>>(initialSession.svgModes);
+  const [licenseModes, setLicenseModes] = useState<Record<string, MarkdownMode>>(initialSession.licenseModes);
   const [focusNonce, setFocusNonce] = useState(0);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -221,6 +255,9 @@ export default function App() {
   const [core, setCore] = useState<CoreInfo | null>(null);
   const [recents, setRecents] = useState<RecentProject[]>(loadRecents);
   const [loadingProject, setLoadingProject] = useState<string | null>(null);
+  const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
+  const [sessionReady, setSessionReady] = useState(false);
+  const [sessionRevision, setSessionRevision] = useState(0);
   const [jumpRequest, setJumpRequest] = useState<{
     path: string;
     line: number;
@@ -254,12 +291,37 @@ export default function App() {
   const nonce = useRef(0);
   const documentsRef = useRef<OpenDocument[]>([]);
   documentsRef.current = documents;
+  const activePathRef = useRef(activePath);
+  activePathRef.current = activePath;
+  const sideViewRef = useRef(sideView);
+  sideViewRef.current = sideView;
+  const showProjectRef = useRef(showProject);
+  showProjectRef.current = showProject;
+  const panelOpenRef = useRef(panelOpen);
+  panelOpenRef.current = panelOpen;
+  const panelTabRef = useRef(panelTab);
+  panelTabRef.current = panelTab;
+  const markdownModesRef = useRef(markdownModes);
+  markdownModesRef.current = markdownModes;
+  const svgModesRef = useRef(svgModes);
+  svgModesRef.current = svgModes;
+  const licenseModesRef = useRef(licenseModes);
+  licenseModesRef.current = licenseModes;
+  const viewStatesRef = useRef<Record<string, SessionViewState>>({ ...initialSession.viewStates });
+  const sessionReadyRef = useRef(false);
+  const sessionSuspendedRef = useRef(true);
+  const sessionSaveTimer = useRef<number | undefined>(undefined);
+  const loadingDocumentsRef = useRef(new Set<string>());
   const logId = useRef(0);
   const noticeTimer = useRef<number | undefined>(undefined);
   const booted = useRef(false);
   const closingRef = useRef(false);
 
   const active = documents.find((doc) => doc.path === activePath) ?? null;
+  const activeExtension = activeExtensionKey
+    ? (extensions.find((ext) => extensionKey(ext) === activeExtensionKey) ?? null)
+    : null;
+  const showingExtension = activeExtensionKey !== null;
   const dirtyDocuments = documents.filter((doc) => doc.dirty);
   const allFiles = useMemo(
     () => (workspace ? flattenFiles(workspace.tree) : []),
@@ -269,6 +331,71 @@ export default function App() {
   const dirtyPaths = useMemo(
     () => new Set(dirtyDocuments.map((doc) => doc.path)),
     [dirtyDocuments],
+  );
+
+  const persistSessionNow = useCallback(() => {
+    if (!isDesktop || !sessionReadyRef.current || sessionSuspendedRef.current) return;
+    const docs = documentsRef.current.slice(0, 100);
+    const paths = new Set(docs.map((doc) => doc.path));
+    const prune = <T,>(record: Record<string, T>) =>
+      Object.fromEntries(Object.entries(record).filter(([path]) => paths.has(path)));
+    saveSession({
+      version: 1,
+      projectPath: workspaceRef.current?.path ?? null,
+      documents: docs.map((doc) => ({
+        path: doc.path,
+        source: doc.source,
+        kind: doc.kind ?? "text",
+      })),
+      activePath:
+        activePathRef.current && paths.has(activePathRef.current)
+          ? activePathRef.current
+          : null,
+      sideView: sideViewRef.current,
+      sidebarOpen: showProjectRef.current,
+      panelOpen: panelOpenRef.current,
+      panelTab: panelTabRef.current,
+      viewStates: prune(viewStatesRef.current),
+      markdownModes: prune(markdownModesRef.current),
+      svgModes: prune(svgModesRef.current),
+      licenseModes: prune(licenseModesRef.current),
+    });
+  }, []);
+
+  const scheduleSessionSave = useCallback(() => {
+    window.clearTimeout(sessionSaveTimer.current);
+    sessionSaveTimer.current = window.setTimeout(persistSessionNow, 250);
+  }, [persistSessionNow]);
+
+  const rememberViewState = useCallback(
+    (path: string, state: SessionViewState) => {
+      viewStatesRef.current[path] = state;
+      scheduleSessionSave();
+    },
+    [scheduleSessionSave],
+  );
+
+  useEffect(() => {
+    if (sessionReady) persistSessionNow();
+  }, [
+    sessionReady,
+    sessionRevision,
+    workspace,
+    documents,
+    activePath,
+    sideView,
+    showProject,
+    panelOpen,
+    panelTab,
+    markdownModes,
+    svgModes,
+    licenseModes,
+    persistSessionNow,
+  ]);
+
+  useEffect(
+    () => () => window.clearTimeout(sessionSaveTimer.current),
+    [],
   );
 
   // --- Logging and notices -------------------------------------------
@@ -333,20 +460,56 @@ export default function App() {
     document.documentElement.style.setProperty("--custom-surface", settings.customSurface);
     document.documentElement.style.zoom = `${settings.uiZoom}%`;
     saveSettings(settings);
+    // Only the chosen code font loads, and only when it changes.
+    // Bundled fonts belong to the official Fonts extension; when it
+    // is off, the built-in default needs no loading at all.
+    if (bundledFontsAvailable(settings)) void loadCodeFont(settings.codeFont);
     // Monaco and the terminal read these settings themselves, in their
     // own lazy chunks, so the studio shell never imports either engine.
   }, [settings]);
+
+  const refreshExtensions = useCallback(async () => {
+    if (!isDesktop) return;
+    setExtensionsLoading(true);
+    try {
+      const list = await listExtensions();
+      setExtensions(list);
+      setExtensionsError(null);
+    } catch (cause) {
+      setExtensionsError(describeError(cause));
+    } finally {
+      setExtensionsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshExtensions();
+  }, [refreshExtensions]);
+
+  // Enabled declarative contributions go live immediately: language
+  // packs re-detect open documents, snippets read the registry.
+  useEffect(() => {
+    publishExtensions(extensions, settings.disabledExtensions, settings.uninstalledExtensions);
+    setDocuments((docs) =>
+      docs.map((doc) =>
+        doc.source === "disk" && doc.kind !== "image"
+          ? { ...doc, language: languageFor(doc.name) }
+          : doc,
+      ),
+    );
+  }, [extensions, settings.disabledExtensions, settings.uninstalledExtensions]);
 
   useEffect(() => {
     if (booted.current) return;
     booted.current = true;
     if (!isDesktop) {
+      clearLegacyScratch();
+      sessionSuspendedRef.current = false;
+      sessionReadyRef.current = true;
+      setSessionReady(true);
       log("warn", "Browser preview: the interface is live, the Rust core is not. Run `npm run tauri dev` for the desktop app.");
       return;
     }
-    void backupList(SCRATCH_PATH).then((entries) => {
-      if (entries.length) setRecovery({ root: SCRATCH_PATH, entries });
-    }).catch((cause: unknown) => log("warn", `Scratch recovery copies could not be listed: ${describeError(cause)}`));
     // The shell paints first; the editor engine arrives during idle
     // time afterwards, so the first file usually opens without a wait.
     window.setTimeout(() => {
@@ -391,55 +554,259 @@ export default function App() {
   // --- Projects -------------------------------------------------------
 
   const loadProject = useCallback(
-    async (path: string) => {
+    async (
+      path: string,
+      options: { session?: SessionState; startup?: boolean } = {},
+    ): Promise<boolean> => {
       setLoadingProject(path);
+      sessionSuspendedRef.current = true;
       try {
         const started = performance.now();
+        // Stored paths are only a reminder. This is the same Rust
+        // command a folder picked by hand goes through, so canonical
+        // root and directory checks are identical on restore.
         const opened = await openWorkspace(path);
         const elapsed = Math.round(performance.now() - started);
-        setWorkspace(opened);
-        for (const doc of documentsRef.current) {
-          if (doc.source === "disk") forgetDocument(doc.path);
-        }
-        setDocuments((current) => current.filter((doc) => doc.source === "scratch"));
-        setActivePath((current) => (current === SCRATCH_PATH ? current : null));
+        const restoring = options.session;
+        let projectEntries: import("./lib/types").BackupEntry[] = [];
         try {
-          const entries = await backupList(opened.path);
-          if (entries.length) setRecovery({ root: opened.path, entries });
-          else {
-            const scratchEntries = await backupList(SCRATCH_PATH);
-            setRecovery(scratchEntries.length ? { root: SCRATCH_PATH, entries: scratchEntries } : null);
-          }
+          projectEntries = await backupList(opened.path);
         } catch (cause) {
           log("warn", `Recovery copies could not be listed: ${describeError(cause)}`);
         }
+        const projectBackups = new Map(projectEntries.map((entry) => [entry.path, entry]));
+        const consumedProjectBackups = new Set<string>();
+
+        const restored: OpenDocument[] = [];
+        const seen = new Set<string>();
+        let skipped = 0;
+
+        if (restoring) {
+          const wanted = restoring.documents.filter((doc) => {
+            if (seen.has(doc.path)) return false;
+            seen.add(doc.path);
+            return doc.source === "disk" && isInside(opened.path, doc.path);
+          });
+          const diskPaths = wanted
+            .filter((doc) => doc.source === "disk")
+            .map((doc) => doc.path);
+          const baselines = diskPaths.length
+            ? await statFiles(opened.path, diskPaths).catch(() => [])
+            : [];
+          const baselineByPath = new Map(baselines.map((item) => [item.path, item]));
+
+          for (const item of wanted) {
+            const baseline = baselineByPath.get(item.path);
+            if (!baseline?.exists) {
+              skipped += 1;
+              continue;
+            }
+            const name = baseName(item.path);
+            const kind = item.kind === "image" || isImageFile(name) ? "image" : "text";
+            const entry = projectBackups.get(item.path);
+            const isActive = restoring.activePath === item.path;
+
+            try {
+              if (kind === "image") {
+                if (isActive) {
+                  const image = await readImage(opened.path, item.path);
+                  restored.push({
+                    path: item.path,
+                    name,
+                    source: "disk",
+                    dirty: false,
+                    language: "image",
+                    size: image.size,
+                    modifiedMs: image.modifiedMs,
+                    kind,
+                    imageDataUrl: image.dataUrl,
+                    imageMime: image.mime,
+                    loaded: true,
+                  });
+                } else {
+                  // Inactive images are metadata only until opened;
+                  // decoding every restored image would slow launch.
+                  restored.push({
+                    path: item.path,
+                    name,
+                    source: "disk",
+                    dirty: false,
+                    language: "image",
+                    size: baseline.size ?? 0,
+                    modifiedMs: baseline.modifiedMs,
+                    kind,
+                    loaded: false,
+                  });
+                }
+                continue;
+              }
+
+              if (entry || isActive) {
+                const disk = await readFile(opened.path, item.path);
+                setDocumentText(item.path, disk.content);
+                let dirty = false;
+                let saveState: OpenDocument["saveState"];
+                if (entry) {
+                  try {
+                    const recovered = await backupRead(opened.path, item.path);
+                    dirty = recovered !== disk.content;
+                    if (dirty) {
+                      editDocument(item.path, recovered);
+                      if (entry.modifiedMs !== disk.modifiedMs || entry.size !== disk.size) {
+                        saveState = "conflict";
+                      }
+                    } else {
+                      void backupDiscard(opened.path, item.path).catch(() => undefined);
+                    }
+                    consumedProjectBackups.add(item.path);
+                  } catch (cause) {
+                    log("warn", `Recovery copy for ${name} could not be read: ${describeError(cause)}`);
+                  }
+                }
+                restored.push({
+                  path: item.path,
+                  name,
+                  source: "disk",
+                  dirty,
+                  language: languageFor(name),
+                  size: disk.size,
+                  modifiedMs: disk.modifiedMs,
+                  lineEnding: disk.lineEnding,
+                  kind,
+                  loaded: true,
+                  ...(saveState ? { saveState } : {}),
+                });
+              } else {
+                // Lazy tab: the pill and metadata return now, contents
+                // are read through Rust only when the tab is activated.
+                restored.push({
+                  path: item.path,
+                  name,
+                  source: "disk",
+                  dirty: false,
+                  language: languageFor(name),
+                  size: baseline.size ?? 0,
+                  modifiedMs: baseline.modifiedMs,
+                  kind,
+                  loaded: false,
+                });
+              }
+            } catch (cause) {
+              skipped += 1;
+              forgetDocument(item.path);
+              log("warn", `Could not restore ${name}: ${describeError(cause)}`);
+            }
+          }
+        }
+
+        for (const doc of documentsRef.current) {
+          if (doc.source === "disk") forgetDocument(doc.path);
+        }
+        setWorkspace(opened);
+        if (restoring) {
+          setDocuments(restored);
+          setActivePath(
+            restored.some((doc) => doc.path === restoring.activePath)
+              ? restoring.activePath
+              : (restored[0]?.path ?? null),
+          );
+          setSideView(restoring.sideView);
+          setShowProject(restoring.sidebarOpen);
+          setPanelTab(restoring.panelTab);
+          setPanelOpen(restoring.panelOpen);
+          if (restoring.panelOpen && restoring.panelTab === "terminal") {
+            setTerminalMounted(true);
+          }
+        } else {
+          setDocuments([]);
+          setActivePath(null);
+          setSideView("project");
+          setShowProject(true);
+        }
+
+        const remainingProject = projectEntries.filter(
+          (entry) => !consumedProjectBackups.has(entry.path),
+        );
+        setRecovery(
+          remainingProject.length
+            ? { root: opened.path, entries: remainingProject }
+            : null,
+        );
         setDiffView(null);
-        setSideView("project");
-        setShowProject(true);
         setGit(null);
+        setRestoreNotice(null);
         setRecents((current) =>
           rememberProject(current, { name: opened.name, path: opened.path }),
         );
         log(
           "success",
-          `Opened ${opened.name} - ${opened.fileCount.toLocaleString()} files scanned by the Rust core in ${elapsed} ms.`,
+          restoring
+            ? `Restored ${opened.name} with ${restored.length} open document${restored.length === 1 ? "" : "s"} - ${opened.fileCount.toLocaleString()} files scanned by the Rust core in ${elapsed} ms.`
+            : `Opened ${opened.name} - ${opened.fileCount.toLocaleString()} files scanned by the Rust core in ${elapsed} ms.`,
         );
+        if (skipped > 0) {
+          log("warn", `${skipped} restored document${skipped === 1 ? " was" : "s were"} skipped because the file is missing or could not be read.`);
+        }
         if (opened.truncated) {
           log("warn", "This project is large, so Velora stopped scanning at its safety limit. Ignored folders such as node_modules and target never count toward it.");
           notify("info", "Large project: the scan hit Velora's safety limit, so the tree may be incomplete.");
         }
-        void refreshGit(opened.path);
+        void refreshGit(opened.path, Boolean(restoring));
+        return true;
       } catch (cause) {
-        fail(cause, "Could not open that folder");
+        if (options.startup) {
+          const message = describeError(cause);
+          clearSession();
+          setRestoreNotice(
+            `Velora could not reopen your last project at ${path}. ${message} The project is still in Recent projects if the folder comes back.`,
+          );
+          log("warn", `Last project could not be restored: ${message}`);
+        } else {
+          fail(cause, "Could not open that folder");
+        }
+        return false;
       } finally {
+        sessionSuspendedRef.current = false;
         setLoadingProject(null);
+        setSessionRevision((value) => value + 1);
       }
     },
     [fail, log, notify, refreshGit],
   );
 
+  // The scratch note was removed in 0.3.3. Old sessions may still name
+  // it and old recovery copies may still exist; clear both quietly
+  // instead of resurrecting a feature that is gone.
+  const clearLegacyScratchData = useCallback(async () => {
+    clearLegacyScratch();
+    await backupClear(LEGACY_SCRATCH_ROOT).catch(() => undefined);
+  }, []);
+
+  const sessionStarted = useRef(false);
+  useEffect(() => {
+    if (!isDesktop || sessionStarted.current) return;
+    sessionStarted.current = true;
+    void (async () => {
+      try {
+        if (initialSession.projectPath) {
+          await loadProject(initialSession.projectPath, {
+            session: initialSession,
+            startup: true,
+          });
+        }
+        void clearLegacyScratchData();
+      } finally {
+        sessionSuspendedRef.current = false;
+        sessionReadyRef.current = true;
+        setSessionReady(true);
+        setSessionRevision((value) => value + 1);
+      }
+    })();
+  }, [initialSession, loadProject, clearLegacyScratchData]);
+
   const performSaveDocument = useCallback(
     async (doc: OpenDocument, reason: "manual" | "auto" | "unformatted" = "manual"): Promise<boolean> => {
+      if (doc.loaded === false) return false;
       let content = documentContent(doc.path);
       try {
         if (reason === "manual" && settings.formatOnSave && activePath === doc.path) {
@@ -462,18 +829,6 @@ export default function App() {
           }
         } else if (prepared !== documentContent(doc.path)) replaceDocumentContent(doc.path, prepared);
         content = prepared;
-        if (doc.source === "scratch") {
-          saveScratch(content);
-          markDocumentSaved(doc.path, content);
-          await backupDiscard(SCRATCH_PATH, doc.path).catch(() => undefined);
-          setDocuments((current) =>
-            current.map((item) =>
-              item.path === doc.path ? { ...item, dirty: false } : item,
-            ),
-          );
-          log("success", "Scratch note saved inside Velora.");
-          return true;
-        }
         if (!workspace) throw new Error("No project is open, so there is nowhere to save this.");
         const outcome = await writeFile(workspace.path, doc.path, content, doc.modifiedMs, doc.size, false);
         if (outcome.kind === "missing") {
@@ -621,6 +976,10 @@ export default function App() {
           continue;
         }
         if (baseline.modifiedMs === doc.modifiedMs && baseline.size === doc.size) continue;
+        if (doc.loaded === false) {
+          setDocuments((items) => items.map((item) => item.path === doc.path ? { ...item, size: baseline.size ?? item.size, modifiedMs: baseline.modifiedMs, saveState: undefined } : item));
+          continue;
+        }
         if (doc.dirty) {
           setDocuments((items) => items.map((item) => item.path === doc.path ? { ...item, saveState: "conflict" } : item));
           if (doc.saveState !== "conflict") notify("info", `${doc.name} changed on disk. Save it to compare before overwriting.`);
@@ -628,7 +987,7 @@ export default function App() {
         }
         if (doc.kind === "image") {
           const image = await readImage(currentWorkspace.path, doc.path);
-          setDocuments((items) => items.map((item) => item.path === doc.path ? { ...item, size: image.size, modifiedMs: image.modifiedMs, imageDataUrl: image.dataUrl, imageMime: image.mime, saveState: undefined } : item));
+          setDocuments((items) => items.map((item) => item.path === doc.path ? { ...item, size: image.size, modifiedMs: image.modifiedMs, imageDataUrl: image.dataUrl, imageMime: image.mime, saveState: undefined, loaded: true } : item));
           continue;
         }
         const fresh = await readFile(currentWorkspace.path, doc.path);
@@ -638,7 +997,7 @@ export default function App() {
           editorRef.current.getModel()?.setValue(fresh.content);
           if (view) editorRef.current.restoreViewState(view);
         }
-        setDocuments((items) => items.map((item) => item.path === doc.path ? { ...item, size: fresh.size, modifiedMs: fresh.modifiedMs, lineEnding: fresh.lineEnding, saveState: undefined } : item));
+        setDocuments((items) => items.map((item) => item.path === doc.path ? { ...item, size: fresh.size, modifiedMs: fresh.modifiedMs, lineEnding: fresh.lineEnding, saveState: undefined, loaded: true } : item));
       }
     } catch (cause) { log("warn", `Open files could not be checked against disk: ${describeError(cause)}`); }
   }, [activePath, log, notify]);
@@ -661,6 +1020,10 @@ export default function App() {
       for (const changed of result.changed) {
         const doc = documentsRef.current.find((item) => item.path === changed.path);
         if (!doc || doc.dirty || doc.kind === "image") continue;
+        if (doc.loaded === false) {
+          setDocuments((items) => items.map((item) => item.path === doc.path ? { ...item, size: changed.size, modifiedMs: changed.modifiedMs } : item));
+          continue;
+        }
         try {
           const fresh = await readFile(currentWorkspace.path, doc.path);
           setDocumentText(doc.path, fresh.content);
@@ -748,7 +1111,7 @@ export default function App() {
   }, [workspace, diffView, activePath, notify, fail]);
 
   const guardUnsaved = useCallback(
-    (action: () => void | Promise<void>, verb: string) => {
+    (action: () => void | Promise<unknown>, verb: string) => {
       const dirty = dirtyDocuments.filter((doc) => doc.source === "disk");
       if (dirty.length === 0) {
         void action();
@@ -797,6 +1160,34 @@ export default function App() {
     [guardUnsaved, loadProject],
   );
 
+  const closeProject = useCallback(async () => {
+    const current = workspaceRef.current;
+    if (!current) return;
+    try {
+      await closeWorkspace();
+    } catch (cause) {
+      fail(cause, "Could not close the project cleanly");
+      return;
+    }
+    for (const doc of documentsRef.current) {
+      if (doc.source === "disk") forgetDocument(doc.path);
+    }
+    setWorkspace(null);
+    setDocuments([]);
+    setActivePath(null);
+    setDiffView(null);
+    setGit(null);
+    setPreviewServer(null);
+    setShowBrowser(false);
+    setSideView("project");
+    setRestoreNotice(null);
+    log("info", `Closed ${current.name}. Velora will start on the welcome screen next time unless you open a project.`);
+  }, [fail, log]);
+
+  const requestCloseProject = useCallback(() => {
+    guardUnsaved(closeProject, "close this project");
+  }, [closeProject, guardUnsaved]);
+
   const refreshProject = useCallback(
     async (quiet = false) => {
       if (!workspace) return;
@@ -816,11 +1207,81 @@ export default function App() {
 
   // --- Documents ------------------------------------------------------
 
+  const loadRestoredDocument = useCallback(
+    async (doc: OpenDocument) => {
+      const currentWorkspace = workspaceRef.current;
+      if (!currentWorkspace || doc.source !== "disk" || doc.loaded !== false) return;
+      if (loadingDocumentsRef.current.has(doc.path)) return;
+      loadingDocumentsRef.current.add(doc.path);
+      setDocuments((items) =>
+        items.map((item) =>
+          item.path === doc.path ? { ...item, loadError: undefined } : item,
+        ),
+      );
+      try {
+        if (doc.kind === "image") {
+          const image = await readImage(currentWorkspace.path, doc.path);
+          setDocuments((items) =>
+            items.map((item) =>
+              item.path === doc.path
+                ? {
+                    ...item,
+                    size: image.size,
+                    modifiedMs: image.modifiedMs,
+                    imageDataUrl: image.dataUrl,
+                    imageMime: image.mime,
+                    loaded: true,
+                    loadError: undefined,
+                  }
+                : item,
+            ),
+          );
+        } else {
+          const file = await readFile(currentWorkspace.path, doc.path);
+          setDocumentText(doc.path, file.content);
+          setDocuments((items) =>
+            items.map((item) =>
+              item.path === doc.path
+                ? {
+                    ...item,
+                    size: file.size,
+                    modifiedMs: file.modifiedMs,
+                    lineEnding: file.lineEnding,
+                    loaded: true,
+                    loadError: undefined,
+                  }
+                : item,
+            ),
+          );
+        }
+      } catch (cause) {
+        const message = describeError(cause);
+        setDocuments((items) =>
+          items.map((item) =>
+            item.path === doc.path ? { ...item, loadError: message } : item,
+          ),
+        );
+        log("warn", `Could not open restored ${doc.name}: ${message}`);
+      } finally {
+        loadingDocumentsRef.current.delete(doc.path);
+      }
+    },
+    [log],
+  );
+
+  useEffect(() => {
+    const doc = documents.find((item) => item.path === activePath);
+    if (doc?.loaded === false && !doc.loadError) void loadRestoredDocument(doc);
+  }, [activePath, documents, loadRestoredDocument]);
+
   const openFile = useCallback(
     async (path: string, line?: number, column = 1, focus = false) => {
       setDiffView(null);
-      if (documentsRef.current.some((doc) => doc.path === path)) {
+      setActiveExtensionKey(null);
+      const existing = documentsRef.current.find((doc) => doc.path === path);
+      if (existing) {
         setActivePath(path);
+        if (existing.loaded === false) void loadRestoredDocument(existing);
         if (line) setJumpRequest({ path, line, column });
         else if (focus) setFocusNonce((value) => value + 1);
         return;
@@ -835,7 +1296,7 @@ export default function App() {
               : [...current, {
                   path, name: baseName(path), source: "disk" as const, dirty: false,
                   language: "image", size: image.size, modifiedMs: image.modifiedMs,
-                  kind: "image" as const, imageDataUrl: image.dataUrl, imageMime: image.mime,
+                  kind: "image" as const, imageDataUrl: image.dataUrl, imageMime: image.mime, loaded: true,
                 }],
           );
           setActivePath(path);
@@ -858,6 +1319,7 @@ export default function App() {
                 size: file.size,
                 modifiedMs: file.modifiedMs,
                 lineEnding: file.lineEnding,
+                loaded: true,
               },
             ],
         );
@@ -868,34 +1330,13 @@ export default function App() {
         fail(cause, `Could not open ${baseName(path)}`);
       }
     },
-    [workspace, fail],
+    [workspace, fail, loadRestoredDocument],
   );
-
-  const openScratch = useCallback(() => {
-    if (!documents.some((doc) => doc.path === SCRATCH_PATH)) {
-      const content = loadScratch();
-      setDocumentText(SCRATCH_PATH, content);
-      setDocuments((current) => [
-        ...current,
-        {
-          path: SCRATCH_PATH,
-          name: "Scratch.md",
-          source: "scratch",
-          dirty: false,
-          language: "markdown",
-          size: content.length,
-          modifiedMs: null,
-        },
-      ]);
-      log("info", "Scratch note opened. It lives in Velora, not in a project.");
-    }
-    setActivePath(SCRATCH_PATH);
-  }, [documents, log]);
 
   const closeDocument = useCallback(
     (doc: OpenDocument) => {
       const reallyClose = () => {
-        const backupRoot = doc.source === "scratch" ? SCRATCH_PATH : workspaceRef.current?.path;
+        const backupRoot = workspaceRef.current?.path;
         const pendingBackup = backupTimers.current.get(doc.path);
         if (pendingBackup !== undefined) window.clearTimeout(pendingBackup);
         backupTimers.current.delete(doc.path);
@@ -907,6 +1348,7 @@ export default function App() {
           if (doc.recoveryPath && doc.recoveryPath !== doc.path) void backupDiscard(backupRoot, doc.recoveryPath).catch(() => undefined);
         }
         forgetDocument(doc.path);
+        delete viewStatesRef.current[doc.path];
         setDocuments((current) => {
           const index = current.findIndex((item) => item.path === doc.path);
           const next = current.filter((item) => item.path !== doc.path);
@@ -940,6 +1382,29 @@ export default function App() {
     },
     [saveDocument],
   );
+
+  const openExtension = useCallback((ext: ExtensionInfo) => {
+    const key = extensionKey(ext);
+    setExtensionTabs((current) =>
+      current.some((tab) => tab.key === key)
+        ? current.map((tab) => (tab.key === key ? { key, name: ext.name } : tab))
+        : [...current, { key, name: ext.name }],
+    );
+    setDiffView(null);
+    setActiveExtensionKey(key);
+  }, []);
+
+  const closeExtensionTab = useCallback((key: string) => {
+    setExtensionTabs((current) => {
+      const index = current.findIndex((tab) => tab.key === key);
+      const next = current.filter((tab) => tab.key !== key);
+      setActiveExtensionKey((activeKey) => {
+        if (activeKey !== key) return activeKey;
+        return next[Math.min(index, next.length - 1)]?.key ?? null;
+      });
+      return next;
+    });
+  }, []);
 
   // --- Files that change shape -----------------------------------------
   // The tree decides where and asks in place; these do the disk work and
@@ -988,6 +1453,10 @@ export default function App() {
           backupTimers.current.delete(move.from);
           const sourceDoc = documentsRef.current.find((doc) => doc.path === move.from);
           moveDocumentText(move.from, move.to);
+          if (viewStatesRef.current[move.from]) {
+            viewStatesRef.current[move.to] = viewStatesRef.current[move.from];
+            delete viewStatesRef.current[move.from];
+          }
           if (sourceDoc?.dirty) await backupWrite(workspace.path, move.to, documentContent(move.to), sourceDoc.modifiedMs, sourceDoc.size).catch(() => undefined);
           await backupDiscard(workspace.path, move.from).catch(() => undefined);
           if (sourceDoc?.recoveryPath) await backupDiscard(workspace.path, sourceDoc.recoveryPath).catch(() => undefined);
@@ -1038,11 +1507,11 @@ export default function App() {
           body: [
             node.kind === "directory"
               ? `Everything inside it goes too - ${fileCount.toLocaleString()} file${fileCount === 1 ? "" : "s"} that Velora can see, plus anything ignored.`
-              : "The file leaves the disk, not just the tree.",
+              : "The file leaves the project, not just the tree.",
             affected.length
               ? `${affected.length} open document${affected.length === 1 ? "" : "s"} will close${unsaved.length ? `, and the unsaved changes in ${unsaved.map((doc) => doc.name).join(", ")} will be lost` : ""}.`
               : "",
-            "This isn't a recycle bin. Git history is the only way back.",
+            "It goes to the Recycle Bin, so you can restore it from there.",
           ]
             .filter(Boolean)
             .join(" "),
@@ -1072,7 +1541,7 @@ export default function App() {
                 return next;
               });
               setDiffView(null);
-              log("warn", `Deleted ${relativePath(workspace.path, node.path)}.`);
+              log("warn", `Moved ${relativePath(workspace.path, node.path)} to the Recycle Bin.`);
               setConfirm(null);
               await refreshProject(true);
               resolve(true);
@@ -1090,19 +1559,47 @@ export default function App() {
 
   // --- Terminal, browser, previews ---------------------------------------
 
+  const openPanel = useCallback((tab: "terminal" | "output") => {
+    if (tab === "terminal") setTerminalMounted(true);
+    setPanelTab(tab);
+    setPanelOpen(true);
+  }, []);
+
+  const closePanel = useCallback(() => {
+    setPanelOpen(false);
+    // Commands change files. Closing the panel is a cheap, natural
+    // moment to ask git where things stand now.
+    if (workspace) void refreshGit(workspace.path, true);
+  }, [workspace, refreshGit]);
+
+  /** Ctrl+J: the whole bottom panel, whichever tab it was left on. */
+  const togglePanel = useCallback(() => {
+    if (panelOpen) closePanel();
+    else openPanel(panelTab);
+  }, [panelOpen, panelTab, openPanel, closePanel]);
+
+  /** Ctrl+`: the terminal tab specifically. */
   const toggleTerminal = useCallback(
     (next?: boolean) => {
-      setShowTerminal((current) => {
-        const value = next ?? !current;
-        if (value) setTerminalMounted(true);
-        // Commands change files. Hiding the terminal is a cheap, natural
-        // moment to ask git where things stand now.
-        else if (workspace) void refreshGit(workspace.path, true);
-        return value;
-      });
+      const value = next ?? !showTerminal;
+      if (value) openPanel("terminal");
+      else closePanel();
     },
-    [workspace, refreshGit],
+    [showTerminal, openPanel, closePanel],
   );
+
+  const toggleOutput = useCallback(() => {
+    if (showOutput) closePanel();
+    else openPanel("output");
+  }, [showOutput, openPanel, closePanel]);
+
+  /** Ctrl+Shift+`: a brand-new terminal, every single press. */
+  const newTerminal = useCallback(() => {
+    setTerminalMounted(true);
+    setPanelTab("terminal");
+    setPanelOpen(true);
+    setNewTerminalNonce((value) => value + 1);
+  }, []);
 
   const openBrowser = useCallback((request: Omit<BrowserRequest, "nonce">) => {
     setBrowserMounted(true);
@@ -1156,13 +1653,8 @@ export default function App() {
   const runActive = useCallback(async () => {
     await checkOpenFiles();
     const doc = documentsRef.current.find((item) => item.path === activePath);
-    if (!workspace || !doc || doc.source !== "disk") {
-      notify(
-        "info",
-        doc?.source === "scratch"
-          ? "The scratch note lives inside Velora, so there's nothing on disk to run. Save the idea into a project file first."
-          : "Open a project file first, then Velora can run it.",
-      );
+    if (!workspace || !doc) {
+      notify("info", "Open a project file first, then Velora can run it.");
       return;
     }
     // HTML's obvious home is the in-app preview; the system browser is
@@ -1177,8 +1669,7 @@ export default function App() {
       const plan = await planRun(workspace.path, doc.path);
       if (plan.kind === "terminal" && plan.command) {
         log("info", `Run: ${plan.label} - ${plan.command}`);
-        setTerminalMounted(true);
-        setShowTerminal(true);
+        openPanel("terminal");
         setRunRequest({
           nonce: ++nonce.current,
           command: plan.command,
@@ -1192,14 +1683,14 @@ export default function App() {
           plan.message ?? `Velora doesn't know how to run ${doc.name} yet.`;
         log("warn", `Run ${doc.name}: ${message}`);
         notify("info", message);
-        setShowOutput(true);
+        openPanel("output");
       }
     } catch (cause) {
       fail(cause, `Could not run ${doc.name}`);
     } finally {
       setRunBusy(false);
     }
-  }, [workspace, activePath, notify, previewHtml, saveDocument, log, fail, checkOpenFiles]);
+  }, [workspace, activePath, notify, previewHtml, saveDocument, log, fail, checkOpenFiles, openPanel]);
 
   const openDiff = useCallback(
     async (path: string, staged: boolean, deleted: boolean) => {
@@ -1339,7 +1830,11 @@ export default function App() {
       (event.target as HTMLElement | null)?.closest?.("[data-velora-terminal]"),
     );
     if (mod && event.code === "Backquote") {
-      take(() => toggleTerminal());
+      take(() => (event.shiftKey ? newTerminal() : toggleTerminal()));
+      return;
+    }
+    if (mod && !event.shiftKey && key === "j") {
+      take(() => togglePanel());
       return;
     }
     if (event.key === "F5") {
@@ -1372,7 +1867,6 @@ export default function App() {
         if (active) void saveDocument(active);
       });
     else if (key === "b") take(() => setShowProject((value) => !value));
-    else if (key === "j") take(() => setShowOutput((value) => !value));
     else if (key === "f" && event.shiftKey)
       take(() => {
         setShowProject(true);
@@ -1404,6 +1898,14 @@ export default function App() {
       keys: ["Ctrl", "O"],
       icon: <FolderOpen size={15} />,
       run: () => void openFolder(),
+    },
+    {
+      id: "close-project",
+      label: workspace ? `Close ${workspace.name}` : "Close project",
+      hint: workspace ? "Back to the welcome screen; next launch starts there" : "No project is open",
+      icon: <X size={15} />,
+      disabled: !workspace,
+      run: requestCloseProject,
     },
     {
       id: "open-file",
@@ -1468,17 +1970,10 @@ export default function App() {
       run: () => requestCreate("directory"),
     },
     {
-      id: "scratch",
-      label: "Open the scratch note",
-      hint: "A page that lives inside Velora",
-      icon: <Feather size={15} />,
-      run: openScratch,
-    },
-    {
       id: "search",
       label: "Search the whole project",
       hint: "Runs natively in Rust",
-      keys: ["Ctrl", "â‡§", "F"],
+      keys: ["Ctrl", "\u21e7", "F"],
       icon: <Search size={15} />,
       disabled: !workspace,
       run: () => {
@@ -1537,6 +2032,22 @@ export default function App() {
       run: () => toggleTerminal(),
     },
     {
+      id: "new-terminal",
+      label: "New terminal",
+      hint: "Another shell, alongside the ones already running",
+      keys: ["Ctrl", "\u21e7", "`"],
+      icon: <SquareTerminal size={15} />,
+      run: () => newTerminal(),
+    },
+    {
+      id: "panel",
+      label: panelOpen ? "Hide the bottom panel" : "Show the bottom panel",
+      hint: "Terminal and output, one sheet",
+      keys: ["Ctrl", "J"],
+      icon: <ScrollText size={15} />,
+      run: () => togglePanel(),
+    },
+    {
       id: "run",
       label: active && active.source === "disk" ? `Run ${active.name}` : "Run this file",
       hint: "Saves first, then runs it in the terminal - or previews HTML",
@@ -1568,11 +2079,18 @@ export default function App() {
     },
     {
       id: "close",
-      label: active ? `Close ${active.name}` : "Close document",
+      label: showingExtension
+        ? "Close extension page"
+        : active
+          ? `Close ${active.name}`
+          : "Close document",
       keys: ["Ctrl", "W"],
       icon: <X size={15} />,
-      disabled: !active,
-      run: () => active && closeDocument(active),
+      disabled: !active && !showingExtension,
+      run: () => {
+        if (activeExtensionKey) closeExtensionTab(activeExtensionKey);
+        else if (active) closeDocument(active);
+      },
     },
     {
       id: "project-card",
@@ -1593,9 +2111,8 @@ export default function App() {
       id: "output",
       label: showOutput ? "Hide output" : "Show output",
       hint: "What Velora has actually done this session",
-      keys: ["Ctrl", "J"],
       icon: <ScrollText size={15} />,
-      run: () => setShowOutput((value) => !value),
+      run: () => toggleOutput(),
     },
     {
       id: "theme",
@@ -1623,6 +2140,66 @@ export default function App() {
       run: () => setSettings({ ...settings, lineNumbers: !settings.lineNumbers }),
     },
     {
+      id: "extensions",
+      label: "Extensions",
+      hint: "Installed and available, official publishing",
+      icon: <Blocks size={15} />,
+      run: () => showSide("extensions"),
+    },
+    {
+      id: "upcoming",
+      label: "Upcoming",
+      hint: "What is coming, honestly labelled not built yet",
+      icon: <Sparkles size={15} />,
+      run: () => showSide("upcoming"),
+    },
+    ...CODE_FONTS.map((font) => ({
+      id: `change-font-${font.id}`,
+      label: `Change font: ${font.label}`,
+      hint: bundledFontsAvailable(settings)
+        ? settings.codeFont === font.id
+          ? "In use"
+          : font.note
+        : "Fonts extension is disabled or uninstalled",
+      icon: <Type size={15} />,
+      disabled: !bundledFontsAvailable(settings),
+      run: () => setSettings({ ...settings, codeFont: font.id }),
+    })),
+    {
+      id: "change-theme-evening",
+      label: "Change theme: Evening (built in)",
+      hint: "Dark, no extension needed",
+      icon: <Moon size={15} />,
+      run: () => setSettings({ ...settings, theme: "dark", extensionTheme: null, accent: "custom", customAccent: "#c8c8c8", customBackground: "#101010", customText: "#f4f4f4", customSurface: "#292929" }),
+    },
+    {
+      id: "change-theme-morning",
+      label: "Change theme: Morning (built in)",
+      hint: "Light, no extension needed",
+      icon: <Sun size={15} />,
+      run: () => setSettings({ ...settings, theme: "light", extensionTheme: null, accent: "custom", customAccent: "#c8c8c8", customBackground: "#101010", customText: "#f4f4f4", customSurface: "#292929" }),
+    },
+    ...extensions
+      .filter((ext) => ext.id && !ext.error && extensionActive(ext.id, settings.disabledExtensions, settings.uninstalledExtensions))
+      .flatMap((ext) =>
+        ext.themes.map((theme) => ({
+          id: `change-theme-${theme.id}`,
+          label: `Change theme: ${theme.label}`,
+          hint: settings.extensionTheme?.id === theme.id ? "In use" : `From ${ext.name}`,
+          icon: <PaletteIcon size={15} />,
+          run: () =>
+            setSettings({
+              ...settings,
+              accent: "custom" as const,
+              customAccent: theme.colors.accent,
+              customBackground: theme.colors.background,
+              customText: theme.colors.text,
+              customSurface: theme.colors.surface,
+              extensionTheme: { id: theme.id, label: theme.label, ...theme.colors },
+            }),
+        })),
+      ),
+    {
       id: "settings",
       label: "Preferences…",
       hint: "Light, accent, code size",
@@ -1640,6 +2217,7 @@ export default function App() {
     setShowProject(true);
     setSideView(view);
     if (view === "git" && workspace) void refreshGit(workspace.path, true);
+    if (view === "extensions") void refreshExtensions();
   };
 
   const isLicense = Boolean(active && isLicenseFile(active.name));
@@ -1672,7 +2250,7 @@ export default function App() {
     backupTimers.current.clear();
     for (const doc of documentsRef.current) {
       if (!doc.dirty) continue;
-      const root = doc.source === "scratch" ? SCRATCH_PATH : workspaceRef.current?.path;
+      const root = workspaceRef.current?.path;
       if (!root) continue;
       try { await backupWrite(root, doc.path, documentContent(doc.path), doc.modifiedMs, doc.size); }
       catch (cause) { log("warn", `Recovery copy failed for ${doc.name}: ${describeError(cause)}`); }
@@ -1698,7 +2276,7 @@ export default function App() {
     const backupTimer = backupTimers.current.get(path);
     if (backupTimer !== undefined) window.clearTimeout(backupTimer);
     backupTimers.current.set(path, window.setTimeout(() => {
-      const root = doc.source === "scratch" ? SCRATCH_PATH : workspaceRef.current?.path;
+      const root = workspaceRef.current?.path;
       if (!root || !isDocumentDirty(path)) return;
       void backupWrite(root, path, documentContent(path), doc.modifiedMs, doc.size).catch((cause: unknown) => log("warn", `Recovery copy failed for ${doc.name}: ${describeError(cause)}`));
     }, 1000));
@@ -1716,16 +2294,6 @@ export default function App() {
     if (!recovery) return;
     try {
       const content = await backupRead(recovery.root, entry.path);
-      if (recovery.root === SCRATCH_PATH) {
-        const baseline = loadScratch();
-        setDocumentText(SCRATCH_PATH, baseline);
-        editDocument(SCRATCH_PATH, content);
-        const doc: OpenDocument = { path: SCRATCH_PATH, name: "Scratch.md", source: "scratch", dirty: true, language: "markdown", size: baseline.length, modifiedMs: null };
-        setDocuments((current) => [...current.filter((item) => item.path !== SCRATCH_PATH), doc]);
-        setActivePath(SCRATCH_PATH);
-        setRecovery(null);
-        return;
-      }
       let path = entry.path;
       let diskContent = "";
       let modifiedMs: number | null = null;
@@ -1917,10 +2485,11 @@ export default function App() {
             <button
               type="button"
               className="icon-btn !h-9 !w-9"
-              title={workspace ? "New file" : "Scratch note"}
-              onClick={() => (workspace ? requestCreate("file") : openScratch())}
+              title={workspace ? "New file" : "Open a project first"}
+              disabled={!workspace}
+              onClick={() => requestCreate("file")}
             >
-              {workspace ? <FilePlus2 size={16} /> : <Feather size={16} />}
+              <FilePlus2 size={16} />
             </button>
             <span className="mx-0.5 h-5 w-px bg-line" aria-hidden />
             <button
@@ -1949,7 +2518,7 @@ export default function App() {
 
         {/* Middle: the cards */}
         <main className="flex min-h-0 flex-1 gap-3">
-          {workspace && showProject && (
+          {showProject && (workspace || sideView === "extensions" || sideView === "upcoming") && (
             <div
               ref={sidebarRef}
               className="relative flex-none"
@@ -1959,13 +2528,22 @@ export default function App() {
               <div className="flex-none px-4.5 pt-4.5 pb-3">
                 <div className="flex items-baseline justify-between gap-2">
                   <h2 className="font-display truncate text-[19px] font-[560] text-ink">
-                    {sideView === "project"
-                      ? workspace.name
-                      : sideView === "search"
-                        ? "Search"
-                        : "Git"}
+                    {sideView === "extensions"
+                      ? "Extensions"
+                      : sideView === "upcoming"
+                        ? "Upcoming"
+                        : sideView === "search"
+                          ? "Search"
+                          : sideView === "git"
+                            ? "Git"
+                            : (workspace?.name ?? "Project")}
                   </h2>
-                  {sideView === "project" && (
+                  {(sideView === "extensions" || sideView === "upcoming") && (
+                    <button type="button" className="icon-btn !h-7 !w-7 flex-none" title="Hide the sidebar (Ctrl+B)" aria-label="Hide the sidebar" onClick={() => setShowProject(false)}>
+                      <PanelLeftClose size={14} />
+                    </button>
+                  )}
+                  {sideView === "project" && workspace && (
                     <div className="flex flex-none gap-0.5">
                       <button type="button" className="icon-btn !h-7 !w-7" title="Hide the sidebar (Ctrl+B)" aria-label="Hide the sidebar" onClick={() => setShowProject(false)}>
                         <PanelLeftClose size={14} />
@@ -1982,6 +2560,7 @@ export default function App() {
                     </div>
                   )}
                 </div>
+                {workspace && sideView !== "extensions" && sideView !== "upcoming" && (
                 <div className="segmented mt-3">
                   {(
                     [
@@ -2006,11 +2585,13 @@ export default function App() {
                     </button>
                   ))}
                 </div>
+                )}
               </div>
 
               <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
-                {/* All three stay mounted, so a search survives a glance
-                    at the tree and the tree keeps its open folders. */}
+                {/* Project views stay mounted, so a search survives a
+                    glance at the tree and the tree keeps its folders. */}
+                {workspace && (<>
                 <div className={sideView === "project" ? "h-full" : "hidden"}>
                   <FileTree
                     nodes={workspace.tree}
@@ -2088,9 +2669,33 @@ export default function App() {
                     }
                   />
                 </div>
+                </>)}
+                {sideView === "extensions" && (
+                  <ExtensionsPanel
+                    extensions={extensions}
+                    loading={extensionsLoading}
+                    error={extensionsError}
+                    desktop={isDesktop}
+                    settings={settings}
+                    openKey={activeExtensionKey}
+                    onOpenExtension={openExtension}
+                    onRefresh={() => void refreshExtensions()}
+                    onOpenFolder={() => {
+                      void openExtensionsFolder()
+                        .then((path) => log("info", `Extensions folder: ${path}`))
+                        .catch((cause: unknown) => setExtensionsError(describeError(cause)));
+                    }}
+                    onPublishRequest={() => {
+                      void openExternalUrl("https://github.com/adil12hassan/velora-ide/issues/new").catch((cause: unknown) =>
+                        setExtensionsError(describeError(cause)),
+                      );
+                    }}
+                  />
+                )}
+                {sideView === "upcoming" && <UpcomingPanel />}
               </div>
 
-              {git?.isRepository && (
+              {workspace && git?.isRepository && sideView !== "extensions" && sideView !== "upcoming" && (
                 <button
                   type="button"
                   onClick={() => setSideView("git")}
@@ -2119,14 +2724,24 @@ export default function App() {
                 if (event.button !== 0) return;
                 event.preventDefault();
                 const startX = event.clientX;
-                const startWidth = sidebarRef.current?.getBoundingClientRect().width ?? settingsRef.current.sidebarWidth;
-                let width = startWidth;
+                // UI zoom scales getBoundingClientRect and clientX, but
+                // style.width is written in unzoomed CSS pixels. Mixing
+                // the two made the sidebar jump backward or forward on
+                // the first move whenever zoom was not 100%, so convert
+                // both back to CSS pixels before doing the drag maths.
+                const zoom = settingsRef.current.uiZoom / 100;
+                const startWidth =
+                  (sidebarRef.current?.getBoundingClientRect().width ??
+                    settingsRef.current.sidebarWidth * zoom) / zoom;
+                let width = Math.round(startWidth);
+                let moved = false;
                 let frame = 0;
                 document.body.style.cursor = "col-resize";
                 document.body.style.userSelect = "none";
                 const move = (moveEvent: PointerEvent) => {
+                  moved = true;
                   const max = Math.min(520, Math.floor(window.innerWidth * 0.45));
-                  width = Math.round(Math.min(max, Math.max(220, startWidth + moveEvent.clientX - startX)));
+                  width = Math.round(Math.min(max, Math.max(220, startWidth + (moveEvent.clientX - startX) / zoom)));
                   if (frame) return;
                   frame = requestAnimationFrame(() => {
                     frame = 0;
@@ -2140,7 +2755,7 @@ export default function App() {
                   if (frame) cancelAnimationFrame(frame);
                   document.body.style.cursor = "";
                   document.body.style.userSelect = "";
-                  if (commit) {
+                  if (commit && moved) {
                     if (sidebarRef.current) sidebarRef.current.style.width = `${width}px`;
                     setSettings((prev) => (prev.sidebarWidth === width ? prev : { ...prev, sidebarWidth: width }));
                   } else if (sidebarRef.current) {
@@ -2171,11 +2786,11 @@ export default function App() {
               display: showBrowser && browserMaximized ? "none" : undefined,
             }}
           >
-            {documents.length > 0 && (
+            {(documents.length > 0 || extensionTabs.length > 0) && (
               <div className="flex flex-none items-center gap-2 px-4 pt-3.5">
                 <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-1">
                   {documents.map((doc) => {
-                    const isActive = doc.path === activePath;
+                    const isActive = !showingExtension && doc.path === activePath;
                     const dirty = doc.dirty;
                     return (
                       <div
@@ -2195,6 +2810,7 @@ export default function App() {
                           type="button"
                           onClick={() => {
                             setDiffView(null);
+                            setActiveExtensionKey(null);
                             setActivePath(doc.path);
                           }}
                           className="flex items-center gap-2"
@@ -2243,24 +2859,76 @@ export default function App() {
                       </div>
                     );
                   })}
+                  {extensionTabs.map((tab) => {
+                    const isActive = tab.key === activeExtensionKey;
+                    return (
+                      <div
+                        key={tab.key}
+                        className="group flex flex-none items-center gap-2 rounded-full py-1.5 pr-1.5 pl-3.5 transition-all duration-200"
+                        style={{
+                          background: isActive ? "var(--accent-soft)" : "var(--glass-soft)",
+                          boxShadow: isActive
+                            ? "inset 0 0 0 1px var(--line-strong), var(--shadow-lift)"
+                            : "inset 0 0 0 1px var(--line)",
+                        }}
+                        onAuxClick={(event) => {
+                          if (event.button === 1) closeExtensionTab(tab.key);
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDiffView(null);
+                            setActiveExtensionKey(tab.key);
+                          }}
+                          className="flex items-center gap-2"
+                          title={`${tab.name} extension`}
+                        >
+                          <Blocks size={13} className="flex-none text-accent" />
+                          <span
+                            className="max-w-[170px] truncate text-[12.5px]"
+                            style={{
+                              color: isActive ? "var(--ink)" : "var(--ink-2)",
+                              fontWeight: isActive ? 620 : 500,
+                            }}
+                          >
+                            {tab.name}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Close ${tab.name} extension page`}
+                          title="Close"
+                          onClick={() => closeExtensionTab(tab.key)}
+                          className="relative flex h-5 w-5 flex-none items-center justify-center rounded-full text-ink3 transition-colors hover:bg-glass-hover hover:text-ink"
+                        >
+                          <X
+                            size={12}
+                            className={
+                              isActive
+                                ? "opacity-70"
+                                : "opacity-0 transition-opacity group-hover:opacity-70"
+                            }
+                          />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
                 <button
                   type="button"
                   className="icon-btn flex-none border border-line bg-glass-soft"
-                  title={workspace ? "Open a file (Ctrl+P)" : "Scratch note"}
-                  onClick={() => (workspace ? setPalette("files") : openScratch())}
+                  title={workspace ? "Open a file (Ctrl+P)" : "Run a command (Ctrl+K)"}
+                  onClick={() => setPalette(workspace ? "files" : "commands")}
                 >
                   <Plus size={15} />
                 </button>
               </div>
             )}
 
-            {active && (
+            {active && !showingExtension && (
               <div className="flex flex-none items-center gap-1.5 px-6 pt-2 pb-1 text-[11.5px] text-ink3">
-                {active.source === "scratch" ? (
-                  <span>Velora · kept for you, not part of a project</span>
-                ) : (
-                  <>
+                <>
                     <span className="font-[580] text-ink2">{workspace?.name}</span>
                     {workspace &&
                       parentSegments(workspace.path, active.path).map((segment) => (
@@ -2271,8 +2939,7 @@ export default function App() {
                       ))}
                     <span aria-hidden>›</span>
                     <span className="text-ink2">{active.name}</span>
-                  </>
-                )}
+                </>
                 <span className="ml-auto flex flex-none items-center gap-2.5">
                   {active.kind === "image" ? (
                     <span>Image · read-only</span>
@@ -2441,12 +3108,33 @@ export default function App() {
               )}
 
               <div className="flex min-h-0 flex-1">
-                {active && (
+                {active && active.loaded === false && !diffView && !showingExtension && (
+                  <div className="flex min-w-0 flex-1 items-center justify-center px-8">
+                    {active.loadError ? (
+                      <div className="glass-card w-full max-w-lg rounded-[28px] p-8 text-center">
+                        <p className="eyebrow">{active.name}</p>
+                        <h2 className="font-display mt-3 text-3xl text-ink">This tab could not be opened.</h2>
+                        <p className="mt-3 text-sm leading-relaxed text-ink3">{active.loadError}</p>
+                        <button
+                          type="button"
+                          className="btn-primary mt-6"
+                          onClick={() => void loadRestoredDocument(active)}
+                        >
+                          <RefreshCw size={14} /> Try again
+                        </button>
+                      </div>
+                    ) : (
+                      <SheetLoading label={`Opening ${active.name}…`} />
+                    )}
+                  </div>
+                )}
+
+                {active && active.loaded !== false && (
                   <div
                     className="min-w-0 flex-1"
                     style={{
                       display:
-                        diffView || active.kind === "image" || (showingMarkdown && markdownMode === "preview") || (showingSvg && svgMode === "preview") || (showingLicense && licenseMode === "preview")
+                        showingExtension || diffView || active.kind === "image" || (showingMarkdown && markdownMode === "preview") || (showingSvg && svgMode === "preview") || (showingLicense && licenseMode === "preview")
                           ? "none"
                           : undefined,
                     }}
@@ -2457,6 +3145,8 @@ export default function App() {
                         openPaths={documents.map((doc) => doc.path)}
                         settings={settings}
                         focusNonce={focusNonce}
+                        initialViewStates={viewStatesRef.current}
+                        onViewState={rememberViewState}
                         onEdit={onEdit}
                         onBlur={(path) => {
                           const doc = documentsRef.current.find((item) => item.path === path);
@@ -2471,7 +3161,7 @@ export default function App() {
                   </div>
                 )}
 
-                {active?.kind === "image" && !diffView && (
+                {active?.kind === "image" && active.loaded !== false && !diffView && !showingExtension && (
                   <div className="min-w-0 flex-1">
                     <ImagePane
                       document={active}
@@ -2484,19 +3174,19 @@ export default function App() {
                   </div>
                 )}
 
-                {showingSvg && active && (
+                {showingSvg && active && active.loaded !== false && !showingExtension && (
                   <div className={`min-w-0 flex-1 ${svgMode === "split" ? "border-l border-line" : ""}`}>
                     <SvgPreview path={active.path} name={active.name} />
                   </div>
                 )}
 
-                {showingLicense && active && (
+                {showingLicense && active && active.loaded !== false && !showingExtension && (
                   <div className={`min-w-0 flex-1 ${licenseMode === "split" ? "border-l border-line" : ""}`}>
                     <LicensePreview path={active.path} name={active.name} />
                   </div>
                 )}
 
-                {showingMarkdown && active && (
+                {showingMarkdown && active && active.loaded !== false && !showingExtension && (
                   <div
                     className={`min-w-0 flex-1 ${markdownMode === "split" ? "border-l border-line" : ""}`}
                   >
@@ -2531,7 +3221,7 @@ export default function App() {
                   </div>
                 )}
 
-                {diffView && (
+                {diffView && !showingExtension && (
                   <div className="min-w-0 flex-1 pt-2">
                     <Suspense fallback={<SheetLoading label="Laying out the diff…" />}>
                       <DiffPane
@@ -2543,7 +3233,29 @@ export default function App() {
                   </div>
                 )}
 
-                {!active && !diffView && (
+                {showingExtension && activeExtensionKey && (
+                  <div className="min-w-0 flex-1">
+                    <ExtensionDetail
+                      extension={activeExtension}
+                      extensions={extensions}
+                      settings={settings}
+                      onChange={setSettings}
+                      onUninstallUser={async (ext) => {
+                        try {
+                          await uninstallExtension(ext.folder);
+                          log("success", `Uninstalled ${ext.name}; its folder went to the Recycle Bin.`);
+                          await refreshExtensions();
+                        } catch (cause) {
+                          setExtensionsError(describeError(cause));
+                          throw cause;
+                        }
+                      }}
+                      onClose={() => closeExtensionTab(activeExtensionKey)}
+                    />
+                  </div>
+                )}
+
+                {!active && !diffView && !showingExtension && (
                   <div className="min-w-0 flex-1">
                     {workspace ? (
                       <div className="flex h-full items-center justify-center px-8">
@@ -2564,8 +3276,8 @@ export default function App() {
                         onOpenFolder={() => void openFolder()}
                         onOpenRecent={openRecent}
                         onForgetRecent={(path) => setRecents((current) => forgetProject(current, path))}
-                        onScratch={openScratch}
                         onCommands={() => setPalette("commands")}
+                        restoreNotice={restoreNotice}
                       />
                     )}
                   </div>
@@ -2598,7 +3310,7 @@ export default function App() {
             </div>
           )}
 
-          {settings.inspector && active && !showBrowser && !diffView && (
+          {settings.inspector && active && active.loaded !== false && !showBrowser && !diffView && !showingExtension && (
             <aside className="glass-card anim-rise w-[266px] flex-none overflow-hidden" style={{ animationDelay: "80ms" }}>
               <Inspector
                 document={active}
@@ -2609,25 +3321,35 @@ export default function App() {
           )}
         </main>
 
-        {terminalMounted && (
-          <Suspense fallback={null}>
-            <TerminalCard
-              visible={showTerminal}
-              settings={settings}
-              root={workspace?.path ?? null}
-              runRequest={runRequest}
-              onHide={() => toggleTerminal(false)}
-              onLog={log}
-              onOpenBrowser={(url) => openBrowser({ url, kind: "page" })}
-              onSessionExit={() => {
-                if (workspace) void refreshGit(workspace.path, true);
-              }}
-            />
-          </Suspense>
-        )}
-
-        {showOutput && (
-          <OutputCard logs={logs} onClear={() => setLogs([])} onClose={() => setShowOutput(false)} />
+        {(panelOpen || terminalMounted) && (
+          <BottomPanel
+            open={panelOpen}
+            tab={panelTab}
+            onTab={openPanel}
+            onClose={closePanel}
+            outputCount={logs.length}
+            onClearOutput={() => setLogs([])}
+            terminal={
+              terminalMounted ? (
+                <Suspense fallback={null}>
+                  <TerminalCard
+                    visible={showTerminal}
+                    settings={settings}
+                    root={workspace?.path ?? null}
+                    runRequest={runRequest}
+                    newTerminalNonce={newTerminalNonce}
+                    onHide={closePanel}
+                    onLog={log}
+                    onOpenBrowser={(url) => openBrowser({ url, kind: "page" })}
+                    onSessionExit={() => {
+                      if (workspace) void refreshGit(workspace.path, true);
+                    }}
+                  />
+                </Suspense>
+              ) : null
+            }
+            output={<OutputPane logs={logs} />}
+          />
         )}
 
         {/* Bottom: a dock, with a quiet capsule on either side. */}
@@ -2702,7 +3424,7 @@ export default function App() {
             >
               <Globe size={17} />
             </DockButton>
-            <DockButton label="Output" on={showOutput} onClick={() => setShowOutput((value) => !value)}>
+            <DockButton label="Output" on={showOutput} onClick={() => toggleOutput()}>
               <ScrollText size={17} />
             </DockButton>
             <DockButton
@@ -2712,12 +3434,15 @@ export default function App() {
             >
               <PanelRight size={17} />
             </DockButton>
-            <DockButton label="Scratch" on={activePath === SCRATCH_PATH} onClick={openScratch}>
-              <Feather size={17} />
-            </DockButton>
             <span className="mx-1 h-6 w-px bg-line" aria-hidden />
+            <DockButton label="Extensions" on={Boolean(showProject && sideView === "extensions")} onClick={() => showSide("extensions")}>
+              <Blocks size={17} />
+            </DockButton>
             <DockButton label="Preferences" on={showSettings} onClick={() => setShowSettings(true)}>
               <SlidersHorizontal size={17} />
+            </DockButton>
+            <DockButton label="Upcoming" on={Boolean(showProject && sideView === "upcoming")} onClick={() => showSide("upcoming")}>
+              <Sparkles size={17} />
             </DockButton>
           </nav>
 
@@ -2731,7 +3456,7 @@ export default function App() {
               </>
             ) : (
               <span className="text-ink3">
-                Velora {core?.version ?? "0.3.0"} · ARQYON Tech
+                Velora {core?.version ?? "0.3.3"} · ARQYON Tech
               </span>
             )}
           </div>
@@ -2886,15 +3611,7 @@ function DockButton({
  * including git's own words when a push or a commit had something to say.
  * The terminal is its own card now, and this stays the honest log.
  */
-function OutputCard({
-  logs,
-  onClear,
-  onClose,
-}: {
-  logs: LogEntry[];
-  onClear: () => void;
-  onClose: () => void;
-}) {
+function OutputPane({ logs }: { logs: LogEntry[] }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const node = scrollRef.current;
@@ -2909,41 +3626,143 @@ function OutputCard({
   };
 
   return (
-    <section className="glass-card anim-sheet flex h-[190px] flex-none flex-col overflow-hidden">
-      <header className="flex flex-none items-center gap-3 px-5 pt-3.5 pb-2">
-        <ScrollText size={14.5} className="text-accent" />
-        <h2 className="text-[13px] font-[620] text-ink">Output</h2>
-        <span className="ml-auto text-[11px] text-ink3">
-          {logs.length} event{logs.length === 1 ? "" : "s"} this session
-        </span>
-        <button type="button" className="icon-btn !h-7 !w-7" title="Clear output" onClick={onClear}>
-          <Eraser size={13.5} />
-        </button>
-        <button type="button" className="icon-btn !h-7 !w-7" title="Hide output (Ctrl+J)" onClick={onClose}>
+    <div ref={scrollRef} className="soft-scroll min-h-0 flex-1 overflow-y-auto px-5 py-3">
+      {logs.length === 0 ? (
+        <p className="py-6 text-center text-[12px] text-ink3">
+          Quiet so far. Opening, saving and searching will leave a line here.
+        </p>
+      ) : (
+        logs.map((entry) => (
+          <p key={entry.id} className="flex gap-3 py-[3px] font-mono text-[11.5px] leading-relaxed">
+            <span className="flex-none text-ink3 tabular-nums">
+              {entry.at.toLocaleTimeString(undefined, { hour12: false })}
+            </span>
+            <span
+              aria-hidden
+              className="mt-[6px] h-[6px] w-[6px] flex-none rounded-full"
+              style={{ background: colours[entry.kind] }}
+            />
+            <span className="text-ink2 break-words whitespace-pre-wrap select-text">{entry.message}</span>
+          </p>
+        ))
+      )}
+    </div>
+  );
+}
+
+/**
+ * The bottom panel: Terminal and Output in one sheet, Ctrl+J to
+ * toggle, drag the top edge to resize. The terminal stays mounted
+ * while hidden, so sessions and scrollback survive; output is the
+ * honest session log. No Problems tab until real diagnostics exist.
+ */
+function BottomPanel({
+  open,
+  tab,
+  onTab,
+  onClose,
+  outputCount,
+  onClearOutput,
+  terminal,
+  output,
+}: {
+  open: boolean;
+  tab: "terminal" | "output";
+  onTab: (tab: "terminal" | "output") => void;
+  onClose: () => void;
+  outputCount: number;
+  onClearOutput: () => void;
+  terminal: React.ReactNode;
+  output: React.ReactNode;
+}) {
+  const [height, setHeight] = useState(() => {
+    const saved = Number(
+      localStorage.getItem("velora.bottomPanelHeight") ??
+        localStorage.getItem("velora.terminalHeight"),
+    );
+    return saved >= 150 && saved <= 900 ? saved : 300;
+  });
+
+  const startDrag = (event: React.PointerEvent) => {
+    event.preventDefault();
+    const startY = event.clientY;
+    const startHeight = height;
+    const clamp = (value: number) =>
+      Math.max(150, Math.min(window.innerHeight * 0.75, value));
+    const move = (pointer: PointerEvent) =>
+      setHeight(clamp(startHeight + (startY - pointer.clientY)));
+    const up = (pointer: PointerEvent) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      localStorage.setItem(
+        "velora.bottomPanelHeight",
+        String(Math.round(clamp(startHeight + (startY - pointer.clientY)))),
+      );
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+
+  const tabButton = (value: "terminal" | "output", label: string, icon: React.ReactNode) => (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={tab === value}
+      onClick={() => onTab(value)}
+      className="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12.5px] transition-colors"
+      style={{
+        background: tab === value ? "var(--accent-soft)" : "transparent",
+        color: tab === value ? "var(--ink)" : "var(--ink-2)",
+        fontWeight: tab === value ? 620 : 500,
+        boxShadow: tab === value ? "inset 0 0 0 1px var(--line-strong)" : undefined,
+      }}
+    >
+      {icon}
+      {label}
+    </button>
+  );
+
+  return (
+    <section
+      className="glass-card anim-sheet relative flex flex-none flex-col overflow-hidden"
+      style={{ height, display: open ? undefined : "none" }}
+      aria-label="Bottom panel"
+    >
+      <div
+        role="separator"
+        aria-label="Resize bottom panel"
+        onPointerDown={startDrag}
+        className="group absolute inset-x-0 top-0 z-10 flex h-[14px] cursor-ns-resize items-start justify-center"
+      >
+        <span className="mt-[5px] h-[4px] w-11 rounded-full bg-line-strong transition-colors group-hover:bg-accent" />
+      </div>
+      <header className="flex flex-none items-center gap-1.5 px-4.5 pt-3.5 pb-1.5" role="tablist" aria-label="Bottom panel tabs">
+        {tabButton("terminal", "Terminal", <SquareTerminal size={13.5} className="text-accent" />)}
+        {tabButton("output", "Output", <ScrollText size={13.5} className="text-accent" />)}
+        {tab === "output" && (
+          <>
+            <span className="ml-2 text-[11px] text-ink3">
+              {outputCount} event{outputCount === 1 ? "" : "s"} this session
+            </span>
+            <button type="button" className="icon-btn !h-7 !w-7" title="Clear output" onClick={onClearOutput}>
+              <Eraser size={13.5} />
+            </button>
+          </>
+        )}
+        <button
+          type="button"
+          className="icon-btn ml-auto !h-7 !w-7"
+          title="Hide panel (Ctrl+J)"
+          aria-label="Hide bottom panel"
+          onClick={onClose}
+        >
           <X size={14} />
         </button>
       </header>
-      <div ref={scrollRef} className="soft-scroll min-h-0 flex-1 overflow-y-auto px-5 pb-4">
-        {logs.length === 0 ? (
-          <p className="py-6 text-center text-[12px] text-ink3">
-            Quiet so far. Opening, saving and searching will leave a line here.
-          </p>
-        ) : (
-          logs.map((entry) => (
-            <p key={entry.id} className="flex gap-3 py-[3px] font-mono text-[11.5px] leading-relaxed">
-              <span className="flex-none text-ink3 tabular-nums">
-                {entry.at.toLocaleTimeString(undefined, { hour12: false })}
-              </span>
-              <span
-                aria-hidden
-                className="mt-[6px] h-[6px] w-[6px] flex-none rounded-full"
-                style={{ background: colours[entry.kind] }}
-              />
-              <span className="text-ink2 break-words whitespace-pre-wrap select-text">{entry.message}</span>
-            </p>
-          ))
-        )}
+      <div className="flex min-h-0 flex-1 flex-col" style={{ display: tab === "terminal" ? undefined : "none" }}>
+        {terminal}
       </div>
+      {tab === "output" && output}
     </section>
   );
 }

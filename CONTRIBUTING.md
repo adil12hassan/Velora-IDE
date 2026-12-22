@@ -5,12 +5,15 @@ who runs it somewhere its author didn't. You don't need to write code to
 contribute here. The most useful thing anyone has done for this project so far
 is use it on Windows and say plainly what broke.
 
+Everyone taking part is expected to follow the
+[Code of Conduct](CODE_OF_CONDUCT.md).
+
 ## Something went wrong
 
 Then you're exactly who this file is for, and
 [an issue](https://github.com/adil12hassan/velora-ide/issues/new) is the right
 place. Don't worry about whether it's important enough or whether you've
-diagnosed it correctly — "Velora wouldn't close" turned out to be a real bug
+diagnosed it correctly - "Velora wouldn't close" turned out to be a real bug
 with a one-line fix, and nobody would have found it by reading code.
 
 What makes a report fixable, roughly in order of usefulness:
@@ -20,7 +23,7 @@ What makes a report fixable, roughly in order of usefulness:
    the terminal" is a report someone can follow.
 2. **The exact error, copied rather than paraphrased.** Error codes carry more
    meaning than they look like they do. A CI failure here came down to `10054`,
-   which is Windows saying a connection was reset — the paraphrase "the preview
+   which is Windows saying a connection was reset - the paraphrase "the preview
    tests failed" wouldn't have got anyone there.
 3. **Your version.** The release tag if you downloaded one, or the commit if
    you're running from a clone (`git rev-parse --short HEAD` will tell you).
@@ -28,7 +31,7 @@ What makes a report fixable, roughly in order of usefulness:
    `npm run tauri dev`. Those two differ in ways that matter, and a dev build
    also needs its dev server.
 5. **A screenshot for anything visual.** Overlap, blur that looks wrong, a card
-   in the wrong place, text you can't read — these are hard to describe and
+   in the wrong place, text you can't read - these are hard to describe and
    obvious in a picture.
 
 Windows quirks are especially valuable, and that's not politeness. Much of
@@ -55,7 +58,7 @@ Two boundaries are worth knowing before you spend time on a proposal:
   an accident of not having got there yet. There's no activity bar, no tab strip
   and no status bar, and features are welcome in the studio-canvas language
   rather than as copies of another editor's furniture. Behaviour is a different
-  matter — file creation follows VS Code's rules precisely, because your fingers
+  matter - file creation follows VS Code's rules precisely, because your fingers
   already know them.
 - **Extensions and proper C++ configuration are already the planned next
   round**, along with language servers. Ideas about how they should feel are
@@ -77,7 +80,7 @@ npm run tauri dev
 ```
 
 The first run compiles the Rust core and Tauri itself, so give it a few minutes
-and let it finish — it isn't stuck. After that it starts in seconds. The README
+and let it finish - it isn't stuck. After that it starts in seconds. The README
 has the rest, including how to run just the interface in a browser.
 
 ## The rules a change has to match
@@ -108,7 +111,7 @@ would have.
   operation should say what it's doing rather than leaving a still screen.
 - **New surfaces belong on the canvas.** Floating frosted glass, large radii,
   hairline borders, pills rather than tabs, Fraunces for headings, Inter for the
-  interface, JetBrains Mono for code, and both lights — Evening and Morning —
+  interface, JetBrains Mono for code, and both lights - Evening and Morning -
   looking deliberate. A feature that's correct but looks borrowed isn't finished
   here.
 - **Tauri permissions are load-bearing.** This one has a story. Velora once
@@ -119,7 +122,7 @@ would have.
   click on the X did nothing. No test caught it, because no test opens a window.
   So if you call a new window or app API, check its permission in
   `src-tauri/capabilities/default.json`, say in the file why it's there, and
-  restart `npm run tauri dev` before you conclude anything — permissions don't
+  restart `npm run tauri dev` before you conclude anything - permissions don't
   reload live.
 - **Don't copy editor code.** Velora isn't a fork, and studying behaviour is
   different from taking implementation. Velora is MIT and VS Code is MIT, while
@@ -159,7 +162,7 @@ including the parts that say what Velora *doesn't* do yet.
 
 Add yourself to [CONTRIBUTORS.md](CONTRIBUTORS.md) in the same pull request, in
 the table there, with a line about what you did. If you'd rather we added you,
-just say so. A good bug report counts, by the way — the page says so, and it
+just say so. A good bug report counts, by the way - the page says so, and it
 means it.
 
 Contributions come in under the same MIT licence as the rest of Velora, unless

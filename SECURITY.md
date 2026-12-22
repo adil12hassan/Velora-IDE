@@ -3,7 +3,7 @@
 Velora opens folders full of other people's code, renders their READMEs, and
 runs commands when you ask it to. An editor sits in a position of trust whether
 it wants to or not, so if you find a way Velora breaks that trust, we'd like to
-hear about it — privately first, so it can be fixed before it's described.
+hear about it - privately first, so it can be fixed before it's described.
 
 ## Reporting something
 
@@ -19,8 +19,8 @@ fix still takes however long a fix takes. Reporting privately first simply puts
 those two events in the safer order. Once a fix is out, the advisory becomes
 public and you get credited in it, if you'd like to be.
 
-If the **Report a vulnerability** button isn't there — private reporting has to
-be switched on per repository, and it may not be yet — open an ordinary issue
+If the **Report a vulnerability** button isn't there - private reporting has to
+be switched on per repository, and it may not be yet - open an ordinary issue
 saying only that you have a security report and would like a private channel.
 No details, no hints about which part of Velora it touches, not even in the
 title. That much is enough for the maintainer to enable private reporting and
@@ -59,7 +59,7 @@ is exactly what we want to know about:
 
 One more, because it's easy to check and we'd want to know: Velora has no
 account and no telemetry, and it makes no network requests of its own. The only
-traffic should be traffic you asked for — a page in the browser card, a badge
+traffic should be traffic you asked for - a page in the browser card, a badge
 in a README, a git pull or push, and the localhost preview server. If you catch
 it talking to anything else, that's worth a report even if you can't explain it.
 
@@ -96,7 +96,7 @@ report we'd like.
 | v0.0.1 | No |
 
 Only the latest release gets security fixes. Velora moves quickly and there's
-one maintainer, so backporting to older tags isn't realistic — and pretending
+one maintainer, so backporting to older tags isn't realistic - and pretending
 otherwise would help nobody. If you're on an older version and something matters
 to you, updating is the fix.
 
@@ -108,7 +108,7 @@ is an acknowledgement within a few days rather than a few hours, and no promise
 about how long a particular fix will take until he's seen it. You'll get a reply
 that says whether it's understood, and an update when there's something real to
 say. Credit goes in the advisory and in [CONTRIBUTORS.md](CONTRIBUTORS.md) if you
-want it, and anonymity is fine too — just say which you prefer.
+want it, and anonymity is fine too - just say which you prefer.
 
 A few things make a report much faster to act on: the Velora version or commit,
 your Windows version, the steps that reproduce it, and the exact error or
@@ -122,7 +122,7 @@ Velora stands on Tauri, Monaco, React, xterm.js, portable-pty, marked, DOMPurify
 Zod and more, and each of those keeps its own security process. If the hole
 lives in one of them, it belongs upstream first, because that's where the fix
 protects everyone. Tell us too if Velora is affected in a particular way or is
-pinned to a version that shouldn't be — that part is ours to act on.
+pinned to a version that shouldn't be - that part is ours to act on.
 
 ---
 

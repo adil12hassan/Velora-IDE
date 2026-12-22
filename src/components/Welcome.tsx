@@ -1,4 +1,4 @@
-import { ArrowUpRight, Feather, FolderOpen, TriangleAlert, X } from "lucide-react";
+import { ArrowUpRight, FolderOpen, TriangleAlert, X } from "lucide-react";
 import type { RecentProject } from "../lib/types";
 import { VeloraMark } from "./Logo";
 
@@ -8,8 +8,8 @@ interface WelcomeProps {
   onOpenFolder: () => void;
   onOpenRecent: (path: string) => void;
   onForgetRecent: (path: string) => void;
-  onScratch: () => void;
   onCommands: () => void;
+  restoreNotice?: string | null;
 }
 
 function greeting(): string {
@@ -52,8 +52,8 @@ export function Welcome({
   onOpenFolder,
   onOpenRecent,
   onForgetRecent,
-  onScratch,
   onCommands,
+  restoreNotice,
 }: WelcomeProps) {
   return (
     <div className="soft-scroll h-full overflow-y-auto">
@@ -87,10 +87,6 @@ export function Welcome({
               <FolderOpen size={16} strokeWidth={2.2} />
               Open a project
             </button>
-            <button type="button" className="btn-quiet" onClick={onScratch}>
-              <Feather size={15} />
-              Scratch note
-            </button>
             <button
               type="button"
               onClick={onCommands}
@@ -102,6 +98,17 @@ export function Welcome({
             </button>
           </div>
 
+          {restoreNotice && (
+            <div
+              className="mt-8 flex max-w-[620px] items-start gap-3 rounded-3xl border border-line p-4"
+              style={{ background: "var(--accent-soft)" }}
+              role="status"
+            >
+              <TriangleAlert size={17} className="mt-0.5 flex-none text-accent" />
+              <p className="text-[13px] leading-relaxed text-ink2">{restoreNotice}</p>
+            </div>
+          )}
+
           {!desktop && (
             <div
               className="mt-8 flex max-w-[620px] items-start gap-3 rounded-3xl border border-line p-4"
@@ -110,7 +117,7 @@ export function Welcome({
               <TriangleAlert size={17} className="mt-0.5 flex-none text-accent" />
               <div className="text-[13px] leading-relaxed text-ink2">
                 <span className="font-semibold text-ink">This is the browser preview.</span>{" "}
-                The design is all here, and the scratch note works, but opening
+                The design is all here, but opening
                 real folders needs Velora's Rust core. Run{" "}
                 <code className="rounded-md bg-glass-soft px-1.5 py-0.5 font-mono text-[12px] text-ink">
                   npm run tauri dev
@@ -199,7 +206,7 @@ export function Welcome({
               ))}
             </ul>
             <p className="mt-5 border-t border-line pt-4 text-[12px] leading-relaxed text-ink3">
-              Coming later, and not pretended at today: extensions, proper
+              Coming later, and not pretended at today: proper
               C++ project configuration, language servers for real
               diagnostics and go-to-definition, a background file watcher,
               local history, external formatters, preview request logs, and
@@ -207,10 +214,6 @@ export function Welcome({
             </p>
           </section>
         </div>
-        <section className="mt-8 rounded-3xl border border-line bg-glass-soft p-5">
-          <h2 className="eyebrow">Extensions</h2>
-          <p className="mt-2 text-[13px] text-ink2">Coming soon. Velora’s extension system is planned for a future release.</p>
-        </section>
       </div>
     </div>
   );

@@ -142,8 +142,16 @@ export function isLicenseFile(name: string): boolean {
   return /^(license|licence|copying)[-_.].+$/.test(lower);
 }
 
+/** Extension language packs: file extension -> Monaco language id. */
+let extensionLanguages: Record<string, string> = {};
+export function setExtensionLanguages(map: Record<string, string>): void {
+  extensionLanguages = map;
+}
+
 export function languageFor(name: string): string {
   const lower = name.toLowerCase();
+  const fromExtension = extensionLanguages[extensionOf(lower)];
+  if (fromExtension) return fromExtension;
   if (LANGUAGE_BY_NAME[lower]) return LANGUAGE_BY_NAME[lower];
   if (lower.startsWith("dockerfile")) return "dockerfile";
   if (lower.startsWith(".env")) return "ini";
@@ -219,10 +227,16 @@ export function dotColour(name: string): string {
   return DOT_BY_EXTENSION[extensionOf(lower)] ?? "#9a97ad";
 }
 
+/**
+ * Real project files only. The tree shows ignored entries too, but
+ * the palette and file counts keep to files that are actually part
+ * of the project, the same line search and replace draw.
+ */
 export function flattenFiles(nodes: FileNode[]): FileNode[] {
   const out: FileNode[] = [];
   const walk = (list: FileNode[]) => {
     for (const node of list) {
+      if (node.ignored) continue;
       if (node.kind === "file") out.push(node);
       else walk(node.children);
     }

@@ -59,10 +59,14 @@ into every app icon from there.
 Everything in this list is real. Anything that isn't built yet is labelled
 *coming* in the interface rather than drawn as if it works.
 
-- **Open a project** with the native folder picker. The Rust core scans it,
-  skipping `node_modules`, `.git`, `target`, `dist` and friends, and honouring
-  your root `.gitignore`. Scans are bounded, and if a project is large enough
-  to hit a limit, Velora says the tree is partial.
+- **Open a project** with the native folder picker. The tree shows
+  everything, `node_modules` and binary files included. Gitignored and
+  heavy folders (`node_modules`, `.git`, `target`, `dist` and friends) are
+  shown dimmed and load one level at a time when expanded, so opening a
+  project never means scanning your dependencies. Search, replace and the
+  file palette still skip ignored files, which is what `.gitignore` is
+  for. Scans are bounded, and if a project is large enough to hit a
+  limit, Velora says the tree is partial.
 - **Edit and save real files.** Monaco with language detection for TypeScript,
   JavaScript, Rust, Python, Go, Java, Kotlin, Swift, C, C++, C#, PHP, HTML,
   CSS, Markdown, JSON, TOML, YAML, SQL, PowerShell, Dockerfiles and more.
@@ -118,17 +122,41 @@ Everything in this list is real. Anything that isn't built yet is labelled
 - **Preferences that all do something**: light, accent, code size, wrapping,
   line numbers, minimap, context card, saving, Markdown sync and preview logs.
   They persist immediately.
-- **Recent projects** on the welcome screen, plus a scratch note that lives
-  inside Velora and survives restarts.
+- **Session restore.** Velora reopens the project you left open, with its
+  tabs, active file, cursor and scroll positions, sidebar and bottom panel.
+  Inactive tabs load lazily when first opened, and unsaved work returns
+  through the recovery copies. Closing the project from the command palette
+  returns to the welcome screen and makes the next launch start there.
+  Recent projects survive restarts too.
 - **Real output** (`Ctrl+J`): what Velora has actually done this session, with
   times and timings.
 
+- **GitHub sign-in** through the OAuth device flow - no password typed into
+  Velora, token only in your OS credential store. Commit and GitHub actions
+  wait for sign-in; an already signed-in GitHub CLI is recognised.
+- **Declarative extensions, managed in the sidebar.** Themes, fonts,
+  snippets and language packs from a manifest, validated in the Rust
+  core. Official ARQYON Tech extensions - Themes, Fonts, Everyday
+  Snippets, Language Pack - ship built in. The Extensions sidebar
+  lists them; clicking one opens its page in the editor sheet,
+  where it can be installed, disabled, uninstalled and chosen
+  from. Your own are
+  added by dropping a folder into the extensions folder. Publishing
+  is official-only, by request. No extension code runs, and there is
+  no online marketplace yet. See `docs/extensions.md`.
+- **Upcoming, honestly labelled.** The dock button after Preferences
+  lists what is coming - code extensions, language servers, pull
+  requests, split editing, C++, in-app updates, Linux then macOS -
+  each marked not built yet, with no promised dates.
+
 ### Coming, and not pretended at today
 
-Extensions are the next big step, along with proper C++ configuration
-(include paths, build tasks, a debugger). Also coming: language servers for
-real diagnostics and go-to-definition, GitHub sign-in and pull requests, file
-watching so the tree refreshes itself, split editing.
+Proper C++ configuration (include paths, build tasks, a debugger) is the
+next big step, along with language servers for real diagnostics and
+go-to-definition. Also coming: GitHub pull requests inside Velora and split
+editing. GitHub sign-in and declarative extensions (themes, fonts,
+snippets, language packs) already work; code-running extensions come later, in a
+separate process with clear permissions.
 
 ## Keyboard
 
@@ -190,7 +218,7 @@ npm run tauri dev
 ### Just the interface
 
 `npm run dev` serves the interface in a browser at <http://localhost:1420>.
-The design is all there and the scratch note works, but opening real folders
+The design is all there, but opening real folders
 needs the Rust core, so Velora tells you so instead of failing quietly.
 
 ### Checks
@@ -217,7 +245,7 @@ src/
     monaco.ts             offline workers and Velora's own editor themes
     outline.ts            the document outline
     files.ts              paths, languages, fuzzy matching
-    storage.ts            preferences, recent projects, the scratch note
+    storage.ts            preferences, session restore, recents
   index.css               the design system
   src-tauri/src/
   lib.rs                  a thin shell that names the commands
@@ -265,19 +293,22 @@ every disk operation should go through a checked command.
   interface parses every IPC response and every stored preference with Zod
   before trusting it.
 
-Two honest limitations, so nobody has to discover them: `.gitignore` support
+One honest limitation, so nobody has to discover it: `.gitignore` support
 covers the root file with plain names, folder names, anchored paths and
-wildcards, but not negations or nested `.gitignore` files; and the content
-security policy is still Tauri's scaffold default, which is worth tightening
-before Velora is distributed to anyone else.
+wildcards, but not negations or nested `.gitignore` files. The content
+security policy is strict: scripts only from the app itself, no inline
+scripts, with Monaco workers, Markdown images and the localhost preview
+allowed inside it.
 
 Save conflict detection compares file size and modification time. A rewrite
 with identical size and timestamp granularity can evade that check. There is
 no background file watcher; checks happen when documents are activated, the
 window regains focus, and before running a file. Save replacement uses a
 temporary file in the same folder, then the platform's rename operation.
-As-you-type preview, language servers, external formatters, extensions and
-local history are not implemented yet.
+Language servers, external formatters, code extensions and local history
+are not implemented yet. Declarative extensions - themes, snippets and
+language packs, with no code execution - are built and documented in
+[docs/extensions.md](docs/extensions.md).
 
 ## A note on naming things
 
@@ -285,9 +316,16 @@ local history are not implemented yet.
 one. The interface is built on exactly that idea: glass over moving colour,
 with the work itself kept calm and opaque in the middle.
 
+## Documentation
+
+User documentation lives in [docs/](docs/README.md): getting started,
+editing, terminal, Git and GitHub, extensions, shortcuts, security,
+troubleshooting, and the honest roadmap.
+
 ## Licence
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). Taking part in the project means
+following the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 <div align="center">
 

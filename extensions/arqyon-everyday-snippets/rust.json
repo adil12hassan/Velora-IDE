@@ -1,0 +1,5 @@
+[
+  { "prefix": "fn", "label": "fn", "body": "fn ${1:name}(${2:args}) {\n    $0\n}", "description": "Function" },
+  { "prefix": "pln", "label": "println!", "body": "println!(\"$1\");", "description": "Print a line" },
+  { "prefix": "match", "label": "match", "body": "match ${1:value} {\n    ${2:pattern} => $0,\n    _ => {}\n}", "description": "Match expression" }
+]

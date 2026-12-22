@@ -24,6 +24,8 @@ import {
   FileBaselineSchema,
   BackupEntrySchema,
   WorkspaceSchema,
+  FileNodeSchema,
+  ExtensionInfoSchema,
   type CoreInfo,
   type FileContent,
   type AuthState,
@@ -43,6 +45,8 @@ import {
   type ReplaceResult,
   type TerminalSessionInfo,
   type Workspace,
+  type FileNode,
+  type ExtensionInfo,
   type WriteOutcome,
 } from "./types";
 
@@ -53,6 +57,15 @@ import {
  * files, searching across a workspace, asking git where things stand - runs
  * natively in Rust, where it is fast and bounded. React never touches the
  * filesystem directly, and every response is Zod-parsed on arrival.
+ *
+ * The project root is not sent with commands. Rust holds the opened
+ * root in its own state and resolves against that, so the interface
+ * cannot point a command at a folder the person never opened. The
+ * `root` parameters below stay for call-site clarity and are not
+ * transmitted; backup commands are the one exception, because their
+ * snapshots are keyed by root, and Rust validates that key against
+ * the open project. Backup commands also accept the legacy
+ * scratch root once, so pre-0.3.3 recovery copies can be cleared.
  */
 
 /** True inside the desktop app, false in a plain browser preview. */
@@ -99,26 +112,36 @@ export function openWorkspace(path: string): Promise<Workspace> {
   return call("open_workspace", { path }, WorkspaceSchema);
 }
 
-export function readFile(root: string, path: string): Promise<FileContent> {
-  return call("read_file", { root, path }, FileContentSchema);
+/** Clears Rust's authoritative project root, watcher and preview server. */
+/** One level of a lazy folder, loaded when it is expanded. */
+export function listDirectory(path: string): Promise<FileNode[]> {
+  return call("list_directory", { path }, z.array(FileNodeSchema));
 }
 
-export function readImage(root: string, path: string): Promise<ImageContent> {
-  return call("read_image", { root, path }, ImageContentSchema);
+export function closeWorkspace(): Promise<void> {
+  return callVoid("close_workspace", {});
+}
+
+export function readFile(_root: string, path: string): Promise<FileContent> {
+  return call("read_file", { path }, FileContentSchema);
+}
+
+export function readImage(_root: string, path: string): Promise<ImageContent> {
+  return call("read_image", { path }, ImageContentSchema);
 }
 
 export function writeFile(
-  root: string,
+  _root: string,
   path: string,
   content: string,
   expectedModifiedMs: number | null,
   expectedSize: number,
   force = false,
 ): Promise<WriteOutcome> {
-  return call("write_file", { root, path, content, expectedModifiedMs, expectedSize, force }, WriteOutcomeSchema);
+  return call("write_file", { path, content, expectedModifiedMs, expectedSize, force }, WriteOutcomeSchema);
 }
 
-export function statFiles(root: string, paths: string[]) { return call("stat_files", { root, paths }, z.array(FileBaselineSchema)); }
+export function statFiles(_root: string, paths: string[]) { return call("stat_files", { paths }, z.array(FileBaselineSchema)); }
 export function backupList(root: string) { return call("backup_list", { root }, z.array(BackupEntrySchema)); }
 export function backupRead(root: string, path: string) { return call("backup_read", { root, path }, z.string()); }
 export function backupWrite(root: string, path: string, content: string, modifiedMs: number | null, size: number) { return callVoid("backup_write", { root, path, content, modifiedMs, size }); }
@@ -126,13 +149,13 @@ export function backupDiscard(root: string, path: string) { return callVoid("bac
 export function backupClear(root: string) { return callVoid("backup_clear", { root }); }
 
 export function createEntry(
-  root: string,
+  _root: string,
   relativePath: string,
   kind: "file" | "directory",
 ): Promise<SavedFile> {
   return call(
     "create_entry",
-    { root, relativePath, kind },
+    { relativePath, kind },
     SavedFileSchema,
   );
 }
@@ -144,19 +167,19 @@ export interface SearchOptions {
 }
 
 export function searchWorkspace(
-  root: string,
+  _root: string,
   query: string,
   options: SearchOptions,
 ): Promise<SearchResult> {
   return call(
     "search_workspace",
-    { root, query, ...options },
+    { query, ...options },
     SearchResultSchema,
   );
 }
 
 export function replaceWorkspace(
-  root: string,
+  _root: string,
   query: string,
   replacement: string,
   options: SearchOptions,
@@ -166,7 +189,7 @@ export function replaceWorkspace(
 ): Promise<ReplaceResult> {
   return call(
     "replace_workspace",
-    { root, query, replacement, ...options, paths, allFiles, excludePaths },
+    { query, replacement, ...options, paths, allFiles, excludePaths },
     ReplaceResultSchema,
   );
 }
@@ -190,15 +213,15 @@ export function authDeviceCancel(): Promise<void> {
 export function authSignOut(): Promise<AuthState> {
   return call("auth_sign_out", {}, AuthStateSchema);
 }
-export function gitIdentity(root: string): Promise<GitIdentity> {
-  return call("git_identity", { root }, GitIdentitySchema);
+export function gitIdentity(_root: string): Promise<GitIdentity> {
+  return call("git_identity", {}, GitIdentitySchema);
 }
-export function gitIdentitySetLocal(root: string, name: string, email: string): Promise<GitIdentity> {
-  return call("git_identity_set_local", { root, name, email }, GitIdentitySchema);
+export function gitIdentitySetLocal(_root: string, name: string, email: string): Promise<GitIdentity> {
+  return call("git_identity_set_local", { name, email }, GitIdentitySchema);
 }
 
-export function gitStatus(root: string): Promise<GitStatus> {
-  return call("git_status", { root }, GitStatusSchema);
+export function gitStatus(_root: string): Promise<GitStatus> {
+  return call("git_status", {}, GitStatusSchema);
 }
 
 /** Native folder picker. Resolves to null when the person cancels. */
@@ -215,15 +238,15 @@ export async function pickFolder(): Promise<string | null> {
 // --- Files that change shape -------------------------------------------
 
 export function renameEntry(
-  root: string,
+  _root: string,
   path: string,
   newName: string,
 ): Promise<SavedFile> {
-  return call("rename_entry", { root, path, newName }, SavedFileSchema);
+  return call("rename_entry", { path, newName }, SavedFileSchema);
 }
 
-export function deleteEntry(root: string, path: string): Promise<SavedFile> {
-  return call("delete_entry", { root, path }, SavedFileSchema);
+export function deleteEntry(_root: string, path: string): Promise<SavedFile> {
+  return call("delete_entry", { path }, SavedFileSchema);
 }
 
 // --- Terminal ------------------------------------------------------------
@@ -264,12 +287,12 @@ export function terminalClose(id: string): Promise<void> {
 
 // --- Run ------------------------------------------------------------------
 
-export function planRun(root: string, path: string): Promise<RunPlan> {
-  return call("plan_run", { root, path }, RunPlanSchema);
+export function planRun(_root: string, path: string): Promise<RunPlan> {
+  return call("plan_run", { path }, RunPlanSchema);
 }
 
-export function openInBrowser(root: string, path: string): Promise<SavedFile> {
-  return call("open_in_browser", { root, path }, SavedFileSchema);
+export function openInBrowser(_root: string, path: string): Promise<SavedFile> {
+  return call("open_in_browser", { path }, SavedFileSchema);
 }
 
 // --- Git writes -------------------------------------------------------------
@@ -277,74 +300,74 @@ export function openInBrowser(root: string, path: string): Promise<SavedFile> {
 // errors carrying git's own words. Velora shows both rather than
 // paraphrasing them into something vaguer.
 
-export function gitInit(root: string): Promise<GitOutput> {
-  return call("git_init", { root }, GitOutputSchema);
+export function gitInit(_root: string): Promise<GitOutput> {
+  return call("git_init", {}, GitOutputSchema);
 }
 
 export function gitStage(
-  root: string,
+  _root: string,
   paths: string[],
   all: boolean,
 ): Promise<GitOutput> {
-  return call("git_stage", { root, paths, all }, GitOutputSchema);
+  return call("git_stage", { paths, all }, GitOutputSchema);
 }
 
 export function gitUnstage(
-  root: string,
+  _root: string,
   paths: string[],
   all: boolean,
 ): Promise<GitOutput> {
-  return call("git_unstage", { root, paths, all }, GitOutputSchema);
+  return call("git_unstage", { paths, all }, GitOutputSchema);
 }
 
-export function gitDiscard(root: string, path: string): Promise<GitOutput> {
-  return call("git_discard", { root, path }, GitOutputSchema);
+export function gitDiscard(_root: string, path: string): Promise<GitOutput> {
+  return call("git_discard", { path }, GitOutputSchema);
 }
 
-export function gitCommit(root: string, message: string): Promise<GitOutput> {
-  return call("git_commit", { root, message }, GitOutputSchema);
+export function gitCommit(_root: string, message: string): Promise<GitOutput> {
+  return call("git_commit", { message }, GitOutputSchema);
 }
 
-export function gitBranchSwitch(root: string, name: string): Promise<GitOutput> {
-  return call("git_branch_switch", { root, name }, GitOutputSchema);
+export function gitBranchSwitch(_root: string, name: string): Promise<GitOutput> {
+  return call("git_branch_switch", { name }, GitOutputSchema);
 }
 
-export function gitBranchCreate(root: string, name: string): Promise<GitOutput> {
-  return call("git_branch_create", { root, name }, GitOutputSchema);
+export function gitBranchCreate(_root: string, name: string): Promise<GitOutput> {
+  return call("git_branch_create", { name }, GitOutputSchema);
 }
 
-export function gitPull(root: string): Promise<GitOutput> {
-  return call("git_pull", { root }, GitOutputSchema);
+export function gitPull(_root: string): Promise<GitOutput> {
+  return call("git_pull", {}, GitOutputSchema);
 }
 
-export function gitPush(root: string): Promise<GitOutput> {
-  return call("git_push", { root }, GitOutputSchema);
+export function gitPush(_root: string): Promise<GitOutput> {
+  return call("git_push", {}, GitOutputSchema);
 }
 
 export function gitDiff(
-  root: string,
+  _root: string,
   path: string,
   staged: boolean,
 ): Promise<GitDiff> {
-  return call("git_diff", { root, path, staged }, GitDiffSchema);
+  return call("git_diff", { path, staged }, GitDiffSchema);
 }
 
-export function gitFetch(root: string): Promise<GitOutput> { return call("git_fetch", { root }, GitOutputSchema); }
-export function gitPushForce(root: string): Promise<GitOutput> { return call("git_push_force", { root }, GitOutputSchema); }
-export function gitBranchDelete(root: string, name: string, force: boolean): Promise<GitOutput> { return call("git_branch_delete", { root, name, force }, GitOutputSchema); }
-export function gitMerge(root: string, branch: string): Promise<GitOutput> { return call("git_merge", { root, branch }, GitOutputSchema); }
-export function gitRebase(root: string, branch: string): Promise<GitOutput> { return call("git_rebase", { root, branch }, GitOutputSchema); }
-export function gitOperation(root: string, action: "continue" | "abort"): Promise<GitOutput> { return call("git_operation", { root, action }, GitOutputSchema); }
-export function gitStash(root: string, action: "push" | "pop" | "list", message = ""): Promise<GitOutput> { return call("git_stash", { root, action, message }, GitOutputSchema); }
-export function gitLog(root: string, limit = 30): Promise<GitCommitInfo[]> { return call("git_log", { root, limit }, z.array(GitCommitInfoSchema)); }
-export function gitRemoteAdd(root: string, name: string, url: string): Promise<GitOutput> { return call("git_remote_add", { root, name, url }, GitOutputSchema); }
-export function gitRemoteRemove(root: string, name: string): Promise<GitOutput> { return call("git_remote_remove", { root, name }, GitOutputSchema); }
-export function gitGithubUrl(root: string, path: string | null): Promise<string | null> { return call("git_github_url", { root, path }, z.string().nullable()); }
+export function gitFetch(_root: string): Promise<GitOutput> { return call("git_fetch", {}, GitOutputSchema); }
+export function gitPushForce(_root: string): Promise<GitOutput> { return call("git_push_force", {}, GitOutputSchema); }
+export function gitBranchDelete(_root: string, name: string, force: boolean): Promise<GitOutput> { return call("git_branch_delete", { name, force }, GitOutputSchema); }
+export function gitMerge(_root: string, branch: string): Promise<GitOutput> { return call("git_merge", { branch }, GitOutputSchema); }
+export function gitRebase(_root: string, branch: string): Promise<GitOutput> { return call("git_rebase", { branch }, GitOutputSchema); }
+export function gitOperation(_root: string, action: "continue" | "abort"): Promise<GitOutput> { return call("git_operation", { action }, GitOutputSchema); }
+export function gitStash(_root: string, action: "push" | "pop" | "list", message = ""): Promise<GitOutput> { return call("git_stash", { action, message }, GitOutputSchema); }
+export function gitLog(_root: string, limit = 30): Promise<GitCommitInfo[]> { return call("git_log", { limit }, z.array(GitCommitInfoSchema)); }
+export function gitRemoteAdd(_root: string, name: string, url: string): Promise<GitOutput> { return call("git_remote_add", { name, url }, GitOutputSchema); }
+export function gitRemoteRemove(_root: string, name: string): Promise<GitOutput> { return call("git_remote_remove", { name }, GitOutputSchema); }
+export function gitGithubUrl(_root: string, path: string | null): Promise<string | null> { return call("git_github_url", { path }, z.string().nullable()); }
 
 // --- Preview server & external links ---------------------------------------
 
-export function previewServerStart(root: string): Promise<PreviewServer> {
-  return call("preview_server_start", { root }, PreviewServerSchema);
+export function previewServerStart(_root: string): Promise<PreviewServer> {
+  return call("preview_server_start", {}, PreviewServerSchema);
 }
 
 export function previewServerStop(): Promise<void> {
@@ -357,8 +380,8 @@ export function previewServerLogs(since: number): Promise<PreviewRequestLog[]> {
   return call("preview_server_logs", { since }, z.array(PreviewRequestLogSchema).max(200));
 }
 
-export function watchFiles(root: string, paths: string[]): Promise<void> {
-  return callVoid("watch_files", { root, paths });
+export function watchFiles(_root: string, paths: string[]): Promise<void> {
+  return callVoid("watch_files", { paths });
 }
 export function watchStop(): Promise<void> {
   return callVoid("watch_stop", {});
@@ -366,4 +389,16 @@ export function watchStop(): Promise<void> {
 
 export function openExternalUrl(url: string): Promise<void> {
   return callVoid("open_external_url", { url });
+}
+
+export function listExtensions(): Promise<ExtensionInfo[]> {
+  return call("list_extensions", {}, z.array(ExtensionInfoSchema));
+}
+export function openExtensionsFolder(): Promise<string> {
+  return call("open_extensions_folder", {}, z.string());
+}
+
+/** Uninstall a user extension folder (Recycle Bin, in Rust). */
+export function uninstallExtension(folder: string): Promise<void> {
+  return callVoid("uninstall_extension", { folder });
 }

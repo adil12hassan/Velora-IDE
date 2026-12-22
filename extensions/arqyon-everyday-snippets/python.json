@@ -1,0 +1,5 @@
+[
+  { "prefix": "def", "label": "def", "body": "def ${1:name}(${2:args}):\n    $0", "description": "Function" },
+  { "prefix": "ifmain", "label": "if __name__", "body": "if __name__ == \"__main__\":\n    $0", "description": "Main guard" },
+  { "prefix": "pr", "label": "print", "body": "print($1)", "description": "Print a value" }
+]

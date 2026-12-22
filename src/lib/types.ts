@@ -1,4 +1,4 @@
-﻿import { z } from "zod";
+import { z } from "zod";
 
 /**
  * Every value that crosses a boundary - Rust IPC responses, persisted
@@ -13,6 +13,11 @@ export interface FileNode {
   path: string;
   kind: "file" | "directory";
   children: FileNode[];
+  /** Gitignored or heavy (node_modules and friends): shown dimmed in
+   * the tree, skipped by search, replace and the palette. */
+  ignored: boolean;
+  /** Directory not scanned yet; expanding loads one level. */
+  lazy: boolean;
 }
 
 export const FileNodeSchema: z.ZodType<FileNode> = z.lazy(() =>
@@ -21,6 +26,8 @@ export const FileNodeSchema: z.ZodType<FileNode> = z.lazy(() =>
     path: z.string(),
     kind: z.enum(["file", "directory"]),
     children: z.array(FileNodeSchema),
+    ignored: z.boolean(),
+    lazy: z.boolean(),
   }),
 );
 
@@ -236,6 +243,9 @@ export const SettingsSchema = z.object({
   customText: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#f4f4f4"),
   customSurface: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#292929"),
   fontSize: z.number().min(11).max(22).default(14),
+  codeFont: z.string().max(64).default("jetbrains-mono"),
+  customCodeFont: z.string().max(80).default(""),
+  fontLigatures: z.boolean().default(true),
   uiZoom: z.number().int().min(70).max(150).default(100),
   wordWrap: z.boolean().default(false),
   minimap: z.boolean().default(false),
@@ -254,6 +264,16 @@ export const SettingsSchema = z.object({
   markdownSyncPreviewToEditor: z.boolean().default(true),
   markdownCursorMarker: z.boolean().default(true),
   previewRefresh: z.enum(["onSave", "never"]).default("onSave"),
+  disabledExtensions: z.array(z.string()).default([]),
+  /** Built-in official extensions the person uninstalled. They move
+   * to Available and can be installed again; their files ship with
+   * the app, so nothing is deleted from disk. */
+  uninstalledExtensions: z.array(z.string()).default([]),
+  extensionTheme: z.object({
+    id: z.string(), label: z.string(),
+    accent: z.string(), background: z.string(), text: z.string(), surface: z.string(),
+    editor: z.record(z.string(), z.string()).default({}),
+  }).nullable().default(null),
   previewRequestLogs: z.boolean().default(false),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
@@ -268,6 +288,47 @@ export const RecentProjectSchema = z.object({
 export type RecentProject = z.infer<typeof RecentProjectSchema>;
 
 export const RecentProjectsSchema = z.array(RecentProjectSchema);
+
+/**
+ * The last studio session. Paths here are only a reminder of where the
+ * person left off: on launch the project still goes through Rust's
+ * open_workspace validation, and every restored file is read through
+ * the same checked commands as a file opened by hand.
+ */
+// "scratch" stays in this enum only so sessions saved before 0.3.3
+// still parse; those entries are filtered out on restore.
+export const SessionDocumentSchema = z.object({
+  path: z.string().min(1).max(4096),
+  source: z.enum(["disk", "scratch"]),
+  kind: z.enum(["text", "image"]).default("text"),
+});
+export type SessionDocument = z.infer<typeof SessionDocumentSchema>;
+
+export const SessionViewStateSchema = z.object({
+  line: z.number().int().min(1).max(10_000_000),
+  column: z.number().int().min(1).max(1_000_000),
+  scrollTop: z.number().min(0).max(100_000_000),
+});
+export type SessionViewState = z.infer<typeof SessionViewStateSchema>;
+
+const PreviewModeSchema = z.enum(["source", "split", "preview"]);
+
+export const SessionStateSchema = z.object({
+  version: z.literal(1).default(1),
+  projectPath: z.string().min(1).max(4096).nullable().default(null),
+  documents: z.array(SessionDocumentSchema).max(100).default([]),
+  activePath: z.string().min(1).max(4096).nullable().default(null),
+  sideView: z.enum(["project", "search", "git", "extensions", "upcoming"]).default("project"),
+  sidebarOpen: z.boolean().default(true),
+  panelOpen: z.boolean().default(false),
+  panelTab: z.enum(["terminal", "output"]).default("terminal"),
+  viewStates: z.record(z.string().max(4096), SessionViewStateSchema).default({}),
+  markdownModes: z.record(z.string().max(4096), PreviewModeSchema).default({}),
+  svgModes: z.record(z.string().max(4096), PreviewModeSchema).default({}),
+  licenseModes: z.record(z.string().max(4096), PreviewModeSchema).default({}),
+});
+export type SessionState = z.infer<typeof SessionStateSchema>;
+export const DEFAULT_SESSION: SessionState = SessionStateSchema.parse({});
 export const DevAddressSchema = z.string().max(2048).url().refine((value) => /^https?:\/\//i.test(value), "Address must use HTTP or HTTPS.");
 
 // --- In-memory UI shapes ---------------------------------------------
@@ -280,10 +341,10 @@ export const DevAddressSchema = z.string().max(2048).url().refine((value) => /^h
  * is exactly the pace React state should move at.
  */
 export interface OpenDocument {
-  /** Absolute disk path, or a velora:// id for the scratch note. */
+  /** Absolute disk path. */
   path: string;
   name: string;
-  source: "disk" | "scratch";
+  source: "disk";
   dirty: boolean;
   language: string;
   size: number;
@@ -297,6 +358,9 @@ export interface OpenDocument {
   imageHeight?: number;
   saveState?: "conflict" | "missing";
   recoveryPath?: string;
+  /** False for a restored inactive tab whose contents are not read yet. */
+  loaded?: boolean;
+  loadError?: string;
 }
 
 export type LogKind = "info" | "success" | "warn" | "error";
@@ -308,7 +372,7 @@ export interface LogEntry {
   message: string;
 }
 
-export type SideView = "project" | "search" | "git";
+export type SideView = "project" | "search" | "git" | "extensions" | "upcoming";
 
 export const PreviewServerSchema = z.object({
   baseUrl: z.string(),
@@ -323,3 +387,37 @@ export const PreviewRequestLogSchema = z.object({
   status: z.number().int().min(100).max(599),
 });
 export type PreviewRequestLog = z.infer<typeof PreviewRequestLogSchema>;
+
+// --- Extensions -------------------------------------------------------
+export const ExtensionInfoSchema = z.object({
+  id: z.string().nullable(),
+  name: z.string(),
+  publisher: z.string().nullable(),
+  version: z.string().nullable(),
+  description: z.string(),
+  source: z.enum(["builtin", "user"]),
+  official: z.boolean(),
+  folder: z.string(),
+  permissions: z.array(z.string()),
+  themes: z.array(z.object({
+    id: z.string(), label: z.string(),
+    colors: z.object({
+      accent: z.string(), background: z.string(), text: z.string(), surface: z.string(),
+      editor: z.record(z.string(), z.string()).default({}),
+    }),
+  })),
+  snippets: z.array(z.object({
+    language: z.string(),
+    items: z.array(z.object({
+      prefix: z.string(), label: z.string().nullable().default(null),
+      body: z.string(), description: z.string().nullable().default(null),
+    })),
+  })),
+  languages: z.array(z.object({ id: z.string(), extensions: z.array(z.string()) })),
+  fonts: z.array(z.object({
+    id: z.string(), label: z.string(), family: z.string(),
+    note: z.string().default(""), ligatures: z.boolean().default(false),
+  })).default([]),
+  error: z.string().nullable(),
+});
+export type ExtensionInfo = z.infer<typeof ExtensionInfoSchema>;

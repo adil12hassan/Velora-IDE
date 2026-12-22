@@ -310,8 +310,18 @@ export default function BrowserCard({
             ref={frameRef}
             src={cacheBust ? `${current}${current.includes("?") ? "&" : "?"}velora_reload=${cacheBust}` : current}
             title={label ?? current}
+            // Security review (0.3.3): framed pages are always cross-origin
+            // to Velora itself, so they get no Tauri IPC bridge (Tauri
+            // injects it into the main frame only) and cannot reach this
+            // document. allow-same-origin only lets a page keep its own
+            // origin and storage, which local dev servers need; it cannot
+            // turn into Velora's origin. No top-navigation, no popups.
+            // Clipboard read is deliberately not granted: a page must
+            // never read what the person copied elsewhere. Write stays,
+            // so copy buttons inside a dev page still work.
             sandbox="allow-scripts allow-same-origin allow-forms allow-modals"
-            allow="clipboard-read; clipboard-write"
+            allow="clipboard-write"
+            referrerPolicy="no-referrer"
             onLoad={onFrameLoad}
             className="h-full w-full border-0 bg-white"
           />
