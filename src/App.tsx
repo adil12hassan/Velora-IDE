@@ -2168,14 +2168,24 @@ export default function App() {
                 if (event.button !== 0) return;
                 event.preventDefault();
                 const startX = event.clientX;
-                const startWidth = sidebarRef.current?.getBoundingClientRect().width ?? settingsRef.current.sidebarWidth;
-                let width = startWidth;
+                // UI zoom scales getBoundingClientRect and clientX, but
+                // style.width is written in unzoomed CSS pixels. Mixing
+                // the two made the sidebar jump backward or forward on
+                // the first move whenever zoom was not 100%, so convert
+                // both back to CSS pixels before doing the drag maths.
+                const zoom = settingsRef.current.uiZoom / 100;
+                const startWidth =
+                  (sidebarRef.current?.getBoundingClientRect().width ??
+                    settingsRef.current.sidebarWidth * zoom) / zoom;
+                let width = Math.round(startWidth);
+                let moved = false;
                 let frame = 0;
                 document.body.style.cursor = "col-resize";
                 document.body.style.userSelect = "none";
                 const move = (moveEvent: PointerEvent) => {
+                  moved = true;
                   const max = Math.min(520, Math.floor(window.innerWidth * 0.45));
-                  width = Math.round(Math.min(max, Math.max(220, startWidth + moveEvent.clientX - startX)));
+                  width = Math.round(Math.min(max, Math.max(220, startWidth + (moveEvent.clientX - startX) / zoom)));
                   if (frame) return;
                   frame = requestAnimationFrame(() => {
                     frame = 0;
@@ -2189,7 +2199,7 @@ export default function App() {
                   if (frame) cancelAnimationFrame(frame);
                   document.body.style.cursor = "";
                   document.body.style.userSelect = "";
-                  if (commit) {
+                  if (commit && moved) {
                     if (sidebarRef.current) sidebarRef.current.style.width = `${width}px`;
                     setSettings((prev) => (prev.sidebarWidth === width ? prev : { ...prev, sidebarWidth: width }));
                   } else if (sidebarRef.current) {
