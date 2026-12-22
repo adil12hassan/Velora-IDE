@@ -14,6 +14,16 @@ of square tabs, and no thin status bar.
 | Dock | Panels and preferences, centred at the bottom, with a light under whatever is open. Quiet capsules on either side carry core status and cursor position. |
 | Bottom panel | Terminal and Output as tabs in one sheet. **Ctrl+J** shows and hides it. See [Terminal and output](terminal.md). |
 
+## The file tree
+
+Everything in the project shows, including `node_modules`, other
+gitignored folders, and binary files. Ignored entries are dimmed so
+your own files stand out, and heavy folders load one level at a time
+when expanded - opening a project never scans your dependencies.
+Search, replace and **Ctrl+P** still skip ignored files. A binary file
+can be seen and selected; opening it gets a plain refusal instead of
+garbage text, and images open in the viewer as usual.
+
 ## Sidebar
 
 Drag the grip in the gap beside the project card to resize it, between

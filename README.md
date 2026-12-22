@@ -59,10 +59,14 @@ into every app icon from there.
 Everything in this list is real. Anything that isn't built yet is labelled
 *coming* in the interface rather than drawn as if it works.
 
-- **Open a project** with the native folder picker. The Rust core scans it,
-  skipping `node_modules`, `.git`, `target`, `dist` and friends, and honouring
-  your root `.gitignore`. Scans are bounded, and if a project is large enough
-  to hit a limit, Velora says the tree is partial.
+- **Open a project** with the native folder picker. The tree shows
+  everything, `node_modules` and binary files included. Gitignored and
+  heavy folders (`node_modules`, `.git`, `target`, `dist` and friends) are
+  shown dimmed and load one level at a time when expanded, so opening a
+  project never means scanning your dependencies. Search, replace and the
+  file palette still skip ignored files, which is what `.gitignore` is
+  for. Scans are bounded, and if a project is large enough to hit a
+  limit, Velora says the tree is partial.
 - **Edit and save real files.** Monaco with language detection for TypeScript,
   JavaScript, Rust, Python, Go, Java, Kotlin, Swift, C, C++, C#, PHP, HTML,
   CSS, Markdown, JSON, TOML, YAML, SQL, PowerShell, Dockerfiles and more.

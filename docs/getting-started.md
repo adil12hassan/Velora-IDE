@@ -31,9 +31,12 @@ Velora, and opening a project folder. There is no account and no telemetry.
 ## Opening a project
 
 Press **Ctrl+O** or use the command island (**Ctrl+K**) and choose
-*Open a project*. Pick a folder; the Rust core scans it, respecting
-`.gitignore`, and the project card shows the tree, project search, and Git
-in one glass card.
+*Open a project*. Pick a folder; the Rust core scans it and the project
+card shows the tree, project search, and Git in one glass card. The tree
+shows everything in the folder, including `node_modules` and binary
+files. Gitignored and heavy folders are dimmed and load one level at a
+time when you expand them, so opening stays fast. Project search,
+replace and the file palette still skip ignored files.
 
 ## Session restore
 

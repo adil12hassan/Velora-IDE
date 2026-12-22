@@ -11,6 +11,15 @@ development releases as well as the original release history.
 
 ### Added
 
+- The file tree shows everything: `node_modules`, gitignored folders
+  and binary files included. Ignored entries are dimmed, heavy folders
+  load one level at a time when expanded so project open stays fast,
+  and search, replace and the file palette keep skipping ignored
+  files. Binary files refuse plainly when opened; images still open
+  in the viewer.
+- `npm run tauri dev` now installs new packages by itself after a
+  pull that added dependencies, instead of failing at launch with a
+  module resolve error.
 - Code font picker: ten bundled free fonts (JetBrains Mono, Fira
   Code, Cascadia Code, Monaspace Neon, Geist Mono, Hack, IBM Plex
   Mono, Source Code Pro, Iosevka, Victor Mono) with live previews in
