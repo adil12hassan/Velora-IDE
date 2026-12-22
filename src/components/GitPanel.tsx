@@ -116,11 +116,18 @@ export function GitPanel({
   const [device, setDevice] = useState<DeviceStart | null>(null);
   const [identity, setIdentity] = useState<GitIdentity | null>(null);
 
-  useEffect(() => {
-    let live = true;
-    void authState().then((state) => { if (live) setAuth(state); }).catch(() => undefined);
-    return () => { live = false; };
-  }, []);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const refreshAuth = () => {
+    void authState()
+      .then((state) => { setAuth(state); setAuthError(null); })
+      .catch((cause: unknown) => {
+        // Never leave the card on "Checking…" forever: show the
+        // signed-out card with the real error and a way to retry.
+        setAuth((current) => current ?? { configured: true, signedIn: false, profile: null, source: null, ghAvailable: false });
+        setAuthError(describeError(cause));
+      });
+  };
+  useEffect(refreshAuth, []);
 
   useEffect(() => {
     if (!status?.isRepository) { setIdentity(null); return; }
@@ -131,16 +138,26 @@ export function GitPanel({
 
   const signedIn = auth?.signedIn ?? false;
 
+  const signInCancelled = useRef(false);
   const startSignIn = async () => {
     if (busy) return;
+    signInCancelled.current = false;
     setBusy("sign-in");
     try {
       const started = await authDeviceStart();
       setDevice(started);
       await openExternalUrl(started.verificationUri).catch(() => undefined);
       let interval = started.interval;
+      const deadline = Date.now() + started.expiresIn * 1000;
       for (;;) {
+        if (signInCancelled.current) break;
+        if (Date.now() > deadline) {
+          setDevice(null);
+          setNote({ kind: "error", text: "That sign-in code expired before it was approved. Start again and enter the new code within 15 minutes." });
+          break;
+        }
         await new Promise((resolve) => setTimeout(resolve, interval * 1000));
+        if (signInCancelled.current) break;
         const poll = await authDevicePoll();
         interval = poll.interval;
         if (poll.status === "authorized") {
@@ -171,6 +188,7 @@ export function GitPanel({
   };
 
   const cancelSignIn = () => {
+    signInCancelled.current = true;
     void authDeviceCancel().catch(() => undefined);
     setDevice(null);
     setBusy(null);
@@ -250,7 +268,7 @@ export function GitPanel({
         </p>
         {note && <NoteBox note={note} onDismiss={() => setNote(null)} />}
         <div className="mx-auto mt-5 max-w-[300px] text-left">
-          <AuthCard auth={auth} device={device} busy={busy} onSignIn={() => void startSignIn()} onCancel={cancelSignIn} onSignOut={() => void signOut()} />
+          <AuthCard auth={auth} device={device} busy={busy} onSignIn={() => void startSignIn()} onCancel={cancelSignIn} onSignOut={() => void signOut()} authError={authError} onRetryAuth={refreshAuth} />
         </div>
         <div className="mt-5 flex flex-col items-center gap-2">
           <button
@@ -453,7 +471,7 @@ export function GitPanel({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="relative px-3.5 pb-3">
-        <AuthCard auth={auth} device={device} busy={busy} onSignIn={() => void startSignIn()} onCancel={cancelSignIn} onSignOut={() => void signOut()} />
+        <AuthCard auth={auth} device={device} busy={busy} onSignIn={() => void startSignIn()} onCancel={cancelSignIn} onSignOut={() => void signOut()} authError={authError} onRetryAuth={refreshAuth} />
         <div className="mt-2.5 rounded-3xl border border-line bg-glass-soft p-4">
           <div className="flex items-center gap-2.5">
             <span
@@ -871,6 +889,8 @@ function AuthCard({
   onSignIn,
   onCancel,
   onSignOut,
+  authError,
+  onRetryAuth,
 }: {
   auth: AuthState | null;
   device: DeviceStart | null;
@@ -878,6 +898,8 @@ function AuthCard({
   onSignIn: () => void;
   onCancel: () => void;
   onSignOut: () => void;
+  authError: string | null;
+  onRetryAuth: () => void;
 }) {
   if (!auth) {
     return (
@@ -920,6 +942,14 @@ function AuthCard({
         your password never touches the app, and the token lives in your
         operating system's credential store.
       </p>
+      {authError && !device ? (
+        <div className="mt-2.5 rounded-2xl border border-dashed border-line px-3.5 py-2.5 text-[11.5px] leading-relaxed text-ink3">
+          <p>Velora could not check the sign-in: {authError}</p>
+          <button type="button" className="btn-quiet mt-2 !px-3.5 !py-[6px] !text-[11.5px]" onClick={onRetryAuth}>
+            Try again
+          </button>
+        </div>
+      ) : null}
       {device ? (
         <div className="mt-3 text-center">
           <p className="text-[11.5px] text-ink3">Enter this code at github.com/login/device:</p>

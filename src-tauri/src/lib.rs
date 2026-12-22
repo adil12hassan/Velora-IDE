@@ -182,29 +182,46 @@ async fn search_workspace(
 // GitHub sign-in
 // ---------------------------------------------------------------------------
 
+// Auth does blocking work: a blocking HTTP client, the credential
+// store, and a `gh` subprocess. Running that inside Tauri's async
+// runtime stalls it (reqwest's blocking client cannot live there),
+// which left the sign-in card loading forever. Every auth command
+// therefore runs on a blocking thread.
 #[tauri::command]
-async fn auth_state(auth: State<'_, Auth>) -> Result<AuthState, String> {
-    Ok(auth.state())
+async fn auth_state(auth: State<'_, std::sync::Arc<Auth>>) -> Result<AuthState, String> {
+    let auth = auth.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || auth.state())
+        .await
+        .map_err(|_| "Velora could not check the GitHub sign-in. Try again.".to_string())
 }
 
 #[tauri::command]
-async fn auth_device_start(auth: State<'_, Auth>) -> Result<DeviceStart, String> {
-    auth.device_start()
+async fn auth_device_start(auth: State<'_, std::sync::Arc<Auth>>) -> Result<DeviceStart, String> {
+    let auth = auth.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || auth.device_start())
+        .await
+        .map_err(|_| "Velora could not start GitHub sign-in. Try again.".to_string())?
 }
 
 #[tauri::command]
-async fn auth_device_poll(auth: State<'_, Auth>) -> Result<DevicePoll, String> {
-    auth.device_poll()
+async fn auth_device_poll(auth: State<'_, std::sync::Arc<Auth>>) -> Result<DevicePoll, String> {
+    let auth = auth.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || auth.device_poll())
+        .await
+        .map_err(|_| "Velora lost track of the sign-in. Start again.".to_string())?
 }
 
 #[tauri::command]
-fn auth_device_cancel(auth: State<'_, Auth>) {
+fn auth_device_cancel(auth: State<'_, std::sync::Arc<Auth>>) {
     auth.device_cancel();
 }
 
 #[tauri::command]
-async fn auth_sign_out(auth: State<'_, Auth>) -> Result<AuthState, String> {
-    auth.sign_out()
+async fn auth_sign_out(auth: State<'_, std::sync::Arc<Auth>>) -> Result<AuthState, String> {
+    let auth = auth.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || auth.sign_out())
+        .await
+        .map_err(|_| "Velora could not sign out. Try again.".to_string())?
 }
 
 // ---------------------------------------------------------------------------
@@ -245,7 +262,7 @@ async fn git_discard(root: String, path: String) -> Result<GitOutput, String> {
 async fn git_commit(
     root: String,
     message: String,
-    auth: State<'_, Auth>,
+    auth: State<'_, std::sync::Arc<Auth>>,
 ) -> Result<GitOutput, String> {
     auth.require_signed_in("commit")?;
     git::git_commit(&root, &message)
@@ -262,13 +279,19 @@ async fn git_branch_create(root: String, name: String) -> Result<GitOutput, Stri
 }
 
 #[tauri::command]
-async fn git_pull(root: String, auth: State<'_, Auth>) -> Result<GitOutput, String> {
+async fn git_pull(
+    root: String,
+    auth: State<'_, std::sync::Arc<Auth>>,
+) -> Result<GitOutput, String> {
     auth.require_signed_in("pull")?;
     git::git_pull(&root)
 }
 
 #[tauri::command]
-async fn git_push(root: String, auth: State<'_, Auth>) -> Result<GitOutput, String> {
+async fn git_push(
+    root: String,
+    auth: State<'_, std::sync::Arc<Auth>>,
+) -> Result<GitOutput, String> {
     auth.require_signed_in("push")?;
     git::git_push(&root)
 }
@@ -279,12 +302,18 @@ async fn git_diff(root: String, path: String, staged: bool) -> Result<GitDiff, S
 }
 
 #[tauri::command]
-async fn git_fetch(root: String, auth: State<'_, Auth>) -> Result<GitOutput, String> {
+async fn git_fetch(
+    root: String,
+    auth: State<'_, std::sync::Arc<Auth>>,
+) -> Result<GitOutput, String> {
     auth.require_signed_in("fetch")?;
     git::git_fetch(&root)
 }
 #[tauri::command]
-async fn git_push_force(root: String, auth: State<'_, Auth>) -> Result<GitOutput, String> {
+async fn git_push_force(
+    root: String,
+    auth: State<'_, std::sync::Arc<Auth>>,
+) -> Result<GitOutput, String> {
     auth.require_signed_in("force-push")?;
     git::git_push_force(&root)
 }
@@ -296,7 +325,7 @@ async fn git_branch_delete(root: String, name: String, force: bool) -> Result<Gi
 async fn git_merge(
     root: String,
     branch: String,
-    auth: State<'_, Auth>,
+    auth: State<'_, std::sync::Arc<Auth>>,
 ) -> Result<GitOutput, String> {
     auth.require_signed_in("merge")?;
     git::git_merge(&root, &branch)
@@ -305,7 +334,7 @@ async fn git_merge(
 async fn git_rebase(
     root: String,
     branch: String,
-    auth: State<'_, Auth>,
+    auth: State<'_, std::sync::Arc<Auth>>,
 ) -> Result<GitOutput, String> {
     auth.require_signed_in("rebase")?;
     git::git_rebase(&root, &branch)
@@ -314,7 +343,7 @@ async fn git_rebase(
 async fn git_operation(
     root: String,
     action: String,
-    auth: State<'_, Auth>,
+    auth: State<'_, std::sync::Arc<Auth>>,
 ) -> Result<GitOutput, String> {
     if action == "continue" {
         auth.require_signed_in("continue this operation")?;
@@ -334,7 +363,7 @@ async fn git_remote_add(
     root: String,
     name: String,
     url: String,
-    auth: State<'_, Auth>,
+    auth: State<'_, std::sync::Arc<Auth>>,
 ) -> Result<GitOutput, String> {
     auth.require_signed_in("change remotes")?;
     git::git_remote_add(&root, &name, &url)
@@ -343,7 +372,7 @@ async fn git_remote_add(
 async fn git_remote_remove(
     root: String,
     name: String,
-    auth: State<'_, Auth>,
+    auth: State<'_, std::sync::Arc<Auth>>,
 ) -> Result<GitOutput, String> {
     auth.require_signed_in("change remotes")?;
     git::git_remote_remove(&root, &name)
@@ -502,7 +531,7 @@ pub fn run() {
         // general filesystem plugin, because every disk operation should
         // go through the checked commands above.
         .plugin(tauri_plugin_dialog::init())
-        .manage(Auth::default())
+        .manage(std::sync::Arc::new(Auth::default()))
         .manage(Terminals::default())
         .manage(Preview::default())
         .manage(Watcher::default())

@@ -163,7 +163,8 @@ impl TokenStore for KeyringStore {
 fn http() -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
         .user_agent(USER_AGENT)
-        .timeout(Duration::from_secs(20))
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(15))
         .build()
         .map_err(|error| format!("Velora could not start its GitHub connection: {error}"))
 }
@@ -263,35 +264,77 @@ fn classify_poll(response: &TokenResponse) -> PollOutcome {
     }
 }
 
+/// What GitHub's refusal to start device flow means, in plain words.
+/// Kept separate from HTTP so it is testable. The common case is the
+/// OAuth App existing but Device Flow not being enabled on it.
+fn device_start_error(status: u16, body: Option<&TokenResponse>) -> String {
+    match body.and_then(|b| b.error.as_deref()) {
+        Some("device_flow_disabled") => "GitHub refused the sign-in code because Device Flow is not enabled on Velora's OAuth App. On GitHub: Settings, Developer settings, OAuth Apps, Velora, tick Enable Device Flow, then try again.".to_string(),
+        Some("incorrect_client_credentials") | Some("invalid_client") => "GitHub does not recognise Velora's OAuth App client ID. Check GITHUB_CLIENT_ID in src-tauri/src/auth.rs matches the Client ID on GitHub.".to_string(),
+        Some(other) => body
+            .and_then(|b| b.error_description.clone())
+            .unwrap_or_else(|| format!("GitHub refused the sign-in code ({other}).")),
+        None => format!(
+            "GitHub answered {status} when Velora asked for a sign-in code. Check the OAuth App has Device Flow enabled, then try again."
+        ),
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The GitHub CLI, when it is already signed in
 // ---------------------------------------------------------------------------
 
-fn run_gh(args: &[&str]) -> Option<String> {
+/// Run `gh` with a hard deadline. `gh api user` talks to the network
+/// and can stall on a credential prompt; without a timeout that one
+/// subprocess kept the whole sign-in card on "Checking…" forever.
+fn run_gh(args: &[&str], deadline: Duration) -> Option<String> {
     let mut command = Command::new("gh");
     command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        .stderr(Stdio::null())
+        .env("GH_PROMPT_DISABLED", "1")
+        .env("GIT_TERMINAL_PROMPT", "0");
     hide_console(&mut command);
-    let output = command.output().ok()?;
-    if !output.status.success() {
-        return None;
+    let mut child = command.spawn().ok()?;
+    let started = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                if !status.success() {
+                    return None;
+                }
+                let mut out = String::new();
+                if let Some(mut stdout) = child.stdout.take() {
+                    use std::io::Read;
+                    let _ = stdout.read_to_string(&mut out);
+                }
+                return Some(out);
+            }
+            Ok(None) => {
+                if started.elapsed() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(_) => return None,
+        }
     }
-    Some(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 fn gh_profile() -> Option<GithubProfile> {
     // `gh api user` uses gh's own token; Velora only ever sees the
     // public profile it prints.
-    let raw = run_gh(&["api", "user"])?;
+    let raw = run_gh(&["api", "user"], Duration::from_secs(6))?;
     let parsed: ProfileResponse = serde_json::from_str(&raw).ok()?;
     Some(parsed.into())
 }
 
 fn gh_available() -> bool {
-    run_gh(&["--version"]).is_some()
+    run_gh(&["--version"], Duration::from_secs(3)).is_some()
 }
 
 // ---------------------------------------------------------------------------
@@ -387,10 +430,9 @@ impl Auth {
             .send()
             .map_err(|error| format!("Velora could not reach GitHub: {error}"))?;
         if !response.status().is_success() {
-            return Err(format!(
-                "GitHub answered {} when Velora asked for a sign-in code. Check the OAuth App has device flow enabled.",
-                response.status()
-            ));
+            let status = response.status();
+            let body: Option<TokenResponse> = response.json().ok();
+            return Err(device_start_error(status.as_u16(), body.as_ref()));
         }
         let raw: DeviceCodeResponse = response
             .json()
@@ -559,6 +601,23 @@ mod tests {
             classify_poll(&token_response(Some(""), None)),
             PollOutcome::Failed(_)
         ));
+    }
+
+    #[test]
+    fn device_start_errors_are_named_honestly() {
+        let disabled = TokenResponse {
+            access_token: None,
+            error: Some("device_flow_disabled".to_string()),
+            error_description: None,
+        };
+        assert!(device_start_error(400, Some(&disabled)).contains("Enable Device Flow"));
+        let bad_client = TokenResponse {
+            access_token: None,
+            error: Some("incorrect_client_credentials".to_string()),
+            error_description: None,
+        };
+        assert!(device_start_error(401, Some(&bad_client)).contains("client ID"));
+        assert!(device_start_error(404, None).contains("404"));
     }
 
     #[test]
