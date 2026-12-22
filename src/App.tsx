@@ -61,6 +61,7 @@ import {
   previewServerReload,
   previewServerLogs,
   readFile,
+  readImage,
   renameEntry,
   statFiles,
   writeFile,
@@ -81,6 +82,7 @@ import {
   dotColour,
   extensionOf,
   flattenFiles,
+  isImageFile,
   isInside,
   joinPath,
   languageFor,
@@ -115,6 +117,7 @@ import { runSaveParticipants } from "./lib/save-participants";
 import { FileTree } from "./components/FileTree";
 import { GitPanel } from "./components/GitPanel";
 import { Inspector } from "./components/Inspector";
+import { ImagePane } from "./components/ImagePane";
 import { VeloraMark, Wordmark } from "./components/Logo";
 import {
   ConfirmSheet,
@@ -604,6 +607,11 @@ export default function App() {
           if (doc.saveState !== "conflict") notify("info", `${doc.name} changed on disk. Save it to compare before overwriting.`);
           continue;
         }
+        if (doc.kind === "image") {
+          const image = await readImage(currentWorkspace.path, doc.path);
+          setDocuments((items) => items.map((item) => item.path === doc.path ? { ...item, size: image.size, modifiedMs: image.modifiedMs, imageDataUrl: image.dataUrl, imageMime: image.mime, saveState: undefined } : item));
+          continue;
+        }
         const fresh = await readFile(currentWorkspace.path, doc.path);
         setDocumentText(doc.path, fresh.content);
         if (editorRef.current && activePath === doc.path) {
@@ -740,6 +748,20 @@ export default function App() {
       }
       if (!workspace) return;
       try {
+        if (isImageFile(baseName(path))) {
+          const image = await readImage(workspace.path, path);
+          setDocuments((current) =>
+            current.some((doc) => doc.path === path)
+              ? current
+              : [...current, {
+                  path, name: baseName(path), source: "disk" as const, dirty: false,
+                  language: "image", size: image.size, modifiedMs: image.modifiedMs,
+                  kind: "image" as const, imageDataUrl: image.dataUrl, imageMime: image.mime,
+                }],
+          );
+          setActivePath(path);
+          return;
+        }
         const file = await readFile(workspace.path, path);
         const name = baseName(path);
         setDocumentText(path, file.content);
@@ -2032,7 +2054,9 @@ export default function App() {
                   </>
                 )}
                 <span className="ml-auto flex flex-none items-center gap-2.5">
-                  {active.dirty ? (
+                  {active.kind === "image" ? (
+                    <span>Image · read-only</span>
+                  ) : active.dirty ? (
                     <span style={{ color: "var(--amber)" }}>Unsaved changes</span>
                   ) : (
                     <span>Saved</span>
@@ -2095,7 +2119,7 @@ export default function App() {
                       </button>
                     </>
                   )}
-                  {active.source === "disk" && !isMarkdown && !isHtml && !diffView && (
+                  {active.source === "disk" && active.kind !== "image" && !isMarkdown && !isHtml && !diffView && (
                     <button
                       type="button"
                       className="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-[620] text-ink transition-transform duration-150 hover:-translate-y-px"
@@ -2166,7 +2190,7 @@ export default function App() {
                     className="min-w-0 flex-1"
                     style={{
                       display:
-                        diffView || (showingMarkdown && markdownMode === "preview")
+                        diffView || active.kind === "image" || (showingMarkdown && markdownMode === "preview")
                           ? "none"
                           : undefined,
                     }}
@@ -2188,6 +2212,19 @@ export default function App() {
                         }}
                       />
                     </Suspense>
+                  </div>
+                )}
+
+                {active?.kind === "image" && !diffView && (
+                  <div className="min-w-0 flex-1">
+                    <ImagePane
+                      document={active}
+                      onDimensions={(path, width, height) =>
+                        setDocuments((items) => items.map((item) =>
+                          item.path === path && (item.imageWidth !== width || item.imageHeight !== height)
+                            ? { ...item, imageWidth: width, imageHeight: height } : item))
+                      }
+                    />
                   </div>
                 )}
 

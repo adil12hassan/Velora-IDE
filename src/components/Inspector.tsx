@@ -74,7 +74,7 @@ export function Inspector({ document: doc, root, onJump }: InspectorProps) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="px-5 pt-5 pb-4">
-        <p className="eyebrow">Now editing</p>
+        <p className="eyebrow">{doc.kind === "image" ? "Now viewing" : "Now editing"}</p>
         <div className="mt-2.5 flex items-start gap-2.5">
           <span
             aria-hidden
@@ -97,16 +97,24 @@ export function Inspector({ document: doc, root, onJump }: InspectorProps) {
 
         <div className="mt-4 flex flex-wrap gap-1.5">
           <Chip>{languageLabel(doc.language, doc.name)}</Chip>
-          <Chip>{formatBytes(new Blob([content]).size)}</Chip>
+          <Chip>{formatBytes(doc.kind === "image" ? doc.size : new Blob([content]).size)}</Chip>
           <Chip tone={dirty ? "amber" : "jade"}>{dirty ? "Unsaved" : "Saved"}</Chip>
           {doc.saveState && <Chip tone="rose">{doc.saveState === "conflict" ? "Disk conflict" : "Missing on disk"}</Chip>}
         </div>
 
-        <dl className="mt-5 grid grid-cols-3 gap-2">
-          <Fact label="Lines" value={compact(stats.lines)} />
-          <Fact label="Words" value={compact(stats.words)} />
-          <Fact label="Chars" value={compact(stats.characters)} />
-        </dl>
+        {doc.kind === "image" ? (
+          <dl className="mt-5 grid grid-cols-3 gap-2">
+            <Fact label="Width" value={doc.imageWidth ? `${doc.imageWidth.toLocaleString()}px` : "—"} />
+            <Fact label="Height" value={doc.imageHeight ? `${doc.imageHeight.toLocaleString()}px` : "—"} />
+            <Fact label="Format" value={(doc.imageMime ?? "image").replace("image/", "").toUpperCase()} />
+          </dl>
+        ) : (
+          <dl className="mt-5 grid grid-cols-3 gap-2">
+            <Fact label="Lines" value={compact(stats.lines)} />
+            <Fact label="Words" value={compact(stats.words)} />
+            <Fact label="Chars" value={compact(stats.characters)} />
+          </dl>
+        )}
 
         {doc.modifiedMs !== null && doc.source === "disk" && (
           <p className="mt-4 text-[11px] text-ink3">
@@ -133,9 +141,9 @@ export function Inspector({ document: doc, root, onJump }: InspectorProps) {
       <div className="soft-scroll min-h-0 flex-1 overflow-y-auto px-2.5 pb-4">
         {outline.length === 0 ? (
           <p className="px-3 py-4 text-[12px] leading-relaxed text-ink3">
-            No declarations or headings to list in this file. The outline
-            reads the text directly - real symbol services arrive with
-            language servers.
+            {doc.kind === "image"
+              ? "Images are shown, never edited. Zoom from the sheet; autosave and crash recovery leave this file alone."
+              : "No declarations or headings to list in this file. The outline reads the text directly - real symbol services arrive with language servers."}
           </p>
         ) : (
           outline.map((item) => {

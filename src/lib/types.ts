@@ -42,6 +42,15 @@ export const FileContentSchema = z.object({
 });
 export type FileContent = z.infer<typeof FileContentSchema>;
 
+export const ImageContentSchema = z.object({
+  path: z.string(),
+  dataUrl: z.string().startsWith("data:image/"),
+  mime: z.string(),
+  size: z.number().nonnegative(),
+  modifiedMs: z.number().nullable(),
+});
+export type ImageContent = z.infer<typeof ImageContentSchema>;
+
 export const SavedFileSchema = z.object({
   path: z.string(),
   size: z.number().nonnegative(),
@@ -211,6 +220,12 @@ export interface OpenDocument {
   size: number;
   modifiedMs: number | null;
   lineEnding?: "lf" | "crlf";
+  /** Images are shown, never edited, saved, or backed up. */
+  kind?: "text" | "image";
+  imageDataUrl?: string;
+  imageMime?: string;
+  imageWidth?: number;
+  imageHeight?: number;
   saveState?: "conflict" | "missing";
   recoveryPath?: string;
 }

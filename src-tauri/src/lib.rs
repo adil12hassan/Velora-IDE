@@ -16,7 +16,10 @@ mod preview;
 mod runner;
 mod terminal;
 
-use core::{CoreInfo, FileBaseline, FileContent, SavedFile, SearchResult, Workspace, WriteOutcome};
+use core::{
+    CoreInfo, FileBaseline, FileContent, ImageContent, SavedFile, SearchResult, Workspace,
+    WriteOutcome,
+};
 use git::{GitDiff, GitOutput, GitStatus};
 use preview::{Preview, PreviewRequestLog, PreviewServer};
 use runner::RunPlan;
@@ -42,6 +45,11 @@ async fn open_workspace(path: String) -> Result<Workspace, String> {
 #[tauri::command]
 async fn read_file(root: String, path: String) -> Result<FileContent, String> {
     core::read_file(&root, &path)
+}
+
+#[tauri::command]
+async fn read_image(root: String, path: String) -> Result<ImageContent, String> {
+    core::read_image(&root, &path)
 }
 
 #[tauri::command]
@@ -345,6 +353,7 @@ pub fn run() {
             core_info,
             open_workspace,
             read_file,
+            read_image,
             write_file,
             stat_files,
             backup_list,

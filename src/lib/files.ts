@@ -110,6 +110,13 @@ const LANGUAGE_BY_EXTENSION: Record<string, string> = {
   lock: "plaintext",
 };
 
+const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "avif"]);
+
+/** Raster images Velora shows in the viewer. SVG stays editable text. */
+export function isImageFile(name: string): boolean {
+  return IMAGE_EXTENSIONS.has(extensionOf(name));
+}
+
 export function languageFor(name: string): string {
   const lower = name.toLowerCase();
   if (LANGUAGE_BY_NAME[lower]) return LANGUAGE_BY_NAME[lower];

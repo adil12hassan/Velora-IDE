@@ -7,6 +7,7 @@ import {
   GitDiffSchema,
   GitOutputSchema,
   GitStatusSchema,
+  ImageContentSchema,
   PreviewServerSchema,
   PreviewRequestLogSchema,
   RunPlanSchema,
@@ -22,6 +23,7 @@ import {
   type GitDiff,
   type GitOutput,
   type GitStatus,
+  type ImageContent,
   type PreviewServer,
   type PreviewRequestLog,
   type RunPlan,
@@ -87,6 +89,10 @@ export function openWorkspace(path: string): Promise<Workspace> {
 
 export function readFile(root: string, path: string): Promise<FileContent> {
   return call("read_file", { root, path }, FileContentSchema);
+}
+
+export function readImage(root: string, path: string): Promise<ImageContent> {
+  return call("read_image", { root, path }, ImageContentSchema);
 }
 
 export function writeFile(

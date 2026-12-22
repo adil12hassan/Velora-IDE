@@ -7,6 +7,16 @@ All notable changes to Velora are recorded here. The format follows
 Velora's first public release was v0.0.1. This changelog records the later
 development releases as well as the original release history.
 
+## [0.3.1] - 22 December 2026
+
+### Fixed
+
+- Image files (PNG, JPG, GIF, WebP, BMP, ICO, AVIF) now open in a
+  read-only viewer with fit and zoom instead of being refused as binary.
+  Dimensions, format and size appear in the context inspector; autosave
+  and crash recovery never touch them. Images above 25 MB are refused
+  with a plain message.
+
 ## [0.3.0] - 21 December 2026
 
 ### Added

@@ -49,6 +49,10 @@ const ALWAYS_IGNORED: &[&str] = &[
 const MAX_DEPTH: usize = 16;
 const MAX_ENTRIES: usize = 20_000;
 pub(crate) const MAX_FILE_BYTES: u64 = 5 * 1024 * 1024;
+/// Images are shown, never edited, so they get a larger but still
+/// bounded allowance. Above this the viewer says so plainly instead
+/// of trying to hold a huge picture in memory as base64.
+const MAX_IMAGE_BYTES: u64 = 25 * 1024 * 1024;
 const MAX_SEARCH_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_SEARCH_HITS: usize = 500;
 
@@ -86,6 +90,17 @@ pub struct FileContent {
     pub size: u64,
     pub modified_ms: Option<u64>,
     pub line_ending: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageContent {
+    pub path: String,
+    /// A data: URL the interface can put straight into an <img>.
+    pub data_url: String,
+    pub mime: String,
+    pub size: u64,
+    pub modified_ms: Option<u64>,
 }
 
 #[derive(Serialize, Debug)]
@@ -577,6 +592,56 @@ fn metadata_modified_ms(metadata: &fs::Metadata) -> Option<u64> {
         .duration_since(UNIX_EPOCH)
         .ok()
         .map(|time| time.as_millis() as u64)
+}
+
+/// The image formats Velora can show. SVG is deliberately absent: it is
+/// editable text and gets its own live preview instead.
+pub(crate) fn image_mime(path: &Path) -> Option<&'static str> {
+    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        "bmp" => Some("image/bmp"),
+        "ico" => Some("image/x-icon"),
+        "avif" => Some("image/avif"),
+        _ => None,
+    }
+}
+
+/// Read an image for display only. The bytes travel as a base64 data
+/// URL; the interface never edits them, and autosave and hot-exit
+/// backup never see them.
+pub fn read_image(root: &str, path: &str) -> Result<ImageContent, String> {
+    let target = resolve_inside(root, path)?;
+    if !target.is_file() {
+        return Err("That is a folder, not a file.".to_string());
+    }
+    let mime = image_mime(&target)
+        .ok_or_else(|| "That is not an image Velora can show.".to_string())?;
+    let metadata = fs::metadata(&target)
+        .map_err(|error| format!("Velora could not inspect that image: {error}"))?;
+    if metadata.len() > MAX_IMAGE_BYTES {
+        return Err(format!(
+            "That image is {:.1} MB. Velora shows images up to {} MB, so it left this one alone.",
+            metadata.len() as f64 / (1024.0 * 1024.0),
+            MAX_IMAGE_BYTES / (1024 * 1024)
+        ));
+    }
+    let bytes =
+        fs::read(&target).map_err(|error| format!("Velora could not read that image: {error}"))?;
+    let modified_ms = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map(|duration| duration.as_millis() as u64);
+    Ok(ImageContent {
+        path: path.to_string(),
+        data_url: format!("data:{mime};base64,{}", crate::terminal::base64(&bytes)),
+        mime: mime.to_string(),
+        size: bytes.len() as u64,
+        modified_ms,
+    })
 }
 
 pub fn stat_files(root: &str, paths: &[String]) -> Result<Vec<FileBaseline>, String> {
@@ -1492,5 +1557,23 @@ pub(crate) mod tests {
         let result = search_workspace(&project.root(), "velora", false).expect("search");
         assert_eq!(result.hits.len(), 1);
         assert_eq!(result.hits[0].column, 10);
+    }
+    #[test]
+    fn images_are_read_for_display_and_text_files_are_refused() {
+        let project = TempProject::new();
+        let png = project.write("logo.png", &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]);
+        let image = read_image(&project.root(), &png.to_string_lossy()).expect("read png");
+        assert_eq!(image.mime, "image/png");
+        assert!(image.data_url.starts_with("data:image/png;base64,"));
+        assert_eq!(image.size, 8);
+
+        let text = project.write("notes.txt", b"hello");
+        assert!(read_image(&project.root(), &text.to_string_lossy()).is_err());
+        let svg = project.write("mark.svg", b"<svg/>");
+        assert!(read_image(&project.root(), &svg.to_string_lossy()).is_err());
+
+        let outside = TempProject::new();
+        let secret = outside.write("secret.png", &[0x89, b'P', b'N', b'G']);
+        assert!(read_image(&project.root(), &secret.to_string_lossy()).is_err());
     }
 }
