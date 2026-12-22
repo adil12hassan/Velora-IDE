@@ -1,0 +1,86 @@
+name: CI
+
+# Velora has two halves, so CI checks both: the TypeScript interface builds
+# cleanly on Linux, and the Rust core compiles and passes its tests on
+# Windows, which is where Velora actually runs.
+#
+# Each release is developed on its own release/* branch, so CI runs on
+# pushes to those branches too, not only on main. That way a release
+# branch is proven green before it merges, and the merge itself holds
+# no surprises. This workflow only checks code; it never publishes
+# anything. Releases stay tag-only in release.yml.
+on:
+  push:
+    branches: [main, "release/*"]
+  pull_request:
+    branches: [main, "release/*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  interface:
+    name: Interface (TypeScript + Vite)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # `npm run build` is `tsc && vite build`, so a type error fails here
+      # before anything is bundled.
+      - name: Type-check and build
+        run: npm run build
+
+  rust-core:
+    name: Rust core (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # Tauri's build script expects the frontend to exist, so this has to
+      # happen before cargo is invoked at all.
+      - name: Build the interface first
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache cargo
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Check formatting
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+
+      - name: Check the Tauri app
+        run: cargo check --manifest-path src-tauri/Cargo.toml --all-targets
+
+      - name: Lint
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+
+      # These run against real folders on disk: scanning with ignore rules,
+      # refusing paths outside the project, search columns, and the rest.
+      - name: Test the Rust core
+        run: cargo test --manifest-path src-tauri/Cargo.toml
