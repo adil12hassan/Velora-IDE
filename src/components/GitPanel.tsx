@@ -15,7 +15,14 @@ import {
   X,
 } from "lucide-react";
 import {
+  authDeviceCancel,
+  authDevicePoll,
+  authDeviceStart,
+  authSignOut,
+  authState,
   describeError,
+  gitIdentity,
+  gitIdentitySetLocal,
   gitBranchCreate,
   gitBranchDelete,
   gitBranchSwitch,
@@ -39,7 +46,7 @@ import {
   gitUnstage,
 } from "../lib/core";
 import { baseName, dotColour } from "../lib/files";
-import type { GitCommitInfo, GitEntry, GitStatus, LogKind } from "../lib/types";
+import type { AuthState, DeviceStart, GitCommitInfo, GitEntry, GitIdentity, GitStatus, LogKind } from "../lib/types";
 import type { ConfirmState } from "./Overlays";
 
 interface GitPanelProps {
@@ -105,6 +112,78 @@ export function GitPanel({
   const [remoteName, setRemoteName] = useState("origin");
   const [remoteUrl, setRemoteUrl] = useState("");
   const [githubUrl, setGithubUrl] = useState<string | null>(null);
+  const [auth, setAuth] = useState<AuthState | null>(null);
+  const [device, setDevice] = useState<DeviceStart | null>(null);
+  const [identity, setIdentity] = useState<GitIdentity | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    void authState().then((state) => { if (live) setAuth(state); }).catch(() => undefined);
+    return () => { live = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!status?.isRepository) { setIdentity(null); return; }
+    let live = true;
+    void gitIdentity(root).then((value) => { if (live) setIdentity(value); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [root, status?.isRepository, status?.entries.length]);
+
+  const signedIn = auth?.signedIn ?? false;
+
+  const startSignIn = async () => {
+    if (busy) return;
+    setBusy("sign-in");
+    try {
+      const started = await authDeviceStart();
+      setDevice(started);
+      await openExternalUrl(started.verificationUri).catch(() => undefined);
+      let interval = started.interval;
+      for (;;) {
+        await new Promise((resolve) => setTimeout(resolve, interval * 1000));
+        const poll = await authDevicePoll();
+        interval = poll.interval;
+        if (poll.status === "authorized") {
+          setDevice(null);
+          setAuth(await authState());
+          onLog("success", `Signed in to GitHub as ${poll.profile?.login ?? "you"}.`);
+          break;
+        }
+        if (poll.status === "expired") {
+          setDevice(null);
+          setNote({ kind: "error", text: "That sign-in code expired before it was approved. Start again and enter the new code within 15 minutes." });
+          break;
+        }
+        if (poll.status === "denied") {
+          setDevice(null);
+          setNote({ kind: "error", text: "GitHub sign-in was declined on GitHub's page. Nothing was saved." });
+          break;
+        }
+      }
+    } catch (cause) {
+      setDevice(null);
+      const text = describeError(cause);
+      onLog("error", `GitHub sign-in: ${text}`);
+      setNote({ kind: "error", text });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const cancelSignIn = () => {
+    void authDeviceCancel().catch(() => undefined);
+    setDevice(null);
+    setBusy(null);
+  };
+
+  const signOut = async () => {
+    try {
+      setAuth(await authSignOut());
+      onLog("success", "Signed out of GitHub in Velora. The saved token was deleted from the credential store.");
+    } catch (cause) {
+      setNote({ kind: "error", text: describeError(cause) });
+    }
+  };
 
   useEffect(() => {
     if (!status?.isRepository) { setHistory([]); setGithubUrl(null); return; }
@@ -170,6 +249,9 @@ export function GitPanel({
           own git — nothing is committed until you say so.
         </p>
         {note && <NoteBox note={note} onDismiss={() => setNote(null)} />}
+        <div className="mx-auto mt-5 max-w-[300px] text-left">
+          <AuthCard auth={auth} device={device} busy={busy} onSignIn={() => void startSignIn()} onCancel={cancelSignIn} onSignOut={() => void signOut()} />
+        </div>
         <div className="mt-5 flex flex-col items-center gap-2">
           <button
             type="button"
@@ -204,7 +286,7 @@ export function GitPanel({
   const changes = status.entries.filter(
     (entry) => !isConflict(entry) && entry.worktreeStatus !== " ",
   );
-  const canCommit = staged.length > 0 && message.trim().length > 0 && !busy;
+  const canCommit = signedIn && staged.length > 0 && message.trim().length > 0 && !busy;
 
   const commit = async () => {
     if (!canCommit) return;
@@ -371,7 +453,8 @@ export function GitPanel({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="relative px-3.5 pb-3">
-        <div className="rounded-3xl border border-line bg-glass-soft p-4">
+        <AuthCard auth={auth} device={device} busy={busy} onSignIn={() => void startSignIn()} onCancel={cancelSignIn} onSignOut={() => void signOut()} />
+        <div className="mt-2.5 rounded-3xl border border-line bg-glass-soft p-4">
           <div className="flex items-center gap-2.5">
             <span
               className="flex h-8 w-8 flex-none items-center justify-center rounded-full"
@@ -417,8 +500,8 @@ export function GitPanel({
             <button
               type="button"
               className="btn-quiet flex-1 justify-center !px-3 !py-[7px] !text-[12px]"
-              disabled={busy !== null || !status.upstream}
-              title={status.upstream ? `Pull from ${status.upstream}` : "This branch has no upstream to pull from"}
+              disabled={busy !== null || !signedIn || !status.upstream}
+              title={!signedIn ? "Sign in to GitHub before pulling" : status.upstream ? `Pull from ${status.upstream}` : "This branch has no upstream to pull from"}
               onClick={() =>
                 void act("pull", () => gitPull(root), { treeToo: true, done: "Pulled." })
               }
@@ -435,8 +518,8 @@ export function GitPanel({
             <button
               type="button"
               className="btn-quiet flex-1 justify-center !px-3 !py-[7px] !text-[12px]"
-              disabled={busy !== null}
-              title={status.upstream ? `Push to ${status.upstream}` : "Push and set the upstream on origin"}
+              disabled={busy !== null || !signedIn}
+              title={!signedIn ? "Sign in to GitHub before pushing" : status.upstream ? `Push to ${status.upstream}` : "Push and set the upstream on origin"}
               onClick={() =>
                 void act("push", () => gitPush(root), { done: "Pushed." })
               }
@@ -451,7 +534,7 @@ export function GitPanel({
             </button>
           </div>
           <div className="mt-2 flex gap-2">
-            <button type="button" className="btn-quiet flex-1 justify-center !px-3 !py-[6px] !text-[11.5px]" disabled={busy !== null || status.remotes.length === 0}
+            <button type="button" className="btn-quiet flex-1 justify-center !px-3 !py-[6px] !text-[11.5px]" disabled={busy !== null || !signedIn || status.remotes.length === 0}
               title="Fetch every remote without changing your files"
               onClick={() => void act("fetch", () => gitFetch(root), { done: "Fetched." })}>
               {busy === "fetch" ? <LoaderCircle size={12.5} className="animate-spin" /> : <RefreshCw size={12.5} />} Fetch
@@ -463,8 +546,8 @@ export function GitPanel({
                 <ExternalLink size={12.5} /> GitHub
               </button>
             )}
-            <button type="button" className="btn-quiet justify-center !px-3 !py-[6px] !text-[11.5px]" disabled={busy !== null || !status.upstream}
-              title="Force-push with a lease — refuses if the remote moved since your last fetch"
+            <button type="button" className="btn-quiet justify-center !px-3 !py-[6px] !text-[11.5px]" disabled={busy !== null || !signedIn || !status.upstream}
+              title={!signedIn ? "Sign in to GitHub before force-pushing" : "Force-push with a lease — refuses if the remote moved since your last fetch"}
               onClick={() => onConfirm({
                 title: "Force-push this branch?",
                 body: "This rewrites the remote branch to match yours. Velora uses --force-with-lease, so git refuses if somebody else pushed since your last fetch — but commits only on the remote will still be lost. Fetch first if you are not sure.",
@@ -552,7 +635,9 @@ export function GitPanel({
           disabled={!canCommit}
           style={!canCommit ? { opacity: 0.45, pointerEvents: "none" } : undefined}
           title={
-            staged.length === 0
+            !signedIn
+              ? "Sign in to GitHub before committing"
+              : staged.length === 0
               ? "Nothing is staged yet"
               : !message.trim()
                 ? "A commit deserves a message"
@@ -629,7 +714,7 @@ export function GitPanel({
               Open each conflicted file, fix it, stage it, then continue. Abort returns everything to how it was before the {status.operation} started.
             </p>
             <div className="mt-2.5 flex gap-2">
-              <button type="button" className="btn-primary flex-1 justify-center !py-2 !text-[12px]" disabled={busy !== null}
+              <button type="button" className="btn-primary flex-1 justify-center !py-2 !text-[12px]" disabled={busy !== null || !signedIn} title={!signedIn ? "Sign in to GitHub before continuing" : undefined}
                 onClick={() => void act("op-continue", () => gitOperation(root, "continue"), { treeToo: true, done: `Continued the ${status.operation}.` })}>
                 Continue
               </button>
@@ -656,11 +741,11 @@ export function GitPanel({
               {status.branches.filter((b) => b !== status.branch).map((b) => <option key={b} value={b}>{b}</option>)}
             </select>
             <div className="mt-2 flex gap-2">
-              <button type="button" className="btn-quiet flex-1 justify-center !py-2 !text-[12px]" disabled={busy !== null || !integrateBranch}
+              <button type="button" className="btn-quiet flex-1 justify-center !py-2 !text-[12px]" disabled={busy !== null || !signedIn || !integrateBranch} title={!signedIn ? "Sign in to GitHub before merging" : undefined}
                 onClick={() => void act("merge", () => gitMerge(root, integrateBranch), { treeToo: true, done: `Merged ${integrateBranch}.` })}>
                 Merge into {status.branch ?? "HEAD"}
               </button>
-              <button type="button" className="btn-quiet flex-1 justify-center !py-2 !text-[12px]" disabled={busy !== null || !integrateBranch}
+              <button type="button" className="btn-quiet flex-1 justify-center !py-2 !text-[12px]" disabled={busy !== null || !signedIn || !integrateBranch} title={!signedIn ? "Sign in to GitHub before rebasing" : undefined}
                 onClick={() => onConfirm({
                   title: `Rebase onto ${integrateBranch}?`,
                   body: "Rebase rewrites this branch's commits on top of the other branch. It is the right tool before merging your own work, and the wrong one for a branch other people have pulled.",
@@ -700,7 +785,7 @@ export function GitPanel({
             <div key={remote.name} className="mt-1.5 flex items-center gap-2 text-[11.5px]">
               <span className="font-[620] text-ink">{remote.name}</span>
               <span className="min-w-0 flex-1 truncate text-ink3" title={remote.url}>{remote.url}</span>
-              <button type="button" className="icon-btn !h-6 !w-6" title={`Remove remote ${remote.name}`} disabled={busy !== null}
+              <button type="button" className="icon-btn !h-6 !w-6" title={!signedIn ? "Sign in to GitHub before changing remotes" : `Remove remote ${remote.name}`} disabled={busy !== null || !signedIn}
                 onClick={() => onConfirm({
                   title: `Remove remote ${remote.name}?`,
                   body: "This only forgets the address locally. Nothing on the server is touched.",
@@ -717,7 +802,7 @@ export function GitPanel({
             <input aria-label="Remote URL" value={remoteUrl} onChange={(e) => setRemoteUrl(e.target.value)}
               onKeyDown={(e) => e.stopPropagation()} placeholder="https://github.com/you/repo.git"
               className="field min-w-0 flex-1 !rounded-full !px-3.5 !py-[6px] !text-[12px]" />
-            <button type="button" className="btn-primary flex-none !px-3.5 !py-[6px] !text-[12px]" disabled={busy !== null || !remoteUrl.trim()}
+            <button type="button" className="btn-primary flex-none !px-3.5 !py-[6px] !text-[12px]" disabled={busy !== null || !signedIn || !remoteUrl.trim()} title={!signedIn ? "Sign in to GitHub before changing remotes" : undefined}
               onClick={() => void act("remote-add", () => gitRemoteAdd(root, remoteName.trim(), remoteUrl.trim()), { done: `Added remote ${remoteName.trim()}.` }).then((ok) => ok && setRemoteUrl(""))}>
               Add
             </button>
@@ -739,12 +824,127 @@ export function GitPanel({
           </div>
         )}
 
+        <div className="mx-1.5 mt-2 rounded-2xl border border-line bg-glass-soft px-4 py-3">
+          <p className="eyebrow">Commit identity</p>
+          <p className="mt-1.5 text-[11.5px] leading-relaxed text-ink3">
+            {identity?.name || identity?.email
+              ? <>Commits here carry <span className="font-[620] text-ink">{identity.name ?? "no name"}</span>{identity.email ? <> &lt;{identity.email}&gt;</> : null}.</>
+              : "Git has no name or email for this repository yet, so commits would fail or carry a placeholder."}
+          </p>
+          {auth?.profile && (
+            <button type="button" className="btn-quiet mt-2 justify-center !px-3.5 !py-[6px] !text-[11.5px]" disabled={busy !== null}
+              title="Write your GitHub name and email into this repository's local git config only"
+              onClick={() => {
+                const profile = auth.profile;
+                if (!profile) return;
+                void act("identity", async () => {
+                  const value = await gitIdentitySetLocal(root, profile.name ?? profile.login, profile.email ?? profile.noreplyEmail);
+                  setIdentity(value);
+                  return { output: "" };
+                }, { done: "This repository now commits as your GitHub profile (local config only)." });
+              }}>
+              Use my GitHub profile for this repository
+            </button>
+          )}
+        </div>
+
         <p className="mx-1.5 mt-2 rounded-2xl border border-dashed border-line px-4 py-3 text-[11.5px] leading-relaxed text-ink3">
-          GitHub sign-in, pull requests and issues are coming. Push, pull and
-          fetch already work through the credentials your own git trusts, and
-          the GitHub button opens the real repository in your browser.
+          Pull requests and issues are coming, built on this sign-in. Push,
+          pull and fetch travel through the credentials your own git trusts;
+          Velora's token stays in the credential store and is never handed
+          to git, where it could leak into a config or a log.
         </p>
       </div>
+    </div>
+  );
+}
+
+/**
+ * GitHub sign-in, like VS Code's: required before committing or any
+ * GitHub action, with the reason stated plainly and the button right
+ * here. The code flow means the password never touches Velora.
+ */
+function AuthCard({
+  auth,
+  device,
+  busy,
+  onSignIn,
+  onCancel,
+  onSignOut,
+}: {
+  auth: AuthState | null;
+  device: DeviceStart | null;
+  busy: string | null;
+  onSignIn: () => void;
+  onCancel: () => void;
+  onSignOut: () => void;
+}) {
+  if (!auth) {
+    return (
+      <div className="rounded-3xl border border-line bg-glass-soft px-4 py-3 text-[11.5px] text-ink3">
+        Checking GitHub sign-in…
+      </div>
+    );
+  }
+  if (auth.signedIn && auth.profile) {
+    const profile = auth.profile;
+    return (
+      <div className="flex items-center gap-3 rounded-3xl border border-line bg-glass-soft px-4 py-3">
+        {profile.avatarUrl ? (
+          <img src={profile.avatarUrl} alt="" className="h-9 w-9 flex-none rounded-full border border-line" />
+        ) : (
+          <span className="flex h-9 w-9 flex-none items-center justify-center rounded-full text-[13px] font-bold" style={{ background: "var(--accent-soft)", color: "var(--accent)" }}>
+            {profile.login.slice(0, 1).toUpperCase()}
+          </span>
+        )}
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[13px] font-[620] text-ink">{profile.name ?? profile.login}</p>
+          <p className="truncate text-[11px] text-ink3">
+            @{profile.login} · {auth.source === "gh" ? "signed in through the GitHub CLI" : "signed in to GitHub"}
+          </p>
+        </div>
+        {auth.source === "velora" && (
+          <button type="button" className="btn-quiet flex-none !px-3 !py-[6px] !text-[11.5px]" onClick={onSignOut} title="Delete Velora's saved GitHub token from the credential store">
+            Sign out
+          </button>
+        )}
+      </div>
+    );
+  }
+  return (
+    <div className="rounded-3xl border border-line bg-glass-soft px-4 py-3.5">
+      <p className="text-[13px] font-[620] text-ink">Sign in to GitHub</p>
+      <p className="mt-1 text-[11.5px] leading-relaxed text-ink3">
+        Committing and GitHub actions need sign-in, like VS Code. Velora
+        asks GitHub for repository access and your public profile only;
+        your password never touches the app, and the token lives in your
+        operating system's credential store.
+      </p>
+      {device ? (
+        <div className="mt-3 text-center">
+          <p className="text-[11.5px] text-ink3">Enter this code at github.com/login/device:</p>
+          <p className="mt-1.5 font-mono text-[22px] font-bold tracking-[0.18em] text-ink select-text">{device.userCode}</p>
+          <p className="mt-1 flex items-center justify-center gap-1.5 text-[11px] text-ink3">
+            <LoaderCircle size={12} className="animate-spin text-accent" /> Waiting for you to approve on GitHub…
+          </p>
+          <button type="button" className="btn-quiet mt-2.5 !px-3.5 !py-[6px] !text-[11.5px]" onClick={onCancel}>
+            Cancel sign-in
+          </button>
+        </div>
+      ) : auth.configured ? (
+        <button type="button" className="btn-primary mt-3 w-full justify-center !py-2.5 !text-[12.5px]" disabled={busy !== null} onClick={onSignIn}>
+          {busy === "sign-in" ? <LoaderCircle size={14} className="animate-spin" /> : null}
+          Sign in with GitHub
+        </button>
+      ) : (
+        <p className="mt-2.5 rounded-2xl border border-dashed border-line px-3.5 py-2.5 text-[11.5px] leading-relaxed text-ink3">
+          Sign-in is not configured in this build yet — the OAuth App
+          client ID still needs adding (docs/github-sign-in.md).
+          {auth.ghAvailable
+            ? " The GitHub CLI is installed: run `gh auth login` in the terminal and Velora will recognise that sign-in."
+            : " Signing in with the GitHub CLI (`gh auth login`) also works."}
+        </p>
+      )}
     </div>
   );
 }

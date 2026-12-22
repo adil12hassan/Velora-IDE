@@ -7,6 +7,28 @@ All notable changes to Velora are recorded here. The format follows
 Velora's first public release was v0.0.1. This changelog records the later
 development releases as well as the original release history.
 
+## [0.3.2] - 22 December 2026
+
+### Added
+
+- GitHub sign-in like VS Code, through GitHub's OAuth device flow: a
+  code in Velora, approved at github.com/login/device, no password in
+  the app and no client secret. The token lives in the operating
+  system's credential store only, and signing out deletes it. An
+  already signed-in GitHub CLI is recognised too.
+- Sign-in is required before committing or any GitHub action (push,
+  pull, fetch, merge, rebase, force-push, changing remotes), enforced
+  in the Rust core as well as the panel. Status, diffs, history and
+  staging stay available signed-out; editing, terminal and previews
+  are never gated.
+- The signed-in profile (name, avatar, login) in the Git panel, the
+  commit identity this repository will use, and one button to set the
+  local identity from the GitHub profile.
+- Sign-in needs a one-time OAuth App client ID pasted into
+  `src-tauri/src/auth.rs`; until then the panel says so plainly and
+  points at `gh auth login`. Steps in docs/github-sign-in.md. Pull
+  requests and issues remain coming, built on this sign-in.
+
 ## [0.3.1] - 22 December 2026
 
 ### Fixed

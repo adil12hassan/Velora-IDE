@@ -1,6 +1,6 @@
 [package]
 name = "velora-ide"
-version = "0.3.1"
+version = "0.3.2"
 description = "Velora - a personal, premium code editor with a Rust core, by ARQYON Tech"
 authors = ["Syed Adil Hassan"]
 edition = "2024"
@@ -32,6 +32,10 @@ portable-pty = "0.9"
 # Unguessable preview-server tokens from the operating system's random
 # source. Everything else about that server is std::net and threads.
 getrandom = "0.4"
+# GitHub sign-in: the token lives in the OS credential store, and the
+# device flow talks HTTPS to github.com / api.github.com only.
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

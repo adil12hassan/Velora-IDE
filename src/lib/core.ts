@@ -4,7 +4,11 @@ import { z } from "zod";
 import {
   CoreInfoSchema,
   FileContentSchema,
+  AuthStateSchema,
+  DevicePollSchema,
+  DeviceStartSchema,
   GitCommitInfoSchema,
+  GitIdentitySchema,
   GitDiffSchema,
   GitOutputSchema,
   GitStatusSchema,
@@ -21,7 +25,11 @@ import {
   WorkspaceSchema,
   type CoreInfo,
   type FileContent,
+  type AuthState,
+  type DevicePoll,
+  type DeviceStart,
   type GitCommitInfo,
+  type GitIdentity,
   type GitDiff,
   type GitOutput,
   type GitStatus,
@@ -137,6 +145,32 @@ export function searchWorkspace(
     { root, query, caseSensitive },
     SearchResultSchema,
   );
+}
+
+// --- GitHub sign-in -------------------------------------------------------
+// The token never reaches this side of the bridge. Rust holds it in the
+// OS credential store; the interface only ever sees the profile.
+
+export function authState(): Promise<AuthState> {
+  return call("auth_state", {}, AuthStateSchema);
+}
+export function authDeviceStart(): Promise<DeviceStart> {
+  return call("auth_device_start", {}, DeviceStartSchema);
+}
+export function authDevicePoll(): Promise<DevicePoll> {
+  return call("auth_device_poll", {}, DevicePollSchema);
+}
+export function authDeviceCancel(): Promise<void> {
+  return callVoid("auth_device_cancel", {});
+}
+export function authSignOut(): Promise<AuthState> {
+  return call("auth_sign_out", {}, AuthStateSchema);
+}
+export function gitIdentity(root: string): Promise<GitIdentity> {
+  return call("git_identity", { root }, GitIdentitySchema);
+}
+export function gitIdentitySetLocal(root: string, name: string, email: string): Promise<GitIdentity> {
+  return call("git_identity_set_local", { root, name, email }, GitIdentitySchema);
 }
 
 export function gitStatus(root: string): Promise<GitStatus> {

@@ -98,6 +98,13 @@ pub struct GitOutput {
     pub output: String,
 }
 
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct GitIdentity {
+    pub name: Option<String>,
+    pub email: Option<String>,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitDiff {
@@ -1113,6 +1120,51 @@ pub fn git_diff(root: &str, path: &str, staged: bool) -> Result<GitDiff, String>
         modified,
         language,
     })
+}
+
+/// The identity commits will carry here: the effective user.name and
+/// user.email git resolves for this repository, local over global.
+pub fn git_identity(root: &str) -> Result<GitIdentity, String> {
+    let repo = require_repository(root)?;
+    let read = |key: &str| {
+        git_text(&repo, &["config", "--get", key])
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+    };
+    Ok(GitIdentity {
+        name: read("user.name"),
+        email: read("user.email"),
+    })
+}
+
+/// Set this repository's local identity from the signed-in GitHub
+/// profile. Local only: Velora never rewrites the person's global
+/// git configuration behind their back.
+pub fn git_identity_set_local(root: &str, name: &str, email: &str) -> Result<GitIdentity, String> {
+    let repo = require_repository(root)?;
+    let name = name.trim();
+    let email = email.trim();
+    if name.is_empty() || name.len() > 200 || name.contains(['\n', '\r', '\0']) {
+        return Err("That name is not one Velora will write into git config.".to_string());
+    }
+    if email.is_empty()
+        || email.len() > 320
+        || !email.contains('@')
+        || email.contains(['\n', '\r', '\0', ' '])
+    {
+        return Err("That email is not one Velora will write into git config.".to_string());
+    }
+    git_ok(
+        &repo,
+        &["config", "--local", "user.name", name],
+        LOCAL_TIMEOUT,
+    )?;
+    git_ok(
+        &repo,
+        &["config", "--local", "user.email", email],
+        LOCAL_TIMEOUT,
+    )?;
+    git_identity(root)
 }
 
 #[cfg(test)]

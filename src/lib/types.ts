@@ -119,6 +119,45 @@ export type GitStatus = z.infer<typeof GitStatusSchema>;
 export const GitOutputSchema = z.object({ output: z.string() });
 export type GitOutput = z.infer<typeof GitOutputSchema>;
 
+export const GithubProfileSchema = z.object({
+  login: z.string(),
+  name: z.string().nullable(),
+  avatarUrl: z.string().nullable(),
+  email: z.string().nullable(),
+  noreplyEmail: z.string(),
+});
+export type GithubProfile = z.infer<typeof GithubProfileSchema>;
+
+export const AuthStateSchema = z.object({
+  configured: z.boolean(),
+  signedIn: z.boolean(),
+  profile: GithubProfileSchema.nullable(),
+  source: z.enum(["velora", "gh"]).nullable(),
+  ghAvailable: z.boolean(),
+});
+export type AuthState = z.infer<typeof AuthStateSchema>;
+
+export const DeviceStartSchema = z.object({
+  userCode: z.string(),
+  verificationUri: z.string(),
+  expiresIn: z.number().int().nonnegative(),
+  interval: z.number().int().positive(),
+});
+export type DeviceStart = z.infer<typeof DeviceStartSchema>;
+
+export const DevicePollSchema = z.object({
+  status: z.enum(["pending", "slow-down", "authorized", "expired", "denied"]),
+  profile: GithubProfileSchema.nullable(),
+  interval: z.number().int().positive(),
+});
+export type DevicePoll = z.infer<typeof DevicePollSchema>;
+
+export const GitIdentitySchema = z.object({
+  name: z.string().nullable(),
+  email: z.string().nullable(),
+});
+export type GitIdentity = z.infer<typeof GitIdentitySchema>;
+
 export const GitDiffSchema = z.object({
   path: z.string(),
   original: z.string(),

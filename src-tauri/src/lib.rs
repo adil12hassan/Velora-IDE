@@ -9,6 +9,7 @@
 //! terminal's events, and making sure shells and the server die with
 //! the application.
 
+mod auth;
 mod backup;
 mod core;
 mod git;
@@ -17,11 +18,12 @@ mod runner;
 mod terminal;
 mod watcher;
 
+use auth::{Auth, AuthState, DevicePoll, DeviceStart};
 use core::{
     CoreInfo, FileBaseline, FileContent, ImageContent, SavedFile, SearchResult, Workspace,
     WriteOutcome,
 };
-use git::{GitCommitInfo, GitDiff, GitOutput, GitStatus};
+use git::{GitCommitInfo, GitDiff, GitIdentity, GitOutput, GitStatus};
 use preview::{Preview, PreviewRequestLog, PreviewServer};
 use runner::RunPlan;
 use serde::Serialize;
@@ -177,8 +179,42 @@ async fn search_workspace(
 }
 
 // ---------------------------------------------------------------------------
+// GitHub sign-in
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+async fn auth_state(auth: State<'_, Auth>) -> Result<AuthState, String> {
+    Ok(auth.state())
+}
+
+#[tauri::command]
+async fn auth_device_start(auth: State<'_, Auth>) -> Result<DeviceStart, String> {
+    auth.device_start()
+}
+
+#[tauri::command]
+async fn auth_device_poll(auth: State<'_, Auth>) -> Result<DevicePoll, String> {
+    auth.device_poll()
+}
+
+#[tauri::command]
+fn auth_device_cancel(auth: State<'_, Auth>) {
+    auth.device_cancel();
+}
+
+#[tauri::command]
+async fn auth_sign_out(auth: State<'_, Auth>) -> Result<AuthState, String> {
+    auth.sign_out()
+}
+
+// ---------------------------------------------------------------------------
 // Git
 // ---------------------------------------------------------------------------
+// Commit and every GitHub action require sign-in, enforced here in
+// Rust as well as in the panel. Status, diffs, history and staging
+// stay available signed-out; editing, terminal and previews are
+// never gated. Abort stays available too: escaping a paused merge
+// must never wait on a sign-in.
 
 #[tauri::command]
 async fn git_status(root: String) -> Result<GitStatus, String> {
@@ -206,7 +242,12 @@ async fn git_discard(root: String, path: String) -> Result<GitOutput, String> {
 }
 
 #[tauri::command]
-async fn git_commit(root: String, message: String) -> Result<GitOutput, String> {
+async fn git_commit(
+    root: String,
+    message: String,
+    auth: State<'_, Auth>,
+) -> Result<GitOutput, String> {
+    auth.require_signed_in("commit")?;
     git::git_commit(&root, &message)
 }
 
@@ -221,12 +262,14 @@ async fn git_branch_create(root: String, name: String) -> Result<GitOutput, Stri
 }
 
 #[tauri::command]
-async fn git_pull(root: String) -> Result<GitOutput, String> {
+async fn git_pull(root: String, auth: State<'_, Auth>) -> Result<GitOutput, String> {
+    auth.require_signed_in("pull")?;
     git::git_pull(&root)
 }
 
 #[tauri::command]
-async fn git_push(root: String) -> Result<GitOutput, String> {
+async fn git_push(root: String, auth: State<'_, Auth>) -> Result<GitOutput, String> {
+    auth.require_signed_in("push")?;
     git::git_push(&root)
 }
 
@@ -236,11 +279,13 @@ async fn git_diff(root: String, path: String, staged: bool) -> Result<GitDiff, S
 }
 
 #[tauri::command]
-async fn git_fetch(root: String) -> Result<GitOutput, String> {
+async fn git_fetch(root: String, auth: State<'_, Auth>) -> Result<GitOutput, String> {
+    auth.require_signed_in("fetch")?;
     git::git_fetch(&root)
 }
 #[tauri::command]
-async fn git_push_force(root: String) -> Result<GitOutput, String> {
+async fn git_push_force(root: String, auth: State<'_, Auth>) -> Result<GitOutput, String> {
+    auth.require_signed_in("force-push")?;
     git::git_push_force(&root)
 }
 #[tauri::command]
@@ -248,15 +293,32 @@ async fn git_branch_delete(root: String, name: String, force: bool) -> Result<Gi
     git::git_branch_delete(&root, &name, force)
 }
 #[tauri::command]
-async fn git_merge(root: String, branch: String) -> Result<GitOutput, String> {
+async fn git_merge(
+    root: String,
+    branch: String,
+    auth: State<'_, Auth>,
+) -> Result<GitOutput, String> {
+    auth.require_signed_in("merge")?;
     git::git_merge(&root, &branch)
 }
 #[tauri::command]
-async fn git_rebase(root: String, branch: String) -> Result<GitOutput, String> {
+async fn git_rebase(
+    root: String,
+    branch: String,
+    auth: State<'_, Auth>,
+) -> Result<GitOutput, String> {
+    auth.require_signed_in("rebase")?;
     git::git_rebase(&root, &branch)
 }
 #[tauri::command]
-async fn git_operation(root: String, action: String) -> Result<GitOutput, String> {
+async fn git_operation(
+    root: String,
+    action: String,
+    auth: State<'_, Auth>,
+) -> Result<GitOutput, String> {
+    if action == "continue" {
+        auth.require_signed_in("continue this operation")?;
+    }
     git::git_operation(&root, &action)
 }
 #[tauri::command]
@@ -268,13 +330,38 @@ async fn git_log(root: String, limit: u32) -> Result<Vec<GitCommitInfo>, String>
     git::git_log(&root, limit)
 }
 #[tauri::command]
-async fn git_remote_add(root: String, name: String, url: String) -> Result<GitOutput, String> {
+async fn git_remote_add(
+    root: String,
+    name: String,
+    url: String,
+    auth: State<'_, Auth>,
+) -> Result<GitOutput, String> {
+    auth.require_signed_in("change remotes")?;
     git::git_remote_add(&root, &name, &url)
 }
 #[tauri::command]
-async fn git_remote_remove(root: String, name: String) -> Result<GitOutput, String> {
+async fn git_remote_remove(
+    root: String,
+    name: String,
+    auth: State<'_, Auth>,
+) -> Result<GitOutput, String> {
+    auth.require_signed_in("change remotes")?;
     git::git_remote_remove(&root, &name)
 }
+#[tauri::command]
+async fn git_identity(root: String) -> Result<GitIdentity, String> {
+    git::git_identity(&root)
+}
+
+#[tauri::command]
+async fn git_identity_set_local(
+    root: String,
+    name: String,
+    email: String,
+) -> Result<GitIdentity, String> {
+    git::git_identity_set_local(&root, &name, &email)
+}
+
 #[tauri::command]
 async fn git_github_url(root: String, path: Option<String>) -> Result<Option<String>, String> {
     git::git_github_url(&root, path.as_deref())
@@ -415,6 +502,7 @@ pub fn run() {
         // general filesystem plugin, because every disk operation should
         // go through the checked commands above.
         .plugin(tauri_plugin_dialog::init())
+        .manage(Auth::default())
         .manage(Terminals::default())
         .manage(Preview::default())
         .manage(Watcher::default())
@@ -434,6 +522,11 @@ pub fn run() {
             rename_entry,
             delete_entry,
             search_workspace,
+            auth_state,
+            auth_device_start,
+            auth_device_poll,
+            auth_device_cancel,
+            auth_sign_out,
             git_status,
             git_init,
             git_stage,
@@ -455,6 +548,8 @@ pub fn run() {
             git_log,
             git_remote_add,
             git_remote_remove,
+            git_identity,
+            git_identity_set_local,
             git_github_url,
             plan_run,
             open_in_browser,
