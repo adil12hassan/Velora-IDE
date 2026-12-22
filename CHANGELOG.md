@@ -7,6 +7,20 @@ All notable changes to Velora are recorded here. The format follows
 Velora's first public release was v0.0.1. This changelog records the later
 development releases as well as the original release history.
 
+## [Unreleased] - 0.3.3 in development
+
+### Security
+
+- Strict Content Security Policy instead of none, with Monaco workers,
+  Tauri IPC, Markdown images, the localhost preview and the in-app
+  browser kept working.
+- The opened project root is held in Rust state; commands no longer
+  trust a root value sent by the UI.
+- Deleting a file or folder from the tree sends it to the Recycle Bin
+  instead of deleting it permanently.
+- Pages in the in-app browser can no longer read the clipboard, and
+  cannot call Tauri commands.
+
 ## [0.3.2] - 22 December 2026
 
 ### Added

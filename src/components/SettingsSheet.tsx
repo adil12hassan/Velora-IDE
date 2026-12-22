@@ -189,7 +189,7 @@ export function SettingsSheet({
             <VeloraMark size={46} />
             <div className="min-w-0 text-[12.5px] leading-relaxed text-ink2">
               <p className="text-[13.5px] font-[620] text-ink">
-                Velora {core?.version ?? "0.3.0"} · by ARQYON Tech
+                Velora {core?.version ?? "0.3.3"} · by ARQYON Tech
               </p>
               <p className="mt-0.5">
                 {desktop && core
