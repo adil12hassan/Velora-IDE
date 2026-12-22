@@ -1520,7 +1520,7 @@ export default function App() {
       id: "search",
       label: "Search the whole project",
       hint: "Runs natively in Rust",
-      keys: ["Ctrl", "â‡§", "F"],
+      keys: ["Ctrl", "\u21e7", "F"],
       icon: <Search size={15} />,
       disabled: !workspace,
       run: () => {
