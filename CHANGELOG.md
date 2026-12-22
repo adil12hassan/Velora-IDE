@@ -9,6 +9,17 @@ development releases as well as the original release history.
 
 ## [Unreleased] - 0.3.3 in development
 
+### Added
+
+- Declarative extensions, step 1: themes, snippets and language
+  packs from a `velora-extension.json` manifest, discovered and
+  validated in the Rust core. Official ARQYON Tech extensions ship
+  built in (Aurora Dusk theme, Everyday Snippets, Language Pack);
+  your own are added by dropping a folder into the extensions
+  folder. No extension code runs, permissions are declared in the
+  manifest and shown in the panel, and invalid extensions report
+  why they did not load. Format in docs/extensions.md.
+
 ### Security
 
 - Strict Content Security Policy instead of none, with Monaco workers,
