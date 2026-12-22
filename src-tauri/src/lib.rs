@@ -12,6 +12,7 @@
 mod auth;
 mod backup;
 mod core;
+mod extensions;
 mod git;
 mod preview;
 mod runner;
@@ -23,6 +24,7 @@ use core::{
     CoreInfo, FileBaseline, FileContent, ImageContent, ReplaceResult, SavedFile, SearchResult,
     Workspace, WriteOutcome,
 };
+use extensions::ExtensionInfo;
 use git::{GitCommitInfo, GitDiff, GitIdentity, GitOutput, GitStatus};
 use preview::{Preview, PreviewRequestLog, PreviewServer};
 use runner::RunPlan;
@@ -68,6 +70,24 @@ impl ProjectRoot {
             Err("That recovery folder does not belong to the open project.".to_string())
         }
     }
+}
+
+#[tauri::command]
+fn list_extensions(app: AppHandle) -> Result<Vec<ExtensionInfo>, String> {
+    let app_data = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("Velora could not find its data folder: {error}"))?;
+    Ok(extensions::list_extensions(&app_data))
+}
+
+#[tauri::command]
+fn open_extensions_folder(app: AppHandle) -> Result<String, String> {
+    let app_data = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("Velora could not find its data folder: {error}"))?;
+    extensions::open_extensions_folder(&app_data)
 }
 
 #[tauri::command]
@@ -780,7 +800,9 @@ pub fn run() {
             terminal_resize,
             terminal_close,
             watch_files,
-            watch_stop
+            watch_stop,
+            list_extensions,
+            open_extensions_folder
         ])
         .build(tauri::generate_context!())
         .expect("error while building Velora");

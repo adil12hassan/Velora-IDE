@@ -1,0 +1,16 @@
+{
+  "id": "arqyon.everyday-snippets",
+  "name": "Everyday Snippets",
+  "publisher": "ARQYON Tech",
+  "version": "1.0.0",
+  "description": "Official snippets for TypeScript, JavaScript, Rust and Python everyday code.",
+  "permissions": [],
+  "contributes": {
+    "snippets": [
+      { "language": "typescript", "path": "typescript.json" },
+      { "language": "javascript", "path": "typescript.json" },
+      { "language": "rust", "path": "rust.json" },
+      { "language": "python", "path": "python.json" }
+    ]
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "id": "arqyon.language-pack",
+  "name": "Language Pack",
+  "publisher": "ARQYON Tech",
+  "version": "1.0.0",
+  "description": "Official extra file-type detection: Zig, Gleam, Astro and Prisma files open with sensible highlighting.",
+  "permissions": [],
+  "contributes": {
+    "languages": [
+      { "id": "rust", "extensions": ["zig", "gleam"] },
+      { "id": "html", "extensions": ["astro"] },
+      { "id": "graphql", "extensions": ["prisma"] }
+    ]
+  }
+}

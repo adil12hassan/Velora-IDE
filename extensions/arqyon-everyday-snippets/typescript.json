@@ -1,0 +1,6 @@
+[
+  { "prefix": "clg", "label": "console.log", "body": "console.log($1);", "description": "Log a value" },
+  { "prefix": "fn", "label": "function", "body": "function ${1:name}(${2:args}) {\n\t$0\n}", "description": "Named function" },
+  { "prefix": "afn", "label": "async function", "body": "async function ${1:name}(${2:args}) {\n\t$0\n}", "description": "Async function" },
+  { "prefix": "try", "label": "try catch", "body": "try {\n\t$1\n} catch (error) {\n\t$0\n}", "description": "Try / catch block" }
+]

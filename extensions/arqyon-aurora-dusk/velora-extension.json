@@ -1,0 +1,11 @@
+{
+  "id": "arqyon.aurora-dusk",
+  "name": "Aurora Dusk",
+  "publisher": "ARQYON Tech",
+  "version": "1.0.0",
+  "description": "An official Velora theme: deep violet ink, soft rose light, calm code colours.",
+  "permissions": [],
+  "contributes": {
+    "themes": [{ "id": "aurora-dusk", "label": "Aurora Dusk", "path": "theme.json" }]
+  }
+}
