@@ -40,7 +40,7 @@ use std::time::Duration;
 /// Copy the Client ID (it is public and safe to ship) into the string
 /// below. Full steps: docs/github-sign-in.md.
 /// ------------------------------------------------------------------
-pub const GITHUB_CLIENT_ID: &str = "";
+pub const GITHUB_CLIENT_ID: &str = "Ov23liN4BSoir4z7zcqr";
 
 /// The minimum Velora asks GitHub for: `repo` so private repositories
 /// and pushes work, `read:user` so the studio can show who is signed
