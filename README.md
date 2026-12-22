@@ -279,25 +279,34 @@ every disk operation should go through a checked command.
   interface parses every IPC response and every stored preference with Zod
   before trusting it.
 
-Two honest limitations, so nobody has to discover them: `.gitignore` support
+One honest limitation, so nobody has to discover it: `.gitignore` support
 covers the root file with plain names, folder names, anchored paths and
-wildcards, but not negations or nested `.gitignore` files; and the content
-security policy is still Tauri's scaffold default, which is worth tightening
-before Velora is distributed to anyone else.
+wildcards, but not negations or nested `.gitignore` files. The content
+security policy is strict: scripts only from the app itself, no inline
+scripts, with Monaco workers, Markdown images and the localhost preview
+allowed inside it.
 
 Save conflict detection compares file size and modification time. A rewrite
 with identical size and timestamp granularity can evade that check. There is
 no background file watcher; checks happen when documents are activated, the
 window regains focus, and before running a file. Save replacement uses a
 temporary file in the same folder, then the platform's rename operation.
-As-you-type preview, language servers, external formatters, extensions and
-local history are not implemented yet.
+Language servers, external formatters, code extensions and local history
+are not implemented yet. Declarative extensions - themes, snippets and
+language packs, with no code execution - are built and documented in
+[docs/extensions.md](docs/extensions.md).
 
 ## A note on naming things
 
 *Velora* comes from *velum* - a veil, a sail - and the light that moves across
 one. The interface is built on exactly that idea: glass over moving colour,
 with the work itself kept calm and opaque in the middle.
+
+## Documentation
+
+User documentation lives in [docs/](docs/README.md): getting started,
+editing, terminal, Git and GitHub, extensions, shortcuts, security,
+troubleshooting, and the honest roadmap.
 
 ## Licence
 
