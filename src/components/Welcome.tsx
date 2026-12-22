@@ -199,7 +199,7 @@ export function Welcome({
               ))}
             </ul>
             <p className="mt-5 border-t border-line pt-4 text-[12px] leading-relaxed text-ink3">
-              Coming later, and not pretended at today: extensions, proper
+              Coming later, and not pretended at today: proper
               C++ project configuration, language servers for real
               diagnostics and go-to-definition, a background file watcher,
               local history, external formatters, preview request logs, and
@@ -207,10 +207,6 @@ export function Welcome({
             </p>
           </section>
         </div>
-        <section className="mt-8 rounded-3xl border border-line bg-glass-soft p-5">
-          <h2 className="eyebrow">Extensions</h2>
-          <p className="mt-2 text-[13px] text-ink2">Coming soon. Velora’s extension system is planned for a future release.</p>
-        </section>
       </div>
     </div>
   );
