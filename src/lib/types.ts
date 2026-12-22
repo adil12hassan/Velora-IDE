@@ -222,6 +222,8 @@ export const SettingsSchema = z.object({
   minimap: z.boolean().default(false),
   lineNumbers: z.boolean().default(true),
   inspector: z.boolean().default(true),
+  sidebarWidth: z.number().int().min(220).max(520).default(288),
+  sidebarOpen: z.boolean().default(true),
   autoSave: z.enum(["off", "afterDelay", "onFocusChange", "onWindowChange"]).default("afterDelay"),
   autoSaveDelayMs: z.number().int().min(200).max(10000).default(1000),
   formatOnSave: z.boolean().default(false),

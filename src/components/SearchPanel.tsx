@@ -114,7 +114,7 @@ export function SearchPanel({ root, active, onOpenAt, onLog }: SearchPanelProps)
         </p>
       </div>
 
-      <div className="soft-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+      <div className="soft-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2 pb-3">
         {busy && (
           <p className="flex items-center gap-2 px-3 py-8 text-[12.5px] text-ink3">
             <LoaderCircle size={15} className="animate-spin text-accent" />

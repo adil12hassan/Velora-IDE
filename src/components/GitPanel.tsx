@@ -654,7 +654,7 @@ export function GitPanel({
         </button>
       </div>
 
-      <div className="soft-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+      <div className="soft-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2 pb-3">
         {status.entries.length === 0 ? (
           <div className="px-4 py-8 text-center">
             <p className="font-display text-[17px] text-ink2 italic">
@@ -968,7 +968,7 @@ function NoteBox({
         className="mt-[5px] h-[7px] w-[7px] flex-none rounded-full"
         style={{ background: colour, boxShadow: `0 0 8px ${colour}` }}
       />
-      <pre className="soft-scroll max-h-[150px] min-w-0 flex-1 overflow-y-auto font-mono text-[11px] leading-relaxed break-words whitespace-pre-wrap text-ink2 select-text">
+      <pre className="soft-scroll max-h-[150px] min-w-0 flex-1 overflow-x-hidden overflow-y-auto font-mono text-[11px] leading-relaxed break-words whitespace-pre-wrap text-ink2 select-text">
         {note.text}
       </pre>
       <button type="button" className="icon-btn flex-none !h-6 !w-6" title="Dismiss" onClick={onDismiss}>
@@ -1014,7 +1014,7 @@ function BranchMenu({
       aria-label="Branches"
     >
       <p className="eyebrow px-3 pt-2.5 pb-1.5">Branches</p>
-      <div className="soft-scroll max-h-[220px] overflow-y-auto">
+      <div className="soft-scroll max-h-[220px] overflow-x-hidden overflow-y-auto">
         {status.branches.length === 0 && (
           <p className="px-3 py-2 text-[12px] text-ink3">
             No branches yet — the first commit makes one.

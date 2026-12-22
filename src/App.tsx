@@ -1,4 +1,4 @@
-﻿import {
+import {
   Suspense,
   lazy,
   useCallback,
@@ -178,7 +178,7 @@ export default function App() {
   const [documents, setDocuments] = useState<OpenDocument[]>([]);
   const [activePath, setActivePath] = useState<string | null>(null);
   const [sideView, setSideView] = useState<SideView>("project");
-  const [showProject, setShowProject] = useState(true);
+  const [showProject, setShowProjectState] = useState(() => loadSettings().sidebarOpen);
   const [showOutput, setShowOutput] = useState(false);
   const [palette, setPalette] = useState<"commands" | "files" | null>(null);
   const [showSettings, setShowSettings] = useState(false);
@@ -232,6 +232,17 @@ export default function App() {
   const previewLogCursor = useRef(0);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  const sidebarRef = useRef<HTMLElement | null>(null);
+  const sidebarDrag = useRef<{ startX: number; startWidth: number; width: number; frame: number } | null>(null);
+  const setShowProject = useCallback((value: boolean | ((current: boolean) => boolean)) => {
+    setShowProjectState((current) => {
+      const next = typeof value === "function" ? value(current) : value;
+      if (next !== current) {
+        setSettings((prev) => (prev.sidebarOpen === next ? prev : { ...prev, sidebarOpen: next }));
+      }
+      return next;
+    });
+  }, []);
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;
 
@@ -1827,7 +1838,11 @@ export default function App() {
         {/* Middle: the cards */}
         <main className="flex min-h-0 flex-1 gap-3">
           {workspace && showProject && (
-            <aside className="glass-card anim-rise flex w-[288px] flex-none flex-col overflow-hidden">
+            <aside
+              ref={sidebarRef}
+              className="glass-card anim-rise relative flex flex-none flex-col overflow-hidden"
+              style={{ width: settings.sidebarWidth, maxWidth: "45vw" }}
+            >
               <div className="flex-none px-4.5 pt-4.5 pb-3">
                 <div className="flex items-baseline justify-between gap-2">
                   <h2 className="font-display truncate text-[19px] font-[560] text-ink">
@@ -1877,7 +1892,7 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="min-h-0 flex-1">
+              <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
                 {/* All three stay mounted, so a search survives a glance
                     at the tree and the tree keeps its open folders. */}
                 <div className={sideView === "project" ? "h-full" : "hidden"}>
@@ -1972,6 +1987,58 @@ export default function App() {
                   </span>
                 </button>
               )}
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize the project card. Drag to resize, double-click to reset."
+                title="Drag to resize - double-click to reset"
+                className="group absolute top-0 right-0 z-10 flex h-full w-[10px] cursor-col-resize touch-none items-center justify-center"
+                onDoubleClick={() => setSettings((prev) => ({ ...prev, sidebarWidth: 288 }))}
+                onPointerDown={(event) => {
+                  if (event.button !== 0) return;
+                  event.preventDefault();
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  sidebarDrag.current = {
+                    startX: event.clientX,
+                    startWidth: sidebarRef.current?.getBoundingClientRect().width ?? settingsRef.current.sidebarWidth,
+                    width: settingsRef.current.sidebarWidth,
+                    frame: 0,
+                  };
+                  document.body.style.cursor = "col-resize";
+                  document.body.style.userSelect = "none";
+                }}
+                onPointerMove={(event) => {
+                  const drag = sidebarDrag.current;
+                  if (!drag) return;
+                  const max = Math.min(520, Math.floor(window.innerWidth * 0.45));
+                  drag.width = Math.round(Math.min(max, Math.max(220, drag.startWidth + event.clientX - drag.startX)));
+                  if (drag.frame) return;
+                  drag.frame = requestAnimationFrame(() => {
+                    drag.frame = 0;
+                    if (sidebarRef.current) sidebarRef.current.style.width = `${drag.width}px`;
+                  });
+                }}
+                onPointerUp={(event) => {
+                  const drag = sidebarDrag.current;
+                  if (!drag) return;
+                  if (drag.frame) cancelAnimationFrame(drag.frame);
+                  sidebarDrag.current = null;
+                  document.body.style.cursor = "";
+                  document.body.style.userSelect = "";
+                  try { event.currentTarget.releasePointerCapture(event.pointerId); } catch { /* already released */ }
+                  setSettings((prev) => (prev.sidebarWidth === drag.width ? prev : { ...prev, sidebarWidth: drag.width }));
+                }}
+                onPointerCancel={() => {
+                  const drag = sidebarDrag.current;
+                  if (drag?.frame) cancelAnimationFrame(drag.frame);
+                  sidebarDrag.current = null;
+                  document.body.style.cursor = "";
+                  document.body.style.userSelect = "";
+                  if (sidebarRef.current) sidebarRef.current.style.width = `${settingsRef.current.sidebarWidth}px`;
+                }}
+              >
+                <span className="h-10 w-[3px] rounded-full bg-line-strong opacity-0 transition-opacity duration-150 group-hover:opacity-100" aria-hidden />
+              </div>
             </aside>
           )}
 

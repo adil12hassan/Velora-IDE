@@ -529,7 +529,7 @@ export function FileTree({
     if (!edit) return null;
     const kind = edit.mode === "create" ? edit.kind : edit.node.kind;
     const typedName = editValue.split(/[\\/]/).filter(Boolean).pop() ?? "";
-    const indent = 10 + depth * 14;
+    const indent = Math.min(10 + depth * 14, 150);
     return (
       <div key={key} className="absolute right-0 left-0" style={{ top }}>
         <Guides depth={depth} />
@@ -647,7 +647,7 @@ export function FileTree({
       tabIndex={0}
       role="tree"
       aria-label="Project files"
-      className="soft-scroll h-full overflow-y-auto px-2 outline-none"
+      className="soft-scroll h-full overflow-x-hidden overflow-y-auto px-2 outline-none"
       onKeyDown={onKeyDown}
       onScroll={(event) => {
         const top = event.currentTarget.scrollTop;
@@ -681,7 +681,7 @@ export function FileTree({
               <div
                 key={row.key}
                 className="absolute right-0 left-0 flex items-center text-[12px] text-ink3 italic"
-                style={{ top, height: ROW, paddingLeft: 10 + row.depth * 14 + 19 }}
+                style={{ top, height: ROW, paddingLeft: Math.min(10 + row.depth * 14, 150) + 19 }}
               >
                 <Guides depth={row.depth} />
                 empty
@@ -754,7 +754,7 @@ const TreeRow = memo(function TreeRow({
   isDirty,
   actions,
 }: RowProps) {
-  const indent = 10 + depth * 14;
+  const indent = Math.min(10 + depth * 14, 150);
   const directory = node.kind === "directory";
   return (
     <div className="absolute right-0 left-0" style={{ top, height: ROW }}>
