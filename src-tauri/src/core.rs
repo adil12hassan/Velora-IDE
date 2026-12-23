@@ -3096,7 +3096,13 @@ pub(crate) mod tests {
         // skipped and counted, the config error has no location.
         assert_eq!(parsed.problems.len(), 1, "{:?}", parsed.problems);
         let problem = &parsed.problems[0];
-        assert!(problem.path.ends_with("src/App.tsx"), "{}", problem.path);
+        // Display paths use the platform separator (backslashes on
+        // Windows), so compare with separators normalised.
+        assert!(
+            problem.path.replace('\\', "/").ends_with("src/App.tsx"),
+            "{}",
+            problem.path
+        );
         assert_eq!((problem.line, problem.column), (3, 14));
         assert_eq!(problem.severity, "error");
         assert_eq!(problem.source, "tsc");
@@ -3153,7 +3159,10 @@ pub(crate) mod tests {
         assert_eq!(parsed.problems.len(), 2, "{:?}", parsed.problems);
         let error = &parsed.problems[0];
         assert!(
-            error.path.ends_with("src-tauri/src/lib.rs"),
+            error
+                .path
+                .replace('\\', "/")
+                .ends_with("src-tauri/src/lib.rs"),
             "{}",
             error.path
         );
