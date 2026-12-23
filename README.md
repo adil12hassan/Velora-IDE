@@ -50,9 +50,11 @@ deep ink with aurora colour, and *Morning*, warm paper with soft colour - along
 with four accents: Iris, Champagne, Jade and Rose. Motion is short and physical,
 and it respects `prefers-reduced-motion`.
 
-The mark is two ribbons of light meeting at a point, with a small star where
-the second ribbon begins. It's drawn once in `public/velora.svg` and generated
-into every app icon from there.
+The mark is a V made of two frosted-glass panels - iris violet on the left,
+jade on the right - meeting over a small amber cursor point on a deep ink
+tile. It's drawn once in `public/velora.svg` and generated into every app
+icon from there; changing the SVG and running `npm install` regenerates the
+icons.
 
 ## What works today
 

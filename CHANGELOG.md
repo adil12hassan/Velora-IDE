@@ -9,6 +9,16 @@ development releases as well as the original release history.
 
 ## [Unreleased] - 0.3.5 in development
 
+### Changed
+
+- A new Velora mark: a V made of two frosted-glass panels, iris
+  violet and jade, meeting over a small amber cursor point on a
+  deep ink tile. It replaces the ribbon mark in the app, the
+  welcome screen and Preferences, and every app icon is generated
+  from it. Icon generation now notices when the source SVG changes,
+  so `npm install` refreshes the icons instead of keeping the old
+  ones.
+
 ### Added
 
 - VS Icons, a new official extension, installed and enabled by
