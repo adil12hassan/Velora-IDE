@@ -11,13 +11,24 @@ development releases as well as the original release history.
 
 ### Fixed
 
+- Velora no longer reloads itself during ordinary work in dev.
+  The Vite watcher ignored only src-tauri, and a custom ignore
+  list replaces Vite's defaults, so .git and node_modules were
+  being watched: opening the Git panel or running a small
+  terminal command wrote files there and Vite answered with a
+  full page reload, blurring and redrawing the screen. The
+  watcher now ignores .git, node_modules, generated output and
+  Rust build folders, so only real source edits hot-update.
 - The last Rust dead-code warnings are gone: the unused plan_run
   wrapper was removed, and TermTint role styles and the warning
   line now run through Velora's own log lines. The dev start
   check also prints the installed and locked monaco-editor
   versions and refuses a lockfile downgraded below 0.58, instead
   of staying silent while Vite fails on the worker imports.
-- monaco-editor is back on 0.58 in package.json and the lockfile.
+- monaco-editor is back on 0.58 in package.json, matching the
+  lockfile again. A later local update changed only package.json
+  to 0.53, leaving the lockfile at 0.58, so npm ci refused the
+  out-of-sync pair and both CI jobs failed at their first step.
   A local dependency update had quietly put 0.53 back, while the
   code uses the 0.58 worker paths and TypeScript API, so CI and
   the dev server both failed to resolve the Monaco workers. The
@@ -54,6 +65,13 @@ development releases as well as the original release history.
 
 ### Changed
 
+- Launch is lighter. Search, Git, Extensions, Upcoming, the
+  extension page, the inspector and the image, SVG and licence
+  previews now load on first use instead of at startup, and the
+  Search and Git panels mount on first visit rather than hidden
+  beside the tree. The launch chunk went from 545 kB to 469 kB.
+  The production build also targets the modern WebView engine
+  Velora actually runs in, with no modulepreload polyfill.
 - The bundle is about 9 MB smaller. Font packages ship every face
   as woff2 plus a woff fallback for old browsers; Velora runs in
   WebView2, which uses woff2, so the unused woff copies no longer

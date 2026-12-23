@@ -5,7 +5,7 @@ import {
   Search,
   TriangleAlert,
 } from "lucide-react";
-import { contributionSummary, extensionActive } from "../lib/extensions";
+import { contributionSummary, extensionActive, extensionKey } from "../lib/extensions";
 import type { ExtensionInfo, Settings } from "../lib/types";
 
 interface ExtensionsPanelProps {
@@ -20,10 +20,6 @@ interface ExtensionsPanelProps {
   onRefresh: () => void;
   onOpenFolder: () => void;
   onPublishRequest: () => void;
-}
-
-export function extensionKey(ext: ExtensionInfo): string {
-  return `${ext.source}-${ext.folder}`;
 }
 
 /**

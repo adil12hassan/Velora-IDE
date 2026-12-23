@@ -135,16 +135,8 @@ import type {
 } from "./lib/types";
 import { accentHex } from "./lib/theme";
 import { runSaveParticipants } from "./lib/save-participants";
-import { extensionActive, publishExtensions } from "./lib/extensions";
-import { ExtensionsPanel, extensionKey } from "./components/ExtensionsPanel";
-import { ExtensionDetail } from "./components/ExtensionDetail";
-import { UpcomingPanel } from "./components/UpcomingPanel";
+import { extensionActive, extensionKey, publishExtensions } from "./lib/extensions";
 import { FileTree } from "./components/FileTree";
-import { GitPanel } from "./components/GitPanel";
-import { Inspector } from "./components/Inspector";
-import { ImagePane } from "./components/ImagePane";
-import { SvgPreview } from "./components/SvgPreview";
-import { LicensePreview } from "./components/LicensePreview";
 import { VeloraMark, Wordmark } from "./components/Logo";
 import {
   ConfirmSheet,
@@ -153,7 +145,6 @@ import {
   type Notice,
 } from "./components/Overlays";
 import type { Command } from "./components/Palette";
-import { SearchPanel } from "./components/SearchPanel";
 import { Welcome } from "./components/Welcome";
 import type { MonacoEditor } from "./components/EditorPane";
 import type { RunRequest } from "./components/TerminalCard";
@@ -176,6 +167,55 @@ const Palette = lazy(() =>
 const SettingsSheet = lazy(() =>
   import("./components/SettingsSheet").then((module) => ({
     default: module.SettingsSheet,
+  })),
+);
+
+// Sidebar panels are first-visit furniture too: the project tree is
+// what launch shows, so Search, Git, Extensions and Upcoming load
+// when first opened and then stay mounted, keeping their state.
+const SearchPanel = lazy(() =>
+  import("./components/SearchPanel").then((module) => ({
+    default: module.SearchPanel,
+  })),
+);
+const GitPanel = lazy(() =>
+  import("./components/GitPanel").then((module) => ({
+    default: module.GitPanel,
+  })),
+);
+const ExtensionsPanel = lazy(() =>
+  import("./components/ExtensionsPanel").then((module) => ({
+    default: module.ExtensionsPanel,
+  })),
+);
+const UpcomingPanel = lazy(() =>
+  import("./components/UpcomingPanel").then((module) => ({
+    default: module.UpcomingPanel,
+  })),
+);
+const ExtensionDetail = lazy(() =>
+  import("./components/ExtensionDetail").then((module) => ({
+    default: module.ExtensionDetail,
+  })),
+);
+const Inspector = lazy(() =>
+  import("./components/Inspector").then((module) => ({
+    default: module.Inspector,
+  })),
+);
+const ImagePane = lazy(() =>
+  import("./components/ImagePane").then((module) => ({
+    default: module.ImagePane,
+  })),
+);
+const SvgPreview = lazy(() =>
+  import("./components/SvgPreview").then((module) => ({
+    default: module.SvgPreview,
+  })),
+);
+const LicensePreview = lazy(() =>
+  import("./components/LicensePreview").then((module) => ({
+    default: module.LicensePreview,
   })),
 );
 
@@ -204,6 +244,18 @@ export default function App() {
   const [documents, setDocuments] = useState<OpenDocument[]>([]);
   const [activePath, setActivePath] = useState<string | null>(null);
   const [sideView, setSideView] = useState<SideView>(initialSession.sideView);
+  // Panels mount on first visit, not at launch: opening a project
+  // used to mount Search and Git hidden beside the tree, paying
+  // their render and effects before anyone looked at them. Once
+  // visited they stay mounted, so a search survives a glance away.
+  const [visitedSideViews, setVisitedSideViews] = useState<SideView[]>([
+    initialSession.sideView,
+  ]);
+  useEffect(() => {
+    setVisitedSideViews((views) =>
+      views.includes(sideView) ? views : [...views, sideView],
+    );
+  }, [sideView]);
   const [showProject, setShowProjectState] = useState(initialSession.sidebarOpen);
   // One bottom panel, two tabs: Terminal and Output share a single
   // sheet, the way Ctrl+J behaves in the editors people know.
@@ -2720,7 +2772,9 @@ export default function App() {
                     onNotify={(message) => notify("success", message)}
                   />
                 </div>
+                {visitedSideViews.includes("search") && (
                 <div className={sideView === "search" ? "h-full" : "hidden"}>
+                  <Suspense fallback={null}>
                   <SearchPanel
                     root={workspace.path}
                     active={sideView === "search"}
@@ -2731,8 +2785,12 @@ export default function App() {
                     onReplaced={(result) => void onReplaced(result)}
                     onLog={log}
                   />
+                  </Suspense>
                 </div>
+                )}
+                {visitedSideViews.includes("git") && (
                 <div className={sideView === "git" ? "h-full" : "hidden"}>
+                  <Suspense fallback={null}>
                   <GitPanel
                     root={workspace.path}
                     status={git}
@@ -2776,9 +2834,12 @@ export default function App() {
                       })
                     }
                   />
+                  </Suspense>
                 </div>
+                )}
                 </>)}
                 {sideView === "extensions" && (
+                  <Suspense fallback={null}>
                   <ExtensionsPanel
                     extensions={extensions}
                     loading={extensionsLoading}
@@ -2799,8 +2860,13 @@ export default function App() {
                       );
                     }}
                   />
+                  </Suspense>
                 )}
-                {sideView === "upcoming" && <UpcomingPanel />}
+                {sideView === "upcoming" && (
+                  <Suspense fallback={null}>
+                    <UpcomingPanel />
+                  </Suspense>
+                )}
               </div>
 
               {workspace && git?.isRepository && sideView !== "extensions" && sideView !== "upcoming" && (
@@ -3323,6 +3389,7 @@ export default function App() {
 
                 {active?.kind === "image" && active.loaded !== false && !diffView && !showingExtension && !terminalEditorOpen && (
                   <div className="min-w-0 flex-1">
+                    <Suspense fallback={null}>
                     <ImagePane
                       document={active}
                       onDimensions={(path, width, height) =>
@@ -3331,18 +3398,19 @@ export default function App() {
                             ? { ...item, imageWidth: width, imageHeight: height } : item))
                       }
                     />
+                    </Suspense>
                   </div>
                 )}
 
                 {showingSvg && active && active.loaded !== false && !showingExtension && !terminalEditorOpen && (
                   <div className={`min-w-0 flex-1 ${svgMode === "split" ? "border-l border-line" : ""}`}>
-                    <SvgPreview path={active.path} name={active.name} />
+                    <Suspense fallback={null}><SvgPreview path={active.path} name={active.name} /></Suspense>
                   </div>
                 )}
 
                 {showingLicense && active && active.loaded !== false && !showingExtension && !terminalEditorOpen && (
                   <div className={`min-w-0 flex-1 ${licenseMode === "split" ? "border-l border-line" : ""}`}>
-                    <LicensePreview path={active.path} name={active.name} />
+                    <Suspense fallback={null}><LicensePreview path={active.path} name={active.name} /></Suspense>
                   </div>
                 )}
 
@@ -3395,6 +3463,7 @@ export default function App() {
 
                 {showingExtension && activeExtensionKey && (
                   <div className="min-w-0 flex-1">
+                    <Suspense fallback={<SheetLoading label="Opening the extension…" />}>
                     <ExtensionDetail
                       extension={activeExtension}
                       extensions={extensions}
@@ -3412,6 +3481,7 @@ export default function App() {
                       }}
                       onClose={() => closeExtensionTab(activeExtensionKey)}
                     />
+                    </Suspense>
                   </div>
                 )}
 
@@ -3480,11 +3550,13 @@ export default function App() {
 
           {settings.inspector && active && active.loaded !== false && !showBrowser && !diffView && !showingExtension && !terminalEditorOpen && (
             <aside className="glass-card anim-rise w-[266px] flex-none overflow-hidden" style={{ animationDelay: "80ms" }}>
+              <Suspense fallback={null}>
               <Inspector
                 document={active}
                 root={workspace?.path ?? null}
                 onJump={jumpInActive}
               />
+              </Suspense>
             </aside>
           )}
         </main>

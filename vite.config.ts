@@ -82,9 +82,35 @@ export default defineConfig(() => ({
     hmr: host
       ? { protocol: "ws", host, port: 1421 }
       : undefined,
-    watch: { ignored: ["**/src-tauri/**"] },
+    watch: {
+      // A custom ignored list replaces Vite's defaults, so the
+      // defaults must be named again here. Without .git and
+      // node_modules, ordinary work inside Velora's own repo -
+      // opening the Git panel, a terminal git command, npm -
+      // writes small files there and Vite answered with a full
+      // page reload: the screen blurred and reappeared on a
+      // click. Generated output and Rust build folders are the
+      // same story. Only real source edits should hot-update.
+      ignored: [
+        "**/.git/**",
+        "**/node_modules/**",
+        "**/src-tauri/**",
+        "**/dist/**",
+        "**/target/**",
+        "**/.velora/**",
+        "**/test-results/**",
+      ],
+    },
   },
   build: {
+    // Velora ships inside WebView2 / WKWebView, never an old browser,
+    // so build for a modern engine and skip the modulepreload
+    // polyfill. Less transform work, less code to parse at launch.
+    target: "es2022",
+    modulePreload: { polyfill: false },
+    // Gzip sizing every chunk only slows the build and CI; the
+    // numbers that matter are measured when they are needed.
+    reportCompressedSize: false,
     // Monaco is a full editor engine, so its chunk is legitimately large.
     chunkSizeWarningLimit: 6000,
   },
