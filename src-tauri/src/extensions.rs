@@ -1,4 +1,5 @@
-//! Declarative extensions: themes, fonts, snippets and language packs.
+//! Declarative extensions: themes, fonts, snippets, language packs
+//! and file icon packs.
 //!
 //! An extension is a folder with a `velora-extension.json` manifest.
 //! Step 1 extensions declare contributions; they never run code. This
@@ -56,6 +57,8 @@ struct Contributes {
     languages: Vec<LanguageRef>,
     #[serde(default)]
     fonts: Vec<FontRef>,
+    #[serde(default)]
+    file_icons: Vec<FileIconRef>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -93,6 +96,19 @@ pub struct FontRef {
     pub note: String,
     #[serde(default)]
     pub ligatures: bool,
+}
+
+/// A bundled file icon pack an extension offers. The artwork ships
+/// with the app (official VS Icons extension); a manifest only
+/// declares the pack, it cannot point Velora at arbitrary files on
+/// disk, the same rule fonts follow.
+#[derive(Debug, Deserialize, Serialize, Clone)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FileIconRef {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub note: String,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
@@ -158,6 +174,7 @@ pub struct ExtensionInfo {
     pub snippets: Vec<ExtensionSnippets>,
     pub languages: Vec<ExtensionLanguage>,
     pub fonts: Vec<FontRef>,
+    pub file_icons: Vec<FileIconRef>,
     pub error: Option<String>,
 }
 
@@ -176,6 +193,7 @@ fn invalid(folder: &str, source: &str, reason: String) -> ExtensionInfo {
         snippets: Vec::new(),
         languages: Vec::new(),
         fonts: Vec::new(),
+        file_icons: Vec::new(),
         error: Some(reason),
     }
 }
@@ -233,7 +251,11 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), String> {
         }
     }
     let c = &manifest.contributes;
-    if c.themes.len() > 20 || c.snippets.len() > 50 || c.languages.len() > 50 || c.fonts.len() > 50
+    if c.themes.len() > 20
+        || c.snippets.len() > 50
+        || c.languages.len() > 50
+        || c.fonts.len() > 50
+        || c.file_icons.len() > 50
     {
         return Err("This extension declares more contributions than Velora allows.".to_string());
     }
@@ -280,6 +302,20 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), String> {
         }
         if font.note.len() > 200 {
             return Err(format!("Font note for \"{}\" is too long.", font.id));
+        }
+    }
+    for pack in &c.file_icons {
+        let clean_id = !pack.id.is_empty()
+            && pack.id.len() <= 60
+            && pack
+                .id
+                .chars()
+                .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-');
+        if !clean_id || pack.label.trim().is_empty() || pack.label.len() > 80 {
+            return Err(format!("File icon pack \"{}\" is not valid.", pack.id));
+        }
+        if pack.note.len() > 200 {
+            return Err(format!("File icon note for \"{}\" is too long.", pack.id));
         }
     }
     Ok(())
@@ -459,6 +495,7 @@ fn build_info(
         snippets,
         languages,
         fonts: manifest.contributes.fonts.clone(),
+        file_icons: manifest.contributes.file_icons.clone(),
         error: None,
     })
 }
@@ -520,6 +557,11 @@ fn builtin_extensions() -> Vec<ExtensionInfo> {
                     include_str!("../../extensions/arqyon-everyday-snippets/python.json"),
                 ),
             ],
+        ),
+        (
+            "arqyon-vs-icons",
+            include_str!("../../extensions/arqyon-vs-icons/velora-extension.json"),
+            &[],
         ),
         (
             "arqyon-language-pack",
@@ -656,7 +698,7 @@ mod tests {
     #[test]
     fn builtin_extensions_are_valid_and_official() {
         let builtins = builtin_extensions();
-        assert_eq!(builtins.len(), 4);
+        assert_eq!(builtins.len(), 5);
         for ext in &builtins {
             assert!(ext.error.is_none(), "{:?}", ext.error);
             assert!(ext.official);
@@ -670,6 +712,11 @@ mod tests {
             .find(|e| e.id.as_deref() == Some("arqyon.fonts"))
             .expect("official Fonts extension");
         assert_eq!(fonts.fonts.len(), 10);
+        let icons = builtins
+            .iter()
+            .find(|e| e.id.as_deref() == Some("arqyon.vs-icons"))
+            .expect("official VS Icons extension");
+        assert_eq!(icons.file_icons.len(), 1);
         let themes = builtins
             .iter()
             .find(|e| e.id.as_deref() == Some("arqyon.themes"))

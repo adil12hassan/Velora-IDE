@@ -27,10 +27,22 @@ import {
 } from "../lib/files";
 import { describeError, listDirectory } from "../lib/core";
 import type { FileNode } from "../lib/types";
+import { FileIcon } from "./FileIcon";
+import { fileIconUrl } from "../lib/file-icons";
 
 export type TreeOutcome = { path: string } | { error: string };
 
-function FileBadge({ name, active = false, muted = false }: { name: string; active?: boolean; muted?: boolean }) {
+function FileBadge({ name, active = false, muted = false, icons = false }: { name: string; active?: boolean; muted?: boolean; icons?: boolean }) {
+  // VS Icons on: the bundled picture replaces the letter chip, in
+  // the same 17px box so rows never shift. A missing asset falls
+  // back to the chip below.
+  if (icons && fileIconUrl(name)) {
+    return (
+      <span aria-hidden className={`flex h-[17px] w-[17px] flex-none items-center justify-center ${muted ? "opacity-80" : ""}`}>
+        <FileIcon name={name} size={17} />
+      </span>
+    );
+  }
   const ext = name.split(".").pop()?.toLowerCase() ?? "";
   const text = ({ ts: "TS", tsx: "TS", js: "JS", jsx: "JS", rs: "RS", py: "PY", json: "{}", md: "M", css: "#", html: "H" } as Record<string, string>)[ext];
   return <span aria-hidden className={`flex h-[17px] w-[17px] flex-none items-center justify-center rounded-[5px] ${muted ? "opacity-70" : ""}`} style={{ color: dotColour(name), background: active ? "var(--accent-soft)" : "transparent" }}>{text ? <span className="font-mono text-[8px] font-bold">{text}</span> : <FileCode2 size={14} strokeWidth={1.8} />}</span>;
@@ -55,6 +67,8 @@ interface TreeProps {
   /** App owns the confirmation; resolves true only when it really deleted. */
   onDelete: (node: FileNode) => Promise<boolean>;
   onNotify: (message: string) => void;
+  /** VS Icons extension state; off means letter chips and no folder pictures. */
+  iconsEnabled: boolean;
 }
 
 const ROW = 29;
@@ -95,6 +109,7 @@ export function FileTree({
   onRename,
   onDelete,
   onNotify,
+  iconsEnabled,
 }: TreeProps) {
   const initial = useMemo(() => {
     const set = new Set<string>();
@@ -599,9 +614,12 @@ export function FileTree({
           }}
         >
           {kind === "directory" ? (
-            <ChevronRight size={13} strokeWidth={2.4} className="flex-none text-accent" />
+            <>
+              <ChevronRight size={13} strokeWidth={2.4} className="flex-none text-accent" />
+              {iconsEnabled && <FileIcon name={typedName || "folder"} kind="directory" size={17} />}
+            </>
           ) : (
-            <FileBadge name={typedName || "file"} />
+            <FileBadge name={typedName || "file"} icons={iconsEnabled} />
           )}
           <input
             ref={inputRef}
@@ -761,6 +779,7 @@ export function FileTree({
               isOpenFile={openPaths.has(row.node.path)}
               isDirty={dirtyPaths.has(row.node.path)}
               childCount={childrenOf(row.node)?.length ?? null}
+              iconsEnabled={iconsEnabled}
               actions={actions}
             />
           );
@@ -797,6 +816,7 @@ interface RowProps {
   isDirty: boolean;
   /** Null while a lazy folder has not been loaded yet. */
   childCount: number | null;
+  iconsEnabled: boolean;
   actions: {
     click: (node: FileNode) => void;
     context: (node: FileNode, x: number, y: number) => void;
@@ -814,6 +834,7 @@ const TreeRow = memo(function TreeRow({
   isOpenFile,
   isDirty,
   childCount,
+  iconsEnabled,
   actions,
 }: RowProps) {
   const indent = Math.min(10 + depth * 14, 150);
@@ -864,6 +885,9 @@ const TreeRow = memo(function TreeRow({
               className="flex-none text-ink3 transition-transform duration-200"
               style={{ transform: isExpanded ? "rotate(90deg)" : "none" }}
             />
+            {iconsEnabled && (
+              <FileIcon name={node.name} kind="directory" opened={isExpanded} size={17} />
+            )}
             <span className="min-w-0 flex-1 truncate text-[13px] font-[560] tracking-[-0.005em] text-ink">
               {node.name}
             </span>
@@ -897,7 +921,7 @@ const TreeRow = memo(function TreeRow({
           </>
         ) : (
           <>
-            <FileBadge name={node.name} active={isActive} muted={!isOpenFile && !isActive} />
+            <FileBadge name={node.name} active={isActive} muted={!isOpenFile && !isActive} icons={iconsEnabled} />
             <span
               className="min-w-0 flex-1 truncate text-[13px]"
               style={{

@@ -11,6 +11,21 @@ development releases as well as the original release history.
 
 ### Added
 
+- VS Icons, a new official extension, installed and enabled by
+  default: file and folder icons in the Explorer (opened and
+  closed folder variants), on document pills and in the file
+  palette, in the style VS Code users know. The artwork is a
+  curated, unmodified subset of the vscode-icons project - 243
+  icons, about 334 KB, bundled with the app and never downloaded -
+  covering common languages, project files such as package.json,
+  Cargo.toml and tsconfig, and folder names such as src,
+  components and node_modules. Icons from the vscode-icons
+  project are CC BY-SA 4.0 and branded icons remain their owners'
+  copyright; credit and licence in docs/icon-licences.md.
+  Disabling or uninstalling the extension in the Extensions
+  sidebar returns the Explorer to its letter chips and the pills
+  and palette to their dots, at once and with no restart.
+
 - Format document on Alt+Shift+F, plus Format document and Format
   selection in the command palette. Formatting edits the buffer
   only and never saves. TypeScript, JavaScript, JSON, CSS, SCSS,

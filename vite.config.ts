@@ -108,6 +108,12 @@ export default defineConfig(() => ({
     // polyfill. Less transform work, less code to parse at launch.
     target: "es2022",
     modulePreload: { polyfill: false },
+    // VS Icons artwork ships as separate asset files, never inlined
+    // as data URIs: a few hundred small SVGs inlined would bloat the
+    // launch chunk with pictures the tree may never show. The chunk
+    // holds only their URLs; the webview loads what a row needs.
+    assetsInlineLimit: (filePath: string) =>
+      filePath.includes("vscode-icons") ? false : undefined,
     // Gzip sizing every chunk only slows the build and CI; the
     // numbers that matter are measured when they are needed.
     reportCompressedSize: false,

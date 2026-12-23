@@ -151,7 +151,13 @@ import {
 } from "./lib/problems";
 import { ProblemsPane } from "./components/ProblemsPane";
 import { resolveIndent } from "./lib/editorconfig";
-import { extensionActive, extensionKey, publishExtensions } from "./lib/extensions";
+import {
+  extensionActive,
+  extensionKey,
+  fileIconsEnabled,
+  publishExtensions,
+} from "./lib/extensions";
+import { FileIcon } from "./components/FileIcon";
 import { FileTree } from "./components/FileTree";
 import { VeloraMark, Wordmark } from "./components/Logo";
 import {
@@ -448,6 +454,13 @@ export default function App() {
     : null;
   const showingExtension = activeExtensionKey !== null;
   const dirtyDocuments = documents.filter((doc) => doc.dirty);
+  // VS Icons: installed and enabled by default; the settings lists
+  // alone decide, so icons show at first paint and disabling the
+  // extension brings the letter chips back at once.
+  const iconsEnabled = fileIconsEnabled(
+    settings.disabledExtensions,
+    settings.uninstalledExtensions,
+  );
   // Indentation for the active document: the project's .editorconfig
   // where it speaks, the person's tab size setting everywhere else.
   const activeIndent = useMemo(
@@ -3122,6 +3135,7 @@ export default function App() {
                     onRename={renameInTree}
                     onDelete={deleteInTree}
                     onNotify={(message) => notify("success", message)}
+                    iconsEnabled={iconsEnabled}
                   />
                 </div>
                 {visitedSideViews.includes("search") && (
@@ -3343,11 +3357,15 @@ export default function App() {
                           className="flex items-center gap-2"
                           title={doc.path}
                         >
-                          <span
-                            aria-hidden
-                            className="h-[7px] w-[7px] flex-none rounded-full"
-                            style={{ background: dotColour(doc.name) }}
-                          />
+                          {iconsEnabled ? (
+                            <FileIcon name={doc.name} size={15} />
+                          ) : (
+                            <span
+                              aria-hidden
+                              className="h-[7px] w-[7px] flex-none rounded-full"
+                              style={{ background: dotColour(doc.name) }}
+                            />
+                          )}
                           <span
                             className="max-w-[170px] truncate text-[12.5px]"
                             style={{
@@ -4148,6 +4166,7 @@ export default function App() {
             onClose={() => setPalette(null)}
             onOpenFile={(path) => void openFile(path, undefined, 1, true)}
             onSwitchMode={setPalette}
+            iconsEnabled={iconsEnabled}
           />
         </Suspense>
       )}

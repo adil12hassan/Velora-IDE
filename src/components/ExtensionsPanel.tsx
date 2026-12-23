@@ -134,7 +134,7 @@ export function ExtensionsPanel(props: ExtensionsPanelProps) {
   return (
     <div className="soft-scroll h-full overflow-y-auto px-4 pb-5">
       <p className="text-[12px] leading-relaxed text-ink2">
-        Themes, fonts, snippets and language packs from a manifest. No
+        Themes, fonts, snippets, language packs and file icons from a manifest. No
         extension code runs, so speed and security stay yours. Click an
         extension to open its page, where you install, disable and
         choose from it.

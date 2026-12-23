@@ -24,6 +24,22 @@ export function extensionKey(ext: ExtensionInfo): string {
 
 export const FONTS_EXTENSION_ID = "arqyon.fonts";
 export const THEMES_EXTENSION_ID = "arqyon.themes";
+export const VS_ICONS_EXTENSION_ID = "arqyon.vs-icons";
+
+/**
+ * VS Icons is installed and enabled by default, for new and
+ * existing settings alike: it is a built-in official extension, and
+ * the disabled and uninstalled lists start empty, so no migration
+ * key is needed. Reading the lists directly - the way bundled
+ * fonts do - also means the tree shows icons at first paint,
+ * before the Rust core has answered with the extension list.
+ */
+export function fileIconsEnabled(
+  disabledIds: string[],
+  uninstalledIds: string[],
+): boolean {
+  return extensionActive(VS_ICONS_EXTENSION_ID, disabledIds, uninstalledIds);
+}
 
 /** Installed and enabled: the only state whose contributions apply. */
 export function extensionActive(
@@ -74,6 +90,7 @@ export function contributionSummary(ext: ExtensionInfo): string {
   const snippetCount = ext.snippets.reduce((n, g) => n + g.items.length, 0);
   if (snippetCount) parts.push(`${snippetCount} snippets`);
   if (ext.fonts.length) parts.push(`${ext.fonts.length} code fonts`);
+  if (ext.fileIcons.length) parts.push("file and folder icons");
   if (ext.languages.length) {
     const exts = ext.languages.flatMap((l) => l.extensions.map((e) => `.${e}`));
     parts.push(`file types ${exts.join(" ")}`);

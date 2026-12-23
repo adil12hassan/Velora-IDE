@@ -464,6 +464,9 @@ export const ExtensionInfoSchema = z.object({
     id: z.string(), label: z.string(), family: z.string(),
     note: z.string().default(""), ligatures: z.boolean().default(false),
   })).default([]),
+  fileIcons: z.array(z.object({
+    id: z.string(), label: z.string(), note: z.string().default(""),
+  })).default([]),
   error: z.string().nullable(),
 });
 export type ExtensionInfo = z.infer<typeof ExtensionInfoSchema>;

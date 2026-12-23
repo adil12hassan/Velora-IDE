@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CornerDownLeft, Search } from "lucide-react";
 import { dotColour, fuzzyScore, relativePath } from "../lib/files";
 import type { FileNode } from "../lib/types";
+import { FileIcon } from "./FileIcon";
 
 export interface Command {
   id: string;
@@ -21,6 +22,8 @@ interface PaletteProps {
   onClose: () => void;
   onOpenFile: (path: string) => void;
   onSwitchMode: (mode: "commands" | "files") => void;
+  /** VS Icons extension state; off means the coloured dot. */
+  iconsEnabled: boolean;
 }
 
 /**
@@ -36,6 +39,7 @@ export function Palette({
   onClose,
   onOpenFile,
   onSwitchMode,
+  iconsEnabled,
 }: PaletteProps) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
@@ -234,11 +238,15 @@ export function Palette({
                   background: index === selected ? "var(--accent-soft)" : "transparent",
                 }}
               >
-                <span
-                  aria-hidden
-                  className="h-2 w-2 flex-none rounded-full"
-                  style={{ background: dotColour(item.file.name) }}
-                />
+                {iconsEnabled ? (
+                  <FileIcon name={item.file.name} size={18} />
+                ) : (
+                  <span
+                    aria-hidden
+                    className="h-2 w-2 flex-none rounded-full"
+                    style={{ background: dotColour(item.file.name) }}
+                  />
+                )}
                 <span className="min-w-0 flex-1 truncate text-[13.5px] font-[560] text-ink">
                   {item.file.name}
                 </span>

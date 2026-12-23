@@ -136,9 +136,12 @@ Everything in this list is real. Anything that isn't built yet is labelled
   Velora, token only in your OS credential store. Commit and GitHub actions
   wait for sign-in; an already signed-in GitHub CLI is recognised.
 - **Declarative extensions, managed in the sidebar.** Themes, fonts,
-  snippets and language packs from a manifest, validated in the Rust
-  core. Official ARQYON Tech extensions - Themes, Fonts, Everyday
-  Snippets, Language Pack - ship built in. The Extensions sidebar
+  snippets, language packs and file icons from a manifest, validated
+  in the Rust core. Official ARQYON Tech extensions - Themes, Fonts,
+  VS Icons, Everyday Snippets, Language Pack - ship built in. VS
+  Icons is installed and enabled by default, so the Explorer shows
+  file and folder icons from the first launch; disabling it returns
+  the letter chips. The Extensions sidebar
   lists them; clicking one opens its page in the editor sheet,
   where it can be installed, disabled, uninstalled and chosen
   from. Your own are
@@ -307,8 +310,8 @@ no background file watcher; checks happen when documents are activated, the
 window regains focus, and before running a file. Save replacement uses a
 temporary file in the same folder, then the platform's rename operation.
 Language servers, external formatters, code extensions and local history
-are not implemented yet. Declarative extensions - themes, snippets and
-language packs, with no code execution - are built and documented in
+are not implemented yet. Declarative extensions - themes, fonts, snippets,
+language packs and file icons, with no code execution - are built and documented in
 [docs/extensions.md](docs/extensions.md).
 
 ## A note on naming things
