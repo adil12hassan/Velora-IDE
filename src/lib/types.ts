@@ -199,6 +199,7 @@ export const TerminalSessionSchema = z.object({
   id: z.string(),
   shell: z.string(),
   cwd: z.string(),
+  welcome: z.string().default(""),
 });
 export type TerminalSessionInfo = z.infer<typeof TerminalSessionSchema>;
 
@@ -277,6 +278,8 @@ export const SettingsSchema = z.object({
     editor: z.record(z.string(), z.string()).default({}),
   }).nullable().default(null),
   previewRequestLogs: z.boolean().default(false),
+  /** TermTint colours for Velora's own terminal lines, on by default. */
+  terminalColors: z.boolean().default(true),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 

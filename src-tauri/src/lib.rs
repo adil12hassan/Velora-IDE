@@ -624,9 +624,44 @@ async fn git_github_url(
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
-async fn plan_run(path: String, project: State<'_, ProjectRoot>) -> Result<RunPlan, String> {
+async fn plan_run(
+    path: String,
+    colors_enabled: Option<bool>,
+    accent_hex: Option<String>,
+    project: State<'_, ProjectRoot>,
+) -> Result<RunPlan, String> {
     let root = project.root()?;
-    runner::plan_run(&root, &path)
+    runner::plan_run_styled(
+        &root,
+        &path,
+        colors_enabled.unwrap_or(true),
+        accent_hex.as_deref(),
+    )
+}
+
+/// Style one Velora-owned terminal line with the TermTint Rust
+/// port. Display only: the interface writes the result to xterm.js,
+/// never to shell input. Text is sanitized in the core.
+#[tauri::command]
+fn terminal_style_message(
+    kind: String,
+    text: String,
+    timestamp: Option<String>,
+    colors_enabled: Option<bool>,
+    accent_hex: Option<String>,
+) -> String {
+    let support = termtint::ColorSupport::for_velora(colors_enabled.unwrap_or(true));
+    match kind.as_str() {
+        "exit" => termtint::exit_line(text.parse::<i32>().ok(), support),
+        "exit-none" => termtint::exit_line(None, support),
+        _ => termtint::log_line(
+            &kind,
+            timestamp.as_deref().unwrap_or(""),
+            &text,
+            accent_hex.as_deref(),
+            support,
+        ),
+    }
 }
 
 #[tauri::command]
@@ -692,6 +727,8 @@ fn terminal_create(
     cwd: Option<String>,
     cols: u32,
     rows: u32,
+    colors_enabled: Option<bool>,
+    accent_hex: Option<String>,
     app: AppHandle,
     terminals: State<'_, Terminals>,
     project: State<'_, ProjectRoot>,
@@ -721,7 +758,14 @@ fn terminal_create(
             let _ = app.emit("terminal-exit", TerminalExit { id, code });
         }
     });
-    terminals.create(cwd.as_deref(), cols, rows, sink)
+    terminals.create(
+        cwd.as_deref(),
+        cols,
+        rows,
+        colors_enabled.unwrap_or(true),
+        accent_hex.as_deref(),
+        sink,
+    )
 }
 
 #[tauri::command]
@@ -834,6 +878,7 @@ pub fn run() {
             preview_server_reload,
             preview_server_logs,
             terminal_create,
+            terminal_style_message,
             terminal_write,
             terminal_resize,
             terminal_close,

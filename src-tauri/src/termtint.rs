@@ -40,13 +40,16 @@
 //!   parsing, the RGB to 256 to named-color downgrade ladder,
 //!   `strip_ansi`, a visible-width estimate, and the default
 //!   semantic theme roles (success, error, warning, info, muted).
-//! - Not ported: the Python print helpers (`print_red` and friends),
-//!   stream capability detection, the Windows console setup, and
-//!   the logging integration. Velora's terminal is a real shell
-//!   rendered by xterm.js, which already speaks truecolor, so
-//!   Velora only needs to *produce* styled lines for its own
-//!   messages, such as the run banner. Detection would be dead code
-//!   here; the downgrade ladder stays because it is pure and tested.
+//! - Adapted: the Python print helpers become pure line builders
+//!   (`success_line`, `error_line` and friends) because a GUI has
+//!   no Python print stream; stream detection becomes
+//!   [`ColorSupport::detect`] plus [`ColorSupport::for_velora`],
+//!   honouring `NO_COLOR` and `FORCE_COLOR`; logging becomes
+//!   [`log_line`] for Velora's own terminal-bound messages. The
+//!   Windows console setup is not needed: ConPTY and xterm.js
+//!   already speak ANSI, so there is no console mode to enable.
+//!   Velora styles only lines it writes itself. User shell input
+//!   and program output are never rewritten.
 //!
 //! The API is Rust-shaped rather than a transliteration: colors are
 //! an enum, so an invalid color name cannot be expressed, and a
@@ -54,6 +57,19 @@
 
 /// The reset sequence every styled run ends with, as in the original.
 pub const RESET: &str = "\x1b[0m";
+
+/// Make untrusted text safe to place inside a styled Velora line.
+/// Existing ANSI/OSC sequences and control characters are removed,
+/// so a file name or log message cannot inject terminal controls,
+/// hyperlinks, clipboard sequences or a fake prompt. Tabs become
+/// spaces; newlines are removed because these are single lines.
+pub fn sanitize(text: &str) -> String {
+    strip_ansi(text)
+        .chars()
+        .map(|ch| if ch == '\t' { ' ' } else { ch })
+        .filter(|ch| !ch.is_control())
+        .collect()
+}
 
 /// One of the sixteen named ANSI colors TermTint supports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,6 +119,26 @@ impl NamedColor {
     fn background_code(self) -> u16 {
         self.foreground_code() + 10
     }
+
+    /// Every named color, standard then bright, for the palette.
+    pub const ALL: [NamedColor; 16] = [
+        NamedColor::Black,
+        NamedColor::Red,
+        NamedColor::Green,
+        NamedColor::Yellow,
+        NamedColor::Blue,
+        NamedColor::Magenta,
+        NamedColor::Cyan,
+        NamedColor::White,
+        NamedColor::BrightBlack,
+        NamedColor::BrightRed,
+        NamedColor::BrightGreen,
+        NamedColor::BrightYellow,
+        NamedColor::BrightBlue,
+        NamedColor::BrightMagenta,
+        NamedColor::BrightCyan,
+        NamedColor::BrightWhite,
+    ];
 
     /// The eight standard colors, in ANSI order. The downgrade
     /// ladder only ever lands on these, as in the original.
@@ -201,6 +237,59 @@ pub enum ColorSupport {
     TrueColor,
 }
 
+impl ColorSupport {
+    /// TermTint's stream detection, as a pure function of the
+    /// environment values it reads. `FORCE_COLOR` wins when set to
+    /// 1, 2 or 3; `NO_COLOR` or `TERM=dumb` disables colour;
+    /// `COLORTERM=truecolor`/`24bit` and 256-colour TERM values
+    /// select their rungs. Velora's xterm.js surface is truecolor,
+    /// so the default here is the top rung.
+    pub fn detect(
+        no_color: bool,
+        force_color: Option<&str>,
+        term: Option<&str>,
+        colorterm: Option<&str>,
+    ) -> ColorSupport {
+        match force_color.map(str::trim) {
+            Some("0") => return ColorSupport::None,
+            Some("1") => return ColorSupport::Ansi16,
+            Some("2") => return ColorSupport::Ansi256,
+            Some("3") | Some("true") => return ColorSupport::TrueColor,
+            _ => {}
+        }
+        if no_color || term == Some("dumb") {
+            return ColorSupport::None;
+        }
+        match colorterm {
+            Some("truecolor") | Some("24bit") => return ColorSupport::TrueColor,
+            _ => {}
+        }
+        match term {
+            Some(value) if value.contains("256color") => ColorSupport::Ansi256,
+            Some(value) if value.contains("color") || value.contains("ansi") => {
+                ColorSupport::Ansi16
+            }
+            _ => ColorSupport::TrueColor,
+        }
+    }
+
+    /// Support for a line Velora itself writes to its terminal.
+    /// The Preferences toggle can turn colour off; otherwise the
+    /// process environment is honoured. Reading three variables
+    /// per Velora line is negligible and starts no process.
+    pub fn for_velora(enabled: bool) -> ColorSupport {
+        if !enabled {
+            return ColorSupport::None;
+        }
+        Self::detect(
+            std::env::var_os("NO_COLOR").is_some(),
+            std::env::var("FORCE_COLOR").ok().as_deref(),
+            std::env::var("TERM").ok().as_deref(),
+            std::env::var("COLORTERM").ok().as_deref(),
+        )
+    }
+}
+
 /// A reusable text style: TermTint's `Style`, as a builder value.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Style {
@@ -293,12 +382,13 @@ impl Style {
     /// With no support, or an empty style, the text is returned
     /// plain, exactly as the original returns it unstyled.
     pub fn render_with(self, text: &str, support: ColorSupport) -> String {
+        let text = sanitize(text);
         if support == ColorSupport::None {
-            return text.to_string();
+            return text;
         }
         let codes = self.codes(support);
         if codes.is_empty() {
-            return text.to_string();
+            return text;
         }
         format!("\x1b[{}m{text}{RESET}", codes.join(";"))
     }
@@ -336,6 +426,194 @@ impl Role {
     pub fn render(self, text: &str) -> String {
         self.style().render(text)
     }
+
+    pub fn render_with(self, text: &str, support: ColorSupport) -> String {
+        self.style().render_with(text, support)
+    }
+
+    /// Parse the interface's log kind names. Unknown kinds are
+    /// muted rather than an error: styling must never break a log.
+    pub fn from_name(name: &str) -> Role {
+        match name {
+            "success" => Role::Success,
+            "error" => Role::Error,
+            "warning" | "warn" => Role::Warning,
+            "info" => Role::Info,
+            _ => Role::Muted,
+        }
+    }
+}
+
+/// One Velora-owned terminal line in a semantic role. This is the
+/// Rust equivalent of TermTint's print helpers and logging handler:
+/// it returns the line instead of printing, because the caller
+/// writes it to xterm.js display only, never to shell input.
+/// Bright variants keep the roles readable on Velora's grey
+/// terminal surface; chips use background/reverse sparingly.
+pub fn message_line(
+    role: Role,
+    text: &str,
+    accent_hex: Option<&str>,
+    support: ColorSupport,
+) -> String {
+    let text = sanitize(text);
+    match role {
+        Role::Success => format!(
+            "{} {}",
+            Style::new()
+                .color(Color::Named(NamedColor::BrightGreen))
+                .reverse()
+                .bold()
+                .render_with(" OK ", support),
+            Style::new()
+                .color(Color::Named(NamedColor::BrightGreen))
+                .bold()
+                .render_with(&text, support)
+        ),
+        Role::Error => format!(
+            "{} {}",
+            Style::new()
+                .color(Color::Named(NamedColor::BrightWhite))
+                .background(Color::Named(NamedColor::Red))
+                .bold()
+                .render_with(" ERROR ", support),
+            Style::new()
+                .color(Color::Named(NamedColor::BrightRed))
+                .bold()
+                .render_with(&text, support)
+        ),
+        Role::Warning => format!(
+            "{} {}",
+            Style::new()
+                .color(Color::Named(NamedColor::Black))
+                .background(Color::Named(NamedColor::BrightYellow))
+                .bold()
+                .render_with(" WARN ", support),
+            Style::new()
+                .color(Color::Named(NamedColor::BrightYellow))
+                .underline()
+                .render_with(&text, support)
+        ),
+        Role::Info => {
+            let accent = accent_hex
+                .and_then(Color::from_hex)
+                .unwrap_or(Color::Named(NamedColor::BrightCyan));
+            Style::new()
+                .color(accent)
+                .italic()
+                .render_with(&text, support)
+        }
+        Role::Muted => Style::new()
+            .color(Color::Named(NamedColor::BrightBlack))
+            .dim()
+            .render_with(&text, support),
+    }
+}
+
+pub fn success_line(text: &str, support: ColorSupport) -> String {
+    message_line(Role::Success, text, None, support)
+}
+pub fn error_line(text: &str, support: ColorSupport) -> String {
+    message_line(Role::Error, text, None, support)
+}
+pub fn warning_line(text: &str, support: ColorSupport) -> String {
+    message_line(Role::Warning, text, None, support)
+}
+pub fn info_line(text: &str, accent_hex: Option<&str>, support: ColorSupport) -> String {
+    message_line(Role::Info, text, accent_hex, support)
+}
+pub fn muted_line(text: &str, support: ColorSupport) -> String {
+    message_line(Role::Muted, text, None, support)
+}
+
+/// Logging integration: a timestamped, role-styled line for
+/// Velora's own output. The message is sanitized by `message_line`.
+pub fn log_line(
+    kind: &str,
+    timestamp: &str,
+    message: &str,
+    accent_hex: Option<&str>,
+    support: ColorSupport,
+) -> String {
+    format!(
+        "{} {}",
+        muted_line(&format!("[{}]", sanitize(timestamp)), support),
+        message_line(Role::from_name(kind), message, accent_hex, support)
+    )
+}
+
+/// All sixteen named colours as blocks. Shown in the welcome line
+/// so the default palette is visible, and it exercises every
+/// bright variant through a real caller.
+pub fn palette_line(support: ColorSupport) -> String {
+    NamedColor::ALL
+        .into_iter()
+        .map(|name| {
+            Style::new()
+                .color(Color::Named(name))
+                .render_with("\u{2588}\u{2588}", support)
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Welcome line for a new terminal session, coloured by default.
+/// Display only; the shell still starts exactly as before.
+pub fn welcome_line(shell: &str, accent_hex: Option<&str>, support: ColorSupport) -> String {
+    let title = format!("Velora terminal - {}", sanitize(shell));
+    let first = info_line(&title, accent_hex, support);
+    let second = format!(
+        "{} {}",
+        palette_line(support),
+        summary_line("TermTint colours on", support)
+    );
+    format!(
+        "{first}
+{second}"
+    )
+}
+
+/// F5 run banner. The accent comes from Preferences as hex, parsed
+/// by the ported `from_hex`; long labels are truncated by visible
+/// width so the banner stays one readable line.
+pub fn run_banner(label: &str, accent_hex: Option<&str>, support: ColorSupport) -> String {
+    let mut text = format!("- Velora run: {} -", sanitize(label));
+    if visible_len(&text) > 96 {
+        text = format!("{}... -", text.chars().take(91).collect::<String>());
+    }
+    let accent = accent_hex
+        .and_then(Color::from_hex)
+        .unwrap_or(Color::Named(NamedColor::BrightCyan));
+    Style::new()
+        .color(accent)
+        .background(Color::Named(NamedColor::BrightBlack))
+        .bold()
+        .underline()
+        .render_with(&text, support)
+}
+
+/// Shell exit line: success, error, or muted with strikethrough
+/// when no exit code exists (for example a signal).
+pub fn exit_line(code: Option<i32>, support: ColorSupport) -> String {
+    match code {
+        Some(0) => success_line("Shell exited with code 0.", support),
+        Some(code) => error_line(&format!("Shell exited with code {code}."), support),
+        None => Style::new()
+            .color(Color::Named(NamedColor::BrightBlack))
+            .dim()
+            .strikethrough()
+            .render_with("- shell exited -", support),
+    }
+}
+
+/// A short coloured summary using `colored`, for callers that only
+/// need one colour. Kept as part of the ported public core.
+pub fn summary_line(text: &str, support: ColorSupport) -> String {
+    let plain = sanitize(text);
+    if support == ColorSupport::None {
+        return plain;
+    }
+    colored(&plain, Color::Named(NamedColor::BrightMagenta))
 }
 
 const CUBE_STEPS: [u8; 6] = [0, 95, 135, 175, 215, 255];
@@ -586,5 +864,68 @@ mod tests {
         assert_eq!(Role::Warning.render("careful"), "\x1b[33mcareful\x1b[0m");
         assert_eq!(Role::Info.render("note"), "\x1b[3;36mnote\x1b[0m");
         assert_eq!(Role::Muted.render("quiet"), "\x1b[2mquiet\x1b[0m");
+    }
+
+    #[test]
+    fn detection_honours_no_color_and_force_color() {
+        assert_eq!(
+            ColorSupport::detect(true, None, Some("xterm-256color"), Some("truecolor")),
+            ColorSupport::None
+        );
+        assert_eq!(
+            ColorSupport::detect(true, Some("2"), None, None),
+            ColorSupport::Ansi256
+        );
+        assert_eq!(
+            ColorSupport::detect(false, Some("1"), None, None),
+            ColorSupport::Ansi16
+        );
+        assert_eq!(
+            ColorSupport::detect(false, None, Some("dumb"), None),
+            ColorSupport::None
+        );
+        assert_eq!(
+            ColorSupport::detect(false, None, Some("xterm-256color"), None),
+            ColorSupport::Ansi256
+        );
+        assert_eq!(
+            ColorSupport::detect(false, None, None, None),
+            ColorSupport::TrueColor
+        );
+    }
+
+    #[test]
+    fn velora_lines_are_coloured_and_sanitized() {
+        let support = ColorSupport::TrueColor;
+        for line in [
+            success_line("done", support),
+            error_line("bad", support),
+            warning_line("careful", support),
+            info_line("note", Some("#9d8cff"), support),
+            muted_line("quiet", support),
+            log_line("warn", "12:00:00", "preview", None, support),
+            welcome_line("PowerShell", Some("#6fd3bd"), support),
+            run_banner("main.py", Some("#f0a8bc"), support),
+            exit_line(Some(0), support),
+            exit_line(Some(2), support),
+            exit_line(None, support),
+            summary_line("summary", support),
+        ] {
+            assert!(line.contains("\x1b["), "{line:?}");
+            assert!(line.ends_with(RESET) || line.contains(RESET));
+        }
+        let injected = error_line("\x1b]52;c;evil\x07hello\nworld", support);
+        assert!(!injected.contains("]52"));
+        assert!(!strip_ansi(&injected).contains('\n'));
+        assert_eq!(success_line("done", ColorSupport::None), " OK  done");
+    }
+
+    #[test]
+    fn palette_covers_all_named_colors() {
+        let palette = palette_line(ColorSupport::TrueColor);
+        for name in NamedColor::ALL {
+            assert!(palette.contains(&format!("\x1b[{}m", name.foreground_code())));
+        }
+        assert_eq!(visible_len(&palette_line(ColorSupport::None)), 47);
     }
 }

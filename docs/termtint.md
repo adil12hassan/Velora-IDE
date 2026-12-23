@@ -11,8 +11,7 @@ Python library for colored and styled terminal output by
   `src-tauri/src/termtint.rs`.
 
 This page exists so the credit is plain and permanent. The port
-lives on the `feature/termtint-rust` testing branch until it has
-been tried on Windows; it is not part of the 0.3.3 release.
+landed in Velora 0.3.4 and TermTint colours are on by default.
 
 ## Why a port, and what it does here
 
@@ -24,11 +23,48 @@ you run a Python script that uses TermTint inside Velora's
 terminal, it already works today.
 
 What Velora does need is a clean way to style its own lines in
-that terminal. That is what the port is for. The first real caller
-is the run banner: press F5 and the terminal shows a styled
-`- Velora run: ... -` line before the command, produced by the
-Rust port. The banner is display only; it is never typed into the
-shell.
+that terminal. That is what the port is for.
+
+## Using TermTint in Velora
+
+TermTint is the default for Velora's own terminal lines:
+
+- A new terminal shows a coloured welcome line and the sixteen
+  colour palette.
+- Press F5 and the terminal shows a styled `- Velora run: ... -`
+  banner in your accent colour before the command.
+- Shell exit lines are green for code 0 and red for a failure.
+- Velora log lines sent to the terminal use success, error,
+  warning, info and muted roles.
+- Programs you run keep their own colours. Velora starts shells
+  with `TERM=xterm-256color`, `COLORTERM=truecolor` and
+  `CLICOLOR=1`, so git, cargo, npm and Python programs can colour
+  their output. Your shell input and program output are never
+  rewritten.
+
+Turn it off in Preferences with **Terminal colours (TermTint)**.
+New terminals then start with `NO_COLOR=1`. Velora also respects
+an inherited `NO_COLOR`; `FORCE_COLOR=1`, `2` or `3` selects the
+16-colour, 256-colour or truecolor rung. Changing the toggle
+affects new terminals and new Velora lines; running shells keep
+the environment they started with.
+
+All styled Velora lines are display only. They are written to the
+terminal view, never typed into the shell. Text inside them is
+sanitized in Rust, so a file name or message cannot inject ANSI,
+OSC, hyperlink or clipboard escape sequences.
+
+## Using TermTint in your own Python project
+
+Inside Velora's terminal:
+
+```powershell
+pip install termtint
+```
+
+Then use the original Python library in your script as its own
+documentation describes. Velora does not bundle Python; your
+project's environment stays yours.
 
 ## What was ported
 
@@ -48,12 +84,19 @@ name cannot be expressed, and a style is a small builder value.
 
 ## What was not ported, and why
 
-- The Python print helpers (`print_red` and friends) - Velora has
-  no Python print stream to write to.
-- Stream capability detection and the Windows console setup -
-  Velora's terminal is rendered by xterm.js and already speaks
-  truecolor, so detection would be dead code here.
-- The logging integration - Velora's Output tab is its own thing.
+- The Python print helpers become pure Rust line builders
+  (`success_line`, `error_line`, `warning_line`, `info_line`,
+  `muted_line`) because a GUI has no Python print stream.
+- Stream capability detection becomes `ColorSupport::detect`,
+  honouring `NO_COLOR`, `FORCE_COLOR`, `TERM` and `COLORTERM`.
+- The logging integration becomes `log_line`, a timestamped
+  role-styled line for Velora's own terminal-bound messages.
+- The Windows console setup is not needed: ConPTY and xterm.js
+  already speak ANSI, so there is no console mode to enable.
+
+No Python runtime and no new dependency were added. Styling is
+string building only, with no background process, network call or
+shell injection path, so the speed and security cost is negligible.
 
 There are no terminal colour palettes in TermTint's source code to
 port; the gallery images in its repository show palettes such as

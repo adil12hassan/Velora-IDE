@@ -19,9 +19,10 @@ import {
   terminalClose,
   terminalCreate,
   terminalResize,
+  terminalStyleMessage,
   terminalWrite,
 } from "../lib/core";
-import { ACCENT_HEX } from "../lib/theme";
+import { ACCENT_HEX, accentHex } from "../lib/theme";
 import { codeFontStack, loadSelectedCodeFont, onCodeFontLoaded } from "../lib/fonts";
 import {
   TerminalDataSchema,
@@ -192,9 +193,19 @@ export default function TerminalCard({
         const parsed = TerminalExitSchema.safeParse(event.payload);
         if (!parsed.success) return;
         const instance = instances.current.get(parsed.data.id);
-        instance?.term.write(
-          `\r\n\x1b[2m- shell exited${parsed.data.code === null ? "" : ` with code ${parsed.data.code}`}. Close this pill, or open a new terminal. -\x1b[0m\r\n`,
-        );
+        const current = settingsRef.current;
+        void terminalStyleMessage(
+          parsed.data.code === null ? "exit-none" : "exit",
+          parsed.data.code === null ? "" : String(parsed.data.code),
+          current.terminalColors,
+          accentHex(current),
+        )
+          .catch(() =>
+            parsed.data.code === null
+              ? "- shell exited -"
+              : `Shell exited with code ${parsed.data.code}.`,
+          )
+          .then((line) => instance?.term.write(`\r\n${line}\r\n`));
         setSessions((current) =>
           current.map((session) =>
             session.id === parsed.data.id ? { ...session, exited: true } : session,
@@ -219,7 +230,19 @@ export default function TerminalCard({
   const createSession = useCallback(
     async (kind: "shell" | "run", cwd: string | null): Promise<string | null> => {
       try {
-        const info = await terminalCreate(cwd, 110, 28);
+        const current = settingsRef.current;
+        const info = await terminalCreate(
+          cwd,
+          110,
+          28,
+          current.terminalColors,
+          accentHex(current),
+        );
+        if (info.welcome) {
+          const queue = pending.current.get(info.id) ?? [];
+          queue.push(new TextEncoder().encode(`${info.welcome}\r\n`));
+          pending.current.set(info.id, queue);
+        }
         counter.current += 1;
         const shellName =
           info.shell.split(/[\\/]/).pop()?.replace(/\.exe$/i, "") ?? "shell";

@@ -56,11 +56,15 @@ development releases as well as the original release history.
 
 ### Added
 
-- TermTint's styling core, ported to Rust in the native core with
-  credit to Hasher Amin under its MIT licence. The F5 run banner
-  is its first real caller: a styled line the terminal shows
-  before the command runs, display only, never typed into the
-  shell. See docs/termtint.md for what was and was not ported.
+- TermTint colours are now the terminal default. The complete
+  styling core is ported to Rust with credit to Hasher Amin under
+  its MIT licence: sixteen colours, styles, RGB and 256-colour
+  rendering, hex parsing, the downgrade ladder, stream detection
+  honouring NO_COLOR and FORCE_COLOR, print-helper line builders
+  and log lines. New terminals show a coloured welcome and
+  palette, F5 shows an accent run banner, and shell exit lines
+  are green or red. Preferences can turn it off; user shell input
+  and program output are never rewritten. See docs/termtint.md.
 - The terminal can live in the editor area. "Move to editor" in the
   terminal header (or the command palette) puts it in the editor
   sheet as a Terminal pill, full height, for long sessions; "Move to

@@ -37,3 +37,14 @@ so you can see what the HTML preview actually requested.
 
 The terminal starts in your project folder. It is a real shell, PowerShell
 on Windows, with no command filtering and no fake output.
+
+## Colours (TermTint)
+
+Terminal colours are on by default, using the TermTint styling
+core ported to Rust (see [termtint.md](termtint.md)). New
+terminals show a coloured welcome line and palette, F5 shows a
+styled run banner, and shell exit lines are green or red by exit
+code. Programs you run keep their own colours; Velora never
+rewrites shell input or program output. Turn Velora's colours
+off in Preferences with **Terminal colours (TermTint)**.
+`NO_COLOR` is respected for new terminals.

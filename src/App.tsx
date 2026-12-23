@@ -133,6 +133,7 @@ import type {
   SideView,
   Workspace,
 } from "./lib/types";
+import { accentHex } from "./lib/theme";
 import { runSaveParticipants } from "./lib/save-participants";
 import { extensionActive, publishExtensions } from "./lib/extensions";
 import { ExtensionsPanel, extensionKey } from "./components/ExtensionsPanel";
@@ -1759,7 +1760,7 @@ export default function App() {
     if (doc.dirty && !(await saveDocument(doc, "unformatted"))) return;
     setRunBusy(true);
     try {
-      const plan = await planRun(workspace.path, doc.path);
+      const plan = await planRun(workspace.path, doc.path, settings.terminalColors, accentHex(settings));
       if (plan.kind === "terminal" && plan.command) {
         log("info", `Run: ${plan.label} - ${plan.command}`);
         showTerminalNow();
@@ -1784,7 +1785,7 @@ export default function App() {
     } finally {
       setRunBusy(false);
     }
-  }, [workspace, activePath, notify, previewHtml, saveDocument, log, fail, checkOpenFiles, openPanel, showTerminalNow]);
+  }, [workspace, activePath, notify, previewHtml, saveDocument, log, fail, checkOpenFiles, openPanel, showTerminalNow, settings]);
 
   const openDiff = useCallback(
     async (path: string, staged: boolean, deleted: boolean) => {

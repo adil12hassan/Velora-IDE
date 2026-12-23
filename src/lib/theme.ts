@@ -13,3 +13,15 @@ export const ACCENT_HEX: Record<Accent, { dark: string; light: string }> = {
   rose: { dark: "f0a8bc", light: "c0506f" },
   custom: { dark: "c8c8c8", light: "555555" },
 };
+
+/** Accent as a hex string for the Rust TermTint core. */
+export function accentHex(settings: {
+  accent: Accent;
+  theme: "dark" | "light";
+  customAccent: string;
+  extensionTheme: { accent: string } | null;
+}): string {
+  if (settings.extensionTheme?.accent) return settings.extensionTheme.accent;
+  if (settings.accent === "custom") return settings.customAccent;
+  return `#${ACCENT_HEX[settings.accent][settings.theme]}`;
+}
