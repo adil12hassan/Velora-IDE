@@ -56,6 +56,11 @@ development releases as well as the original release history.
 
 ### Added
 
+- TermTint's styling core, ported to Rust in the native core with
+  credit to Hasher Amin under its MIT licence. The F5 run banner
+  is its first real caller: a styled line the terminal shows
+  before the command runs, display only, never typed into the
+  shell. See docs/termtint.md for what was and was not ported.
 - The terminal can live in the editor area. "Move to editor" in the
   terminal header (or the command palette) puts it in the editor
   sheet as a Terminal pill, full height, for long sessions; "Move to
