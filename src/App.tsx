@@ -3726,7 +3726,7 @@ export default function App() {
               </>
             ) : (
               <span className="text-ink3">
-                Velora {core?.version ?? "0.3.4"} · ARQYON Tech
+                Velora {core?.version ?? "0.3.5"} · ARQYON Tech
               </span>
             )}
           </div>
