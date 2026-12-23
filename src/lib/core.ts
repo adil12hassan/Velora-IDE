@@ -270,7 +270,7 @@ export function terminalCreate(
 ): Promise<TerminalSessionInfo> {
   return call(
     "terminal_create",
-    { cwd, cols, rows, colorsEnabled, accentHex },
+    { args: { cwd, cols, rows, colorsEnabled, accentHex } },
     TerminalSessionSchema,
   );
 }

@@ -44,6 +44,16 @@ pub struct TerminalInfo {
     pub welcome: String,
 }
 
+/// How a new terminal should start. One struct rather than a row of
+/// loose arguments, so callers name what they mean.
+pub struct TerminalOptions<'a> {
+    pub cwd: Option<&'a str>,
+    pub cols: u32,
+    pub rows: u32,
+    pub colors_enabled: bool,
+    pub accent_hex: Option<&'a str>,
+}
+
 pub enum TerminalEvent {
     Data { id: String, bytes: Vec<u8> },
     Exit { id: String, code: Option<i32> },
@@ -156,34 +166,25 @@ fn size(cols: u32, rows: u32) -> PtySize {
 impl Terminals {
     pub fn create(
         &self,
-        cwd: Option<&str>,
-        cols: u32,
-        rows: u32,
-        colors_enabled: bool,
-        accent_hex: Option<&str>,
+        options: TerminalOptions<'_>,
         sink: EventSink,
     ) -> Result<TerminalInfo, String> {
-        self.create_with(
+        self.create_with(options, sink, &default_shell())
+    }
+
+    fn create_with(
+        &self,
+        options: TerminalOptions<'_>,
+        sink: EventSink,
+        shell: &ShellChoice,
+    ) -> Result<TerminalInfo, String> {
+        let TerminalOptions {
             cwd,
             cols,
             rows,
             colors_enabled,
             accent_hex,
-            sink,
-            &default_shell(),
-        )
-    }
-
-    fn create_with(
-        &self,
-        cwd: Option<&str>,
-        cols: u32,
-        rows: u32,
-        colors_enabled: bool,
-        accent_hex: Option<&str>,
-        sink: EventSink,
-        shell: &ShellChoice,
-    ) -> Result<TerminalInfo, String> {
+        } = options;
         let (program, args, name) = (&shell.program, &shell.args, &shell.name);
         let directory = starting_directory(cwd)?;
         {
@@ -421,12 +422,14 @@ mod tests {
         assert!(
             terminals
                 .create(
-                    Some("/velora/definitely/not/here"),
-                    80,
-                    24,
-                    true,
-                    None,
-                    sink
+                    TerminalOptions {
+                        cwd: Some("/velora/definitely/not/here"),
+                        cols: 80,
+                        rows: 24,
+                        colors_enabled: true,
+                        accent_hex: None,
+                    },
+                    sink,
                 )
                 .is_err()
         );
@@ -444,11 +447,13 @@ mod tests {
         });
         let info = terminals
             .create_with(
-                None,
-                80,
-                24,
-                true,
-                None,
+                TerminalOptions {
+                    cwd: None,
+                    cols: 80,
+                    rows: 24,
+                    colors_enabled: true,
+                    accent_hex: None,
+                },
                 sink,
                 &ShellChoice {
                     program: "/bin/sh".into(),
@@ -505,11 +510,13 @@ mod tests {
         });
         let info = terminals
             .create_with(
-                None,
-                80,
-                24,
-                true,
-                None,
+                TerminalOptions {
+                    cwd: None,
+                    cols: 80,
+                    rows: 24,
+                    colors_enabled: true,
+                    accent_hex: None,
+                },
                 sink,
                 &ShellChoice {
                     program: "/bin/sh".into(),

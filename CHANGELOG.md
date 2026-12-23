@@ -11,6 +11,11 @@ development releases as well as the original release history.
 
 ### Fixed
 
+- CI lint passes again. Terminal creation now takes one options
+  struct in Rust and one arguments struct at the Tauri command,
+  instead of eight loose arguments Clippy rightly refused. No
+  lint was silenced.
+
 - Velora no longer reloads itself during ordinary work in dev.
   The Vite watcher ignored only src-tauri, and a custom ignore
   list replaces Vite's defaults, so .git and node_modules were
