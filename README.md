@@ -39,7 +39,7 @@ shadows. Nothing touches an edge of the window.
 | **The command island** | One pill, centred at the top. Files and commands both start here. |
 | **The project card** | Your tree, project search and git, in a single glass card with a segmented control. All three stay mounted, so a search survives a glance at the tree. |
 | **The sheet** | Code sits on a sheet laid over the canvas: mostly opaque, so text always has calm, even ground under it. The editor's own background matches the sheet exactly, so there's no visible seam where editing begins. |
-| **Document pills** | Open files are pills, not tabs. A coloured dot identifies the file family, an amber dot means unsaved, and middle-click closes. |
+| **Document pills** | Open files are pills, not tabs. A file icon identifies the file (a coloured dot when VS Icons is off), an amber dot means unsaved, and middle-click closes. |
 | **The context card** | Appears on the right when it has something to say: real facts about the open file and an outline you can jump through. |
 | **The dock** | Panels and preferences, centred at the bottom, with the little light under whatever is open. Quiet capsules on either side carry the core status and your cursor position. |
 
@@ -90,8 +90,11 @@ Everything in this list is real. Anything that isn't built yet is labelled
   atomically, and never touches a file with unsaved changes.
 - **A real terminal** (`Ctrl+\``). A proper pseudo-terminal in Rust - ConPTY on
   Windows, PowerShell by default, your project as the working directory - with
-  sessions as pills, colours intact, and shells that keep running while the
-  card is hidden. When a dev server prints its localhost address, Velora
+  colours intact, and shells that keep running while the
+  card is hidden. With two or more terminals a stack down the right
+  side lists one row per session - click to switch, cross to close
+  just that one, plus for a new one - in the bottom panel and in
+  the editor area alike; a single terminal keeps its header pill. When a dev server prints its localhost address, Velora
   offers to open it in the browser card.
 - **Run the current file** (`F5`). Velora saves first, checks the toolchain is
   really installed, and runs the right command in the terminal: Node, a local
@@ -121,7 +124,8 @@ Everything in this list is real. Anything that isn't built yet is labelled
   paths like `src/lib/util.ts` creating their folders along the way. Inline
   rename, delete with a real confirmation, and a glass right-click menu.
 - **Preferences that all do something**: light, accent, code size, wrapping,
-  line numbers, minimap, context card, saving, Markdown sync and preview logs.
+  tab size, format on manual save, line numbers, minimap, context card,
+  saving, Markdown sync and preview logs.
   They persist immediately.
 - **Session restore.** Velora reopens the project you left open, with its
   tabs, active file, cursor and scroll positions, sidebar and bottom panel.
@@ -129,8 +133,26 @@ Everything in this list is real. Anything that isn't built yet is labelled
   through the recovery copies. Closing the project from the command palette
   returns to the welcome screen and makes the next launch start there.
   Recent projects survive restarts too.
-- **Real output** (`Ctrl+J`): what Velora has actually done this session, with
-  times and timings.
+- **Problems, Output and Terminal on one header line** (`Ctrl+J` for
+  the panel, `Ctrl+Shift+M` for Problems). Problems lists live Monaco
+  diagnostics for open files, grouped by file, with All, Errors and
+  Warnings filters and error and warning counts on the tab and in
+  the bottom-right capsule; clicking one jumps to the exact spot.
+  **Check project** runs the project's own tools over the whole
+  project into the same list: the locally installed TypeScript with
+  `tsc --noEmit` (never npx) and `cargo check` with JSON
+  diagnostics, fixed commands only, bounded and cancellable, with
+  a summary of what ran and when. It is not a language server -
+  results are as fresh as the last check. Output is what Velora
+  has actually done this session, with times and timings.
+- **Format document** (`Alt+Shift+F`, plus Format document and
+  Format selection in the command palette). Buffer only, never a
+  save. TypeScript, JavaScript, JSON, CSS, SCSS, Less and HTML use
+  Monaco's bundled formatters; Rust goes through your system
+  `rustfmt`. A language with no formatter yet says so plainly.
+  Indentation follows the project's root `.editorconfig` where it
+  speaks, and the Tab size preference (2, 4 or 8) everywhere else.
+  `Ctrl+G` goes to a line and `Alt+Z` toggles word wrap.
 
 - **GitHub sign-in** through the OAuth device flow - no password typed into
   Velora, token only in your OS credential store. Commit and GitHub actions
@@ -176,7 +198,11 @@ separate process with clear permissions.
 | `Ctrl+\`` | Terminal |
 | `F5` / `Ctrl+F5` | Run the current file (HTML previews in-app) |
 | `F2` | Rename in the tree |
-| `Ctrl+J` | Output |
+| `Ctrl+G` | Go to line |
+| `Alt+Shift+F` | Format document (buffer only, no save) |
+| `Alt+Z` | Toggle word wrap |
+| `Ctrl+J` | Bottom panel (Problems, Output, Terminal) |
+| `Ctrl+Shift+M` | Problems |
 | `Ctrl+,` | Preferences |
 | `Ctrl+O` | Open a project |
 | `Esc` | Close whatever is floating |
@@ -309,8 +335,10 @@ with identical size and timestamp granularity can evade that check. There is
 no background file watcher; checks happen when documents are activated, the
 window regains focus, and before running a file. Save replacement uses a
 temporary file in the same folder, then the platform's rename operation.
-Language servers, external formatters, code extensions and local history
-are not implemented yet. Declarative extensions - themes, fonts, snippets,
+Language servers, code extensions and local history are not
+implemented yet; the only external formatter is `rustfmt` for Rust,
+and other languages use Monaco's bundled formatters or say plainly
+that none exists yet. Declarative extensions - themes, fonts, snippets,
 language packs and file icons, with no code execution - are built and documented in
 [docs/extensions.md](docs/extensions.md).
 

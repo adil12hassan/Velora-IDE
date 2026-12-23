@@ -2,7 +2,7 @@
 
 Velora is a personal, premium desktop code editor by ARQYON Tech, designed
 from scratch rather than borrowed from another editor. These pages describe
-Velora 0.3.3 as it really is. Anything not built yet is labelled *coming*,
+Velora 0.3.5 in development, as it really is. Anything not built yet is labelled *coming*,
 never drawn as if it works.
 
 ![Velora's welcome screen](screenshots/welcome.png)
@@ -16,10 +16,11 @@ never drawn as if it works.
 
 ## Everyday work
 
-- [Editing](editing.md) - tabs, find and replace, autosave and recovery,
+- [Editing](editing.md) - tabs, find and replace, formatting,
+  .editorconfig, Problems and Check project, autosave and recovery,
   and previews for Markdown, HTML, SVG, LICENSE files, and images.
-- [Terminal and output](terminal.md) - the combined bottom panel, multiple
-  terminals, and running the current file with F5.
+- [Terminal and output](terminal.md) - Problems, Output and Terminal on
+  one header line, the terminal stack, and running the current file with F5.
 - [Git and GitHub](git-github.md) - device-flow sign-in, what needs it, and
   everyday Git actions.
 - [Extensions](extensions.md) - official extensions, installing your own by
@@ -41,6 +42,8 @@ never drawn as if it works.
 
 - [Extension manifest format](extensions.md) - the complete format with an
   example.
+- [Icon licences](icon-licences.md) - the VS Icons extension artwork,
+  its vscode-icons source, and the CC BY-SA 4.0 credit.
 - [TermTint in Velora](termtint.md) - the Rust port of Hasher Amin's
   TermTint, what it does here, and its MIT licence.
 - [GitHub sign-in internals](github-sign-in.md) - how device flow works in

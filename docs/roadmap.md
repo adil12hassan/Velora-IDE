@@ -13,7 +13,8 @@ labelled as working in the app until it works.
   you approve first. A plugin crash must never take the studio down.
 - **Language servers.** Diagnostics and go-to-definition, starting with
   TypeScript and Rust. Until then the outline reads the text directly and
-  says so.
+  says so, and Problems is open-file Monaco markers plus Check project
+  (tsc and cargo check on demand), not a language server.
 - **Pull requests and issues** inside Velora, built on GitHub sign-in.
 - **Split editing.**
 

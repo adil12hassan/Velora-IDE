@@ -15,6 +15,17 @@ uninstalling Themes falls back to Evening and Morning.
 
 Motion respects `prefers-reduced-motion`.
 
+## Editing
+
+**Tab size** (2, 4 or 8) sets spaces per indent where the project's
+root `.editorconfig` does not speak; where it does, its
+`indent_style`, `indent_size` and `tab_width` win, per file.
+**Wrap long lines** soft-wraps instead of scrolling sideways, in
+step with **Alt+Z**. **Format on manual save** runs the same
+formatters as **Alt+Shift+F** (Monaco's bundled ones, and `rustfmt`
+for Rust); autosave skips formatting, and a formatter problem never
+blocks the save itself.
+
 ## Code font
 
 The ten bundled code fonts live in the official Fonts extension.
