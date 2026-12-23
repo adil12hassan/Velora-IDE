@@ -8,10 +8,15 @@
 // language/json/json.worker entry point, so Vite reports that import
 // as unresolvable even though the package is "installed". This check
 // compares every direct dependency's installed version with the exact
-// version package-lock.json pins, and installs when they differ, so
-// pulling and running `npm run tauri dev` heals itself.
+// version package-lock.json pins, verifies the Monaco worker files
+// the editor imports actually exist (a partial install can report
+// the right version with files missing), and reinstalls cleanly
+// with `npm ci` when anything differs, so pulling and running
+// `npm run tauri dev` heals itself. Note: this runs before the dev
+// server starts, so pulling while dev is already running cannot
+// heal until Velora is stopped and started again.
 
-import { readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -59,11 +64,28 @@ for (const name of wanted) {
   }
 }
 
+// The exact files src/lib/monaco.ts imports as workers. If any is
+// missing, the install is partial or from the old layout, whatever
+// the version number claims.
+const monacoWorkers = [
+  "esm/vs/editor/editor.worker.js",
+  "esm/vs/language/json/json.worker.js",
+  "esm/vs/language/css/css.worker.js",
+  "esm/vs/language/html/html.worker.js",
+  "esm/vs/language/typescript/ts.worker.js",
+];
+for (const worker of monacoWorkers) {
+  if (!existsSync(join(root, "node_modules", "monaco-editor", worker))) {
+    stale.push(`monaco-editor worker missing (${worker})`);
+    break;
+  }
+}
+
 if (stale.length > 0) {
   console.log(
-    `Packages changed with this pull (${stale.join(", ")}), installing first...`,
+    `Packages changed with this pull (${stale.join(", ")}), reinstalling cleanly first...`,
   );
-  const result = spawnSync("npm", ["install"], {
+  const result = spawnSync("npm", ["ci"], {
     cwd: root,
     stdio: "inherit",
     // npm is npm.cmd on Windows, which needs a shell to launch.
@@ -71,7 +93,7 @@ if (stale.length > 0) {
   });
   if (result.status !== 0) {
     console.error(
-      "npm install did not finish. Run it by hand and look at the error above, then start Velora again.",
+      "npm ci did not finish. Run it by hand and look at the error above, then start Velora again.",
     );
     process.exit(result.status ?? 1);
   }

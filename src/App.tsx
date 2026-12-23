@@ -44,6 +44,7 @@ import {
   X,
 } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { listen } from "@tauri-apps/api/event";
 import {
   coreInfo as fetchCoreInfo,
   createEntry,
@@ -1097,9 +1098,9 @@ export default function App() {
     }
     void watchFiles(workspace.path, paths).catch(() => undefined);
     let unlisten: (() => void) | undefined;
-    void import("@tauri-apps/api/event").then(({ listen }) =>
-      listen("file-changed", () => { void checkOpenFiles(); }),
-    ).then((dispose) => { unlisten = dispose; }).catch(() => undefined);
+    void listen("file-changed", () => { void checkOpenFiles(); })
+      .then((dispose) => { unlisten = dispose; })
+      .catch(() => undefined);
     return () => {
       unlisten?.();
       void watchStop().catch(() => undefined);

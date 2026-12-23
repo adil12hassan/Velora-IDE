@@ -11,6 +11,13 @@ development releases as well as the original release history.
 
 ### Fixed
 
+- The Monaco worker imports now name the exact .js files, and the
+  dev start check also verifies those worker files exist, not only
+  the package version. A partial or stale install heals with a
+  clean reinstall before the dev server starts, instead of Vite
+  failing on the json worker import. Pulling while the dev server
+  is already running still needs one stop and start, because the
+  check runs before the server starts.
 - Closing the last terminal now closes the bottom panel by itself,
   like VS Code, instead of leaving an empty section behind.
   Reopening the terminal brings the panel back with Terminal and
@@ -31,6 +38,14 @@ development releases as well as the original release history.
   deleted only when GitHub itself rejects it, and the Git panel says
   plainly when a saved sign-in could not be confirmed, with a Try
   again button, instead of silently showing the sign-in card.
+
+### Changed
+
+- The bundle is about 9 MB smaller. Font packages ship every face
+  as woff2 plus a woff fallback for old browsers; Velora runs in
+  WebView2, which uses woff2, so the unused woff copies no longer
+  ship. Same fonts on screen, smaller installer and faster
+  updates.
 
 ### Added
 
