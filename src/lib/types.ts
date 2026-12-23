@@ -160,6 +160,7 @@ export const AuthStateSchema = z.object({
   profile: GithubProfileSchema.nullable(),
   source: z.enum(["velora", "gh"]).nullable(),
   ghAvailable: z.boolean(),
+  note: z.string().nullable(),
 });
 export type AuthState = z.infer<typeof AuthStateSchema>;
 

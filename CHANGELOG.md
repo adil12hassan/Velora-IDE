@@ -9,6 +9,15 @@ development releases as well as the original release history.
 
 ## [Unreleased] - 0.3.4 in development
 
+### Fixed
+
+- Reopening Velora no longer signs you out of GitHub when the
+  sign-in check fails for a passing reason - network not ready yet,
+  a timeout, a GitHub rate limit or outage. The saved token is now
+  deleted only when GitHub itself rejects it, and the Git panel says
+  plainly when a saved sign-in could not be confirmed, with a Try
+  again button, instead of silently showing the sign-in card.
+
 ### Added
 
 - The terminal can live in the editor area. "Move to editor" in the
