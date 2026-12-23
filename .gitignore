@@ -34,3 +34,6 @@ desktop.ini
 .env.*
 !.env.example
 *.local
+
+# Icon generation stamp (scripts/ensure-icons.mjs)
+src-tauri/icons/.velora-icon-source.sha256

@@ -1,7 +1,8 @@
 # Velora extensions
 
 Velora extensions are declarative: an extension is a folder with a
-manifest that declares themes, fonts, snippets and language packs. No
+manifest that declares themes, fonts, snippets, language packs and
+file icon packs. No
 extension code runs. That is deliberate - it keeps the studio fast,
 and it means installing an extension can never slow the editor down
 or reach your files.
@@ -31,13 +32,15 @@ you do to an extension happens on that page.
 
 Official extensions by ARQYON Tech ship built into Velora: **Themes**
 (Aurora Dusk, Jade Studio, Champagne Evening, Rose Quartz), **Fonts**
-(the ten bundled code fonts), **Everyday Snippets** and **Language
-Pack**. Their source lives in this repository under `extensions/` and
-doubles as working examples. Disabling or uninstalling Fonts falls
-back to the built-in JetBrains Mono; disabling or uninstalling
-Themes falls back to the built-in Evening and Morning light. Fonts
-and themes can also be chosen in Preferences and from the command
-palette (**Change font**, **Change theme**).
+(the ten bundled code fonts), **VS Icons** (file and folder icons),
+**Everyday Snippets** and **Language Pack**. Their source lives in
+this repository under `extensions/` and doubles as working
+examples. Disabling or uninstalling Fonts falls back to the
+built-in JetBrains Mono; disabling or uninstalling Themes falls
+back to the built-in Evening and Morning light; disabling or
+uninstalling VS Icons returns the Explorer to its letter chips.
+Fonts and themes can also be chosen in Preferences and from the
+command palette (**Change font**, **Change theme**).
 
 There is no online marketplace yet, no download counts and no
 ratings. Only ARQYON Tech publishes official Velora extensions. If
@@ -72,7 +75,8 @@ Every extension folder contains `velora-extension.json`:
     "themes": [{ "id": "my-theme", "label": "My Theme", "path": "theme.json" }],
     "snippets": [{ "language": "typescript", "path": "snippets.json" }],
     "languages": [{ "id": "rust", "extensions": ["zig"] }],
-    "fonts": [{ "id": "my-font", "label": "My Font", "family": "My Font", "note": "Calm and clean.", "ligatures": true }]
+    "fonts": [{ "id": "my-font", "label": "My Font", "family": "My Font", "note": "Calm and clean.", "ligatures": true }],
+    "fileIcons": [{ "id": "my-icons", "label": "My Icons", "note": "Icons for every file." }]
   }
 }
 ```
@@ -162,6 +166,19 @@ applies it to the editor and
 terminal at once. A manifest only declares the choice; it cannot
 point Velora at arbitrary font files on disk. To use a font installed
 on your computer, type its name in Preferences under *Your own font*.
+
+### File icons
+
+A file icon contribution declares an icon pack: `id`, `label` and a
+short `note`. The official VS Icons extension declares the pack
+bundled with Velora - a curated subset of the vscode-icons artwork,
+credited in [icon-licences.md](icon-licences.md) - and it is
+installed and enabled by default, so the Explorer, document pills
+and the file palette show file and folder icons from the first
+launch. A manifest only declares the pack; it cannot point Velora
+at arbitrary icon files on disk, the same rule fonts follow.
+Disabling or uninstalling VS Icons brings back Velora's letter
+chips and dots at once, with no restart.
 
 ## Permissions
 

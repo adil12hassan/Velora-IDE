@@ -9,8 +9,10 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import {
+  AlignLeft,
   ArrowLeft,
   Blocks,
+  CircleAlert,
   CodeXml,
   Columns2,
   Eraser,
@@ -34,6 +36,7 @@ import {
   Save,
   ScrollText,
   SquareTerminal,
+  TriangleAlert,
   Search,
   SlidersHorizontal,
   Sparkles,
@@ -53,9 +56,12 @@ import {
   backupList,
   backupRead,
   backupWrite,
+  cancelCheckProject,
+  checkProject,
   closeWorkspace,
   deleteEntry,
   describeError,
+  formatRust,
   gitDiff as fetchGitDiff,
   gitStatus as fetchGitStatus,
   isDesktop,
@@ -70,6 +76,7 @@ import {
   previewServerStart,
   previewServerReload,
   previewServerLogs,
+  readEditorConfig,
   readFile,
   readImage,
   renameEntry,
@@ -135,7 +142,22 @@ import type {
 } from "./lib/types";
 import { accentHex } from "./lib/theme";
 import { runSaveParticipants } from "./lib/save-participants";
-import { extensionActive, extensionKey, publishExtensions } from "./lib/extensions";
+import {
+  checkSummaryLine,
+  countProblems,
+  mergeProblems,
+  sameProblems,
+  type Problem,
+} from "./lib/problems";
+import { ProblemsPane } from "./components/ProblemsPane";
+import { resolveIndent } from "./lib/editorconfig";
+import {
+  extensionActive,
+  extensionKey,
+  fileIconsEnabled,
+  publishExtensions,
+} from "./lib/extensions";
+import { FileIcon } from "./components/FileIcon";
 import { FileTree } from "./components/FileTree";
 import { VeloraMark, Wordmark } from "./components/Logo";
 import {
@@ -221,6 +243,9 @@ const LicensePreview = lazy(() =>
 
 type MarkdownMode = "source" | "split" | "preview";
 
+/** The bottom panel's three tabs, in header order. */
+type PanelTab = "problems" | "output" | "terminal";
+
 /** Legacy scratch backups are cleared once on launch; the note itself is gone. */
 const LEGACY_SCRATCH_ROOT = "velora://scratch";
 
@@ -241,6 +266,7 @@ export default function App() {
   const [initialSession] = useState<SessionState>(loadSession);
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [editorConfigText, setEditorConfigText] = useState<string | null>(null);
   const [documents, setDocuments] = useState<OpenDocument[]>([]);
   const [activePath, setActivePath] = useState<string | null>(null);
   const [sideView, setSideView] = useState<SideView>(initialSession.sideView);
@@ -257,10 +283,31 @@ export default function App() {
     );
   }, [sideView]);
   const [showProject, setShowProjectState] = useState(initialSession.sidebarOpen);
-  // One bottom panel, two tabs: Terminal and Output share a single
-  // sheet, the way Ctrl+J behaves in the editors people know.
+  // One bottom panel, three tabs on one header line: Problems,
+  // Output and Terminal share a single sheet, the way Ctrl+J behaves
+  // in the editors people know.
   const [panelOpen, setPanelOpen] = useState(initialSession.panelOpen);
-  const [panelTab, setPanelTab] = useState<"terminal" | "output">(initialSession.panelTab);
+  const [panelTab, setPanelTab] = useState<PanelTab>(initialSession.panelTab);
+  // Real Monaco markers across the open models, published by
+  // EditorPane (Monaco itself stays in its lazy chunk). The badge,
+  // the footer capsule and the Problems tab all read this one list.
+  const [problems, setProblems] = useState<Problem[]>([]);
+  const onProblems = useCallback((next: Problem[]) => {
+    setProblems((current) => (sameProblems(current, next) ? current : next));
+  }, []);
+  // The last Check project run: whole-project tsc/cargo diagnostics,
+  // replaced wholesale by each run and cleared when the project
+  // closes or changes. Merged with the live open-file list (the live
+  // copy wins a duplicate) for the tab, the badge and the capsule.
+  const [checkProblems, setCheckProblems] = useState<Problem[]>([]);
+  const [checkRunning, setCheckRunning] = useState(false);
+  const [checkSummary, setCheckSummary] = useState<string | null>(null);
+  const checkRunRef = useRef(0);
+  const allProblems = useMemo(
+    () => mergeProblems(problems, checkProblems),
+    [problems, checkProblems],
+  );
+  const problemCounts = useMemo(() => countProblems(allProblems), [allProblems]);
   const [newTerminalNonce, setNewTerminalNonce] = useState(0);
   const [palette, setPalette] = useState<"commands" | "files" | null>(null);
   const [showSettings, setShowSettings] = useState(false);
@@ -305,6 +352,7 @@ export default function App() {
     if (slot && terminalHost.parentElement !== slot) slot.appendChild(terminalHost);
   }, [terminalPlacement, editorTerminalSlot, panelTerminalSlot, terminalHost]);
   const showOutput = panelOpen && panelTab === "output";
+  const showProblems = panelOpen && panelTab === "problems";
   const [runRequest, setRunRequest] = useState<RunRequest | null>(null);
   const [runBusy, setRunBusy] = useState(false);
   const [showBrowser, setShowBrowser] = useState(false);
@@ -406,6 +454,26 @@ export default function App() {
     : null;
   const showingExtension = activeExtensionKey !== null;
   const dirtyDocuments = documents.filter((doc) => doc.dirty);
+  // VS Icons: installed and enabled by default; the settings lists
+  // alone decide, so icons show at first paint and disabling the
+  // extension brings the letter chips back at once.
+  const iconsEnabled = fileIconsEnabled(
+    settings.disabledExtensions,
+    settings.uninstalledExtensions,
+  );
+  // Indentation for the active document: the project's .editorconfig
+  // where it speaks, the person's tab size setting everywhere else.
+  const activeIndent = useMemo(
+    () =>
+      resolveIndent(
+        editorConfigText,
+        workspace && active && isInside(workspace.path, active.path)
+          ? relativePath(workspace.path, active.path)
+          : null,
+        settings.tabSize,
+      ),
+    [editorConfigText, workspace, active, settings.tabSize],
+  );
   const allFiles = useMemo(
     () => (workspace ? flattenFiles(workspace.tree) : []),
     [workspace],
@@ -507,6 +575,40 @@ export default function App() {
     },
     [log, notify],
   );
+
+  /** Forget the last check; a run in flight is cancelled and its
+   * result, when it lands, belongs to a project that is gone. */
+  const clearCheck = useCallback(() => {
+    checkRunRef.current += 1;
+    setCheckProblems([]);
+    setCheckSummary(null);
+    setCheckRunning(false);
+    if (isDesktop) void cancelCheckProject().catch(() => undefined);
+  }, []);
+
+  // The root .editorconfig is re-read whenever the workspace object
+  // changes - opening a project and rescanning both replace it, so an
+  // edited .editorconfig is picked up on rescan.
+  useEffect(() => {
+    if (!workspace || !isDesktop) {
+      setEditorConfigText(null);
+      return;
+    }
+    let cancelled = false;
+    readEditorConfig()
+      .then((text) => {
+        if (!cancelled) setEditorConfigText(text);
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) {
+          setEditorConfigText(null);
+          log("warn", `.editorconfig could not be read: ${describeError(cause)}`);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [workspace, log]);
 
   useEffect(() => {
     previewLogCursor.current = 0;
@@ -789,6 +891,7 @@ export default function App() {
         for (const doc of documentsRef.current) {
           if (doc.source === "disk") forgetDocument(doc.path);
         }
+        clearCheck();
         setWorkspace(opened);
         if (restoring) {
           setDocuments(restored);
@@ -858,7 +961,7 @@ export default function App() {
         setSessionRevision((value) => value + 1);
       }
     },
-    [fail, log, notify, refreshGit],
+    [fail, log, notify, refreshGit, clearCheck],
   );
 
   // The scratch note was removed in 0.3.3. Old sessions may still name
@@ -891,16 +994,100 @@ export default function App() {
     })();
   }, [initialSession, loadProject, clearLegacyScratchData]);
 
+  // Formatting edits the buffer only - saving stays the person's own
+  // action. Monaco's bundled formatters cover TypeScript, JavaScript,
+  // JSON, CSS/SCSS/Less and HTML; Rust goes through the system
+  // rustfmt in the core; anything else is told honestly that no
+  // formatter exists for it yet, never silently left or faked.
+  const formatDocument = useCallback(
+    async (
+      doc: OpenDocument,
+      selection = false,
+      options: { quiet?: boolean } = {},
+    ): Promise<boolean> => {
+      const editor = editorRef.current;
+      if (
+        !editor ||
+        doc.kind === "image" ||
+        doc.loaded === false ||
+        activePathRef.current !== doc.path
+      ) {
+        if (!options.quiet)
+          notify("info", "Open a text file first, then formatting works on it.");
+        return false;
+      }
+      if (selection && editor.getSelection()?.isEmpty()) {
+        notify("info", "Select some code first, then format the selection.");
+        return false;
+      }
+      if (doc.language === "rust") {
+        if (selection) {
+          notify(
+            "info",
+            "rustfmt formats the whole file. Use Format document for Rust.",
+          );
+          return false;
+        }
+        const before = editor.getValue();
+        try {
+          const formatted = await formatRust(doc.path, before);
+          // The buffer moved while rustfmt ran: applying now would
+          // throw away whatever was just typed.
+          if (editorRef.current !== editor || editor.getValue() !== before) {
+            notify(
+              "info",
+              `${doc.name} changed while formatting, so nothing was applied. Format again when ready.`,
+            );
+            return false;
+          }
+          if (formatted === before) return true;
+          const model = editor.getModel();
+          if (!model) return false;
+          const selections = editor.getSelections();
+          const scrollTop = editor.getScrollTop();
+          editor.pushUndoStop();
+          editor.executeEdits("velora-rustfmt", [
+            { range: model.getFullModelRange(), text: formatted },
+          ]);
+          editor.pushUndoStop();
+          if (selections) editor.setSelections(selections);
+          editor.setScrollTop(scrollTop);
+          return true;
+        } catch (cause) {
+          fail(cause, `Could not format ${doc.name}`);
+          return false;
+        }
+      }
+      const action = editor.getAction(
+        selection
+          ? "editor.action.formatSelection"
+          : "editor.action.formatDocument",
+      );
+      if (!action || !action.isSupported()) {
+        if (!options.quiet)
+          notify(
+            "info",
+            `No formatter available yet for ${languageLabel(doc.language, doc.name)}.`,
+          );
+        return false;
+      }
+      const scrollTop = editor.getScrollTop();
+      await action.run();
+      editor.setScrollTop(scrollTop);
+      return true;
+    },
+    [notify, fail],
+  );
+
   const performSaveDocument = useCallback(
     async (doc: OpenDocument, reason: "manual" | "auto" | "unformatted" = "manual"): Promise<boolean> => {
       if (doc.loaded === false) return false;
       let content = documentContent(doc.path);
       try {
         if (reason === "manual" && settings.formatOnSave && activePath === doc.path) {
-          const editor = editorRef.current;
-          const view = editor?.saveViewState();
-          await editor?.getAction("editor.action.formatDocument")?.run();
-          if (view) editor?.restoreViewState(view);
+          // Quiet: a language with no formatter, or a missing
+          // rustfmt, must never block the save itself.
+          await formatDocument(doc, false, { quiet: true });
         }
         const options = settings;
         const prepared = runSaveParticipants(documentContent(doc.path), options);
@@ -1021,7 +1208,7 @@ export default function App() {
         return false;
       }
     },
-    [workspace, fail, log, notify, refreshGit, settings, activePath, previewServer, browserRequest],
+    [workspace, fail, log, notify, refreshGit, settings, activePath, previewServer, browserRequest, formatDocument],
   );
 
   const saveDocument = useCallback(function save(doc: OpenDocument, reason: "manual" | "auto" | "unformatted" = "manual"): Promise<boolean> {
@@ -1259,6 +1446,7 @@ export default function App() {
     for (const doc of documentsRef.current) {
       if (doc.source === "disk") forgetDocument(doc.path);
     }
+    clearCheck();
     setWorkspace(null);
     setDocuments([]);
     setActivePath(null);
@@ -1269,7 +1457,7 @@ export default function App() {
     setSideView("project");
     setRestoreNotice(null);
     log("info", `Closed ${current.name}. Velora will start on the welcome screen next time unless you open a project.`);
-  }, [fail, log]);
+  }, [fail, log, clearCheck]);
 
   const requestCloseProject = useCallback(() => {
     guardUnsaved(closeProject, "close this project");
@@ -1647,7 +1835,7 @@ export default function App() {
 
   // --- Terminal, browser, previews ---------------------------------------
 
-  const openPanel = useCallback((tab: "terminal" | "output") => {
+  const openPanel = useCallback((tab: PanelTab) => {
     if (tab === "terminal") setTerminalMounted(true);
     setPanelTab(tab);
     setPanelOpen(true);
@@ -1672,8 +1860,9 @@ export default function App() {
     setDiffView(null);
     setActiveExtensionKey(null);
     setTerminalEditorOpen(true);
-    // The bottom panel keeps Output; the terminal has moved upstairs.
-    setPanelTab("output");
+    // The bottom panel keeps Problems and Output; the terminal has
+    // moved upstairs, so its tab steps back to Output.
+    if (panelTabRef.current === "terminal") setPanelTab("output");
     setPanelOpen(false);
   }, []);
 
@@ -1701,9 +1890,9 @@ export default function App() {
    * The last terminal session was closed. In the panel, the whole
    * bottom section closes by itself, like VS Code; the tab is left
    * on Terminal so reopening (Ctrl+`, Ctrl+J, the dock) brings the
-   * panel back with Terminal and Output in the same header line and
+   * panel back with Problems, Output and Terminal on one header line and
    * a fresh shell. In the editor, the Terminal pill goes away and
-   * the panel is not forced open - an Output tab already showing
+   * the panel is not forced open - a Problems or Output tab showing
    * its logs is left exactly as it is.
    */
   const handleLastTerminalClosed = useCallback(() => {
@@ -1740,6 +1929,81 @@ export default function App() {
     if (showOutput) closePanel();
     else openPanel("output");
   }, [showOutput, openPanel, closePanel]);
+
+  /** Ctrl+Shift+M: Problems, or away again if it is already showing. */
+  const toggleProblems = useCallback(() => {
+    if (showProblems) closePanel();
+    else openPanel("problems");
+  }, [showProblems, openPanel, closePanel]);
+
+  /**
+   * A problem row was clicked: bring its document to the sheet - out
+   * of the terminal, out of any preview - and jump to the exact spot.
+   * The panel stays open, so the next problem is one click away.
+   */
+  const openProblem = useCallback(
+    (problem: Problem) => {
+      setTerminalEditorOpen(false);
+      const doc = documentsRef.current.find((item) => item.path === problem.path);
+      if (doc) showSource(doc);
+      void openFile(problem.path, problem.line, problem.column, true);
+    },
+    // showSource and openFile are stable enough for this jump; the
+    // document lookup reads the ref, never a stale list.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [openFile],
+  );
+
+  /**
+   * Check project: the project's own tsc and cargo check over the
+   * whole project, replacing the previous run's results. The live
+   * open-file list is untouched; the two merge for display.
+   */
+  const runCheckProject = useCallback(async () => {
+    const current = workspaceRef.current;
+    if (!current || checkRunning) return;
+    openPanel("problems");
+    const run = ++checkRunRef.current;
+    setCheckRunning(true);
+    try {
+      const result = await checkProject();
+      // Closed or switched project mid-check: the result is stale.
+      if (checkRunRef.current !== run) return;
+      const at = new Date().toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      const summary = `${checkSummaryLine(result)} - ${at}`;
+      const notes = result.tools
+        .map((tool) => tool.note)
+        .filter((note): note is string => Boolean(note));
+      setCheckSummary(notes.length ? `${summary}. ${notes.join(" ")}` : summary);
+      // A cancelled run keeps the previous results, unless a tool
+      // finished first and brought fresh ones with it.
+      if (!result.cancelled || result.problems.length > 0) {
+        setCheckProblems(result.problems.map((problem) => ({ ...problem })));
+      }
+      log(
+        result.cancelled
+          ? "warn"
+          : result.problems.length > 0
+            ? "warn"
+            : "success",
+        `Check project: ${checkSummaryLine(result)} (${(result.elapsedMs / 1000).toFixed(1)}s).${notes.length ? ` ${notes.join(" ")}` : ""}`,
+      );
+    } catch (cause) {
+      if (checkRunRef.current !== run) return;
+      const message = describeError(cause);
+      setCheckSummary(message);
+      log("error", `Check project: ${message}`);
+    } finally {
+      if (checkRunRef.current === run) setCheckRunning(false);
+    }
+  }, [checkRunning, openPanel, log]);
+
+  const cancelCheck = useCallback(() => {
+    void cancelCheckProject().catch(() => undefined);
+  }, []);
 
   /** Ctrl+Shift+`: a brand-new terminal, every single press. */
   const newTerminal = useCallback(() => {
@@ -1916,6 +2180,20 @@ export default function App() {
   // and previous, replace one and all, case, whole word and regex -
   // wired to the shortcuts people already know and made discoverable in
   // the command palette instead of rebuilt worse.
+  // A preview-only sheet has no editor standing on it; step back to
+  // the source first, then the caller opens its widget once Monaco
+  // is there.
+  const showSource = useCallback((doc: OpenDocument) => {
+    if (isLicenseFile(doc.name)) {
+      setLicenseModes((current) => ({ ...current, [doc.path]: "source" }));
+    } else if (["md", "markdown", "mdx"].includes(extensionOf(doc.name))) {
+      setMarkdownModes((current) => ({ ...current, [doc.path]: "source" }));
+    } else if (extensionOf(doc.name) === "svg") {
+      setSvgModes((current) => ({ ...current, [doc.path]: "source" }));
+    }
+    setDiffView(null);
+  }, []);
+
   const openFindInFile = useCallback(
     (replace: boolean) => {
       const doc = documentsRef.current.find((item) => item.path === activePath);
@@ -1923,16 +2201,7 @@ export default function App() {
         notify("info", "Open a text file first, then find works inside it.");
         return;
       }
-      // A preview-only sheet has no editor to search; step back to the
-      // source first, then open the widget once Monaco is standing there.
-      if (isLicenseFile(doc.name)) {
-        setLicenseModes((current) => ({ ...current, [doc.path]: "source" }));
-      } else if (["md", "markdown", "mdx"].includes(extensionOf(doc.name))) {
-        setMarkdownModes((current) => ({ ...current, [doc.path]: "source" }));
-      } else if (extensionOf(doc.name) === "svg") {
-        setSvgModes((current) => ({ ...current, [doc.path]: "source" }));
-      }
-      setDiffView(null);
+      showSource(doc);
       window.setTimeout(() => {
         const editor = editorRef.current;
         if (!editor) return;
@@ -1944,8 +2213,25 @@ export default function App() {
         else notify("info", "Find is not available in this view yet.");
       }, 90);
     },
-    [activePath, notify],
+    [activePath, notify, showSource],
   );
+
+  const goToLine = useCallback(() => {
+    const doc = documentsRef.current.find((item) => item.path === activePath);
+    if (!doc || doc.kind === "image") {
+      notify("info", "Open a text file first, then go to line works inside it.");
+      return;
+    }
+    showSource(doc);
+    window.setTimeout(() => {
+      const editor = editorRef.current;
+      if (!editor) return;
+      editor.focus();
+      const action = editor.getAction("editor.action.gotoLine");
+      if (action) void action.run();
+      else notify("info", "Go to line is not available in this view yet.");
+    }, 90);
+  }, [activePath, notify, showSource]);
 
   // --- Keyboard -------------------------------------------------------
 
@@ -1993,6 +2279,31 @@ export default function App() {
       return;
     }
     if (inTerminal) return;
+    // Alt combinations Velora owns. Monaco binds Alt+Shift+F and
+    // Alt+Z itself, but its word-wrap toggle would desync from the
+    // setting, and its formatter knows nothing of rustfmt - so these
+    // are taken here, in the capture phase, before Monaco sees them.
+    // event.code, not event.key: with Shift held the key reads "F",
+    // and on some layouts Alt rewrites it entirely.
+    if (event.altKey && !mod && !palette && !showSettings && !confirm) {
+      const target = event.target as HTMLElement | null;
+      const typingElsewhere =
+        target?.closest?.("input, textarea, [contenteditable='true']") &&
+        !target?.closest?.(".monaco-editor");
+      if (!typingElsewhere && event.shiftKey && event.code === "KeyF") {
+        take(() => {
+          if (active) void formatDocument(active);
+          else notify("info", "Open a text file first, then formatting works on it.");
+        });
+        return;
+      }
+      if (!typingElsewhere && !event.shiftKey && event.code === "KeyZ") {
+        take(() =>
+          setSettings((current) => ({ ...current, wordWrap: !current.wordWrap })),
+        );
+        return;
+      }
+    }
     if (mod && (key === "-" || key === "_")) {
       take(() => setSettings((current) => ({ ...current, uiZoom: Math.max(70, current.uiZoom - 10) })));
       return;
@@ -2021,6 +2332,8 @@ export default function App() {
       });
     else if (key === "f" && !event.shiftKey) take(() => openFindInFile(false));
     else if (key === "h") take(() => openFindInFile(true));
+    else if (key === "g" && !event.shiftKey) take(() => goToLine());
+    else if (key === "m" && event.shiftKey) take(() => toggleProblems());
     else if (key === ",") take(() => setShowSettings(true));
     else if (key === "w")
       take(() => {
@@ -2150,6 +2463,36 @@ export default function App() {
       run: () => openFindInFile(true),
     },
     {
+      id: "format-document",
+      label: "Format document",
+      hint: active?.language === "rust"
+        ? "Through your system rustfmt; the buffer only, no save"
+        : "The language formatter in Monaco; the buffer only, no save",
+      keys: ["Alt", "\u21e7", "F"],
+      icon: <AlignLeft size={15} />,
+      disabled: !active || active.kind === "image",
+      run: () => active && void formatDocument(active),
+    },
+    {
+      id: "format-selection",
+      label: "Format selection",
+      hint: active?.language === "rust"
+        ? "rustfmt formats the whole file, not a selection"
+        : "Format just the selected code",
+      icon: <AlignLeft size={15} />,
+      disabled: !active || active.kind === "image",
+      run: () => active && void formatDocument(active, true),
+    },
+    {
+      id: "go-to-line",
+      label: "Go to line",
+      hint: "Jump to a line number in this file",
+      keys: ["Ctrl", "G"],
+      icon: <ListOrdered size={15} />,
+      disabled: !active || active.kind === "image",
+      run: () => goToLine(),
+    },
+    {
       id: "replace-in-project",
       label: "Find and replace in the whole project",
       hint: "Every match, grouped by file, confirmed before writing",
@@ -2202,7 +2545,7 @@ export default function App() {
     {
       id: "panel",
       label: panelOpen ? "Hide the bottom panel" : "Show the bottom panel",
-      hint: "Terminal and output, one sheet",
+      hint: "Problems, output and terminal, one sheet",
       keys: ["Ctrl", "J"],
       icon: <ScrollText size={15} />,
       run: () => togglePanel(),
@@ -2275,6 +2618,27 @@ export default function App() {
       run: () => toggleOutput(),
     },
     {
+      id: "problems",
+      label: showProblems ? "Hide problems" : "Show problems",
+      hint:
+        problemCounts.errors + problemCounts.warnings > 0
+          ? `${problemCounts.errors} error${problemCounts.errors === 1 ? "" : "s"}, ${problemCounts.warnings} warning${problemCounts.warnings === 1 ? "" : "s"}`
+          : "Open files live, plus the last project check",
+      keys: ["Ctrl", "\u21e7", "M"],
+      icon: <CircleAlert size={15} />,
+      run: () => toggleProblems(),
+    },
+    {
+      id: "check-project",
+      label: "Check project",
+      hint: checkRunning
+        ? "A check is already running"
+        : "Whole-project tsc and cargo check into Problems",
+      icon: <CircleAlert size={15} />,
+      disabled: !workspace || checkRunning,
+      run: () => void runCheckProject(),
+    },
+    {
       id: "theme",
       label: settings.theme === "dark" ? "Switch to Morning (light)" : "Switch to Evening (dark)",
       icon: settings.theme === "dark" ? <Sun size={15} /> : <Moon size={15} />,
@@ -2284,6 +2648,7 @@ export default function App() {
     {
       id: "wrap",
       label: settings.wordWrap ? "Stop wrapping long lines" : "Wrap long lines",
+      keys: ["Alt", "Z"],
       icon: <WrapText size={15} />,
       run: () => setSettings({ ...settings, wordWrap: !settings.wordWrap }),
     },
@@ -2770,6 +3135,7 @@ export default function App() {
                     onRename={renameInTree}
                     onDelete={deleteInTree}
                     onNotify={(message) => notify("success", message)}
+                    iconsEnabled={iconsEnabled}
                   />
                 </div>
                 {visitedSideViews.includes("search") && (
@@ -2991,11 +3357,15 @@ export default function App() {
                           className="flex items-center gap-2"
                           title={doc.path}
                         >
-                          <span
-                            aria-hidden
-                            className="h-[7px] w-[7px] flex-none rounded-full"
-                            style={{ background: dotColour(doc.name) }}
-                          />
+                          {iconsEnabled ? (
+                            <FileIcon name={doc.name} size={15} />
+                          ) : (
+                            <span
+                              aria-hidden
+                              className="h-[7px] w-[7px] flex-none rounded-full"
+                              style={{ background: dotColour(doc.name) }}
+                            />
+                          )}
                           <span
                             className="max-w-[170px] truncate text-[12.5px]"
                             style={{
@@ -3369,7 +3739,10 @@ export default function App() {
                       <EditorPane
                         document={active}
                         openPaths={documents.map((doc) => doc.path)}
+                        openDocuments={documents}
+                        onProblems={onProblems}
                         settings={settings}
+                        indent={activeIndent}
                         focusNonce={focusNonce}
                         initialViewStates={viewStatesRef.current}
                         onViewState={rememberViewState}
@@ -3569,6 +3942,18 @@ export default function App() {
             onClose={closePanel}
             outputCount={logs.length}
             onClearOutput={() => setLogs([])}
+            problemCounts={problemCounts}
+            problems={
+              <ProblemsPane
+                problems={allProblems}
+                root={workspace?.path ?? null}
+                onOpenProblem={openProblem}
+                checkRunning={checkRunning}
+                checkSummary={checkSummary}
+                onCheckProject={() => void runCheckProject()}
+                onCancelCheck={cancelCheck}
+              />
+            }
             terminal={
               terminalPlacement === "editor" ? (
                 <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-8 text-center">
@@ -3721,12 +4106,39 @@ export default function App() {
               <>
                 <CursorCapsule />
                 <span className="h-3.5 w-px bg-line" aria-hidden />
+                <button
+                  type="button"
+                  className="flex flex-none items-center gap-2 rounded-full px-1 py-0.5 transition-colors hover:text-ink"
+                  title="Problems: open files live, plus the last project check (Ctrl+Shift+M)"
+                  aria-label={`Problems: ${problemCounts.errors} errors, ${problemCounts.warnings} warnings. Show problems`}
+                  onClick={() => openPanel("problems")}
+                >
+                  <span
+                    className="flex items-center gap-1"
+                    style={{
+                      color: problemCounts.errors ? "var(--rose)" : "var(--ink-3)",
+                    }}
+                  >
+                    <CircleAlert size={12.5} />
+                    {problemCounts.errors}
+                  </span>
+                  <span
+                    className="flex items-center gap-1"
+                    style={{
+                      color: problemCounts.warnings ? "var(--amber)" : "var(--ink-3)",
+                    }}
+                  >
+                    <TriangleAlert size={12.5} />
+                    {problemCounts.warnings}
+                  </span>
+                </button>
+                <span className="h-3.5 w-px bg-line" aria-hidden />
                 <span className="truncate">{languageLabel(active.language, active.name)}</span>
                 <span className="hidden text-ink3 xl:inline">UTF-8</span>
               </>
             ) : (
               <span className="text-ink3">
-                Velora {core?.version ?? "0.3.4"} · ARQYON Tech
+                Velora {core?.version ?? "0.3.5"} · ARQYON Tech
               </span>
             )}
           </div>
@@ -3754,6 +4166,7 @@ export default function App() {
             onClose={() => setPalette(null)}
             onOpenFile={(path) => void openFile(path, undefined, 1, true)}
             onSwitchMode={setPalette}
+            iconsEnabled={iconsEnabled}
           />
         </Suspense>
       )}
@@ -3921,10 +4334,12 @@ function OutputPane({ logs }: { logs: LogEntry[] }) {
 }
 
 /**
- * The bottom panel: Terminal and Output in one sheet, Ctrl+J to
- * toggle, drag the top edge to resize. The terminal stays mounted
- * while hidden, so sessions and scrollback survive; output is the
- * honest session log. No Problems tab until real diagnostics exist.
+ * The bottom panel: Problems, Output and Terminal as tabs on one
+ * header line in one sheet, Ctrl+J to toggle, drag the top edge to
+ * resize. The terminal stays mounted while hidden, so sessions and
+ * scrollback survive; output is the honest session log; problems are
+ * real Monaco markers from the open files, with the error and
+ * warning counts on the tab itself.
  */
 function BottomPanel({
   open,
@@ -3933,15 +4348,19 @@ function BottomPanel({
   onClose,
   outputCount,
   onClearOutput,
+  problemCounts,
+  problems,
   terminal,
   output,
 }: {
   open: boolean;
-  tab: "terminal" | "output";
-  onTab: (tab: "terminal" | "output") => void;
+  tab: PanelTab;
+  onTab: (tab: PanelTab) => void;
   onClose: () => void;
   outputCount: number;
   onClearOutput: () => void;
+  problemCounts: { errors: number; warnings: number };
+  problems: React.ReactNode;
   terminal: React.ReactNode;
   output: React.ReactNode;
 }) {
@@ -3973,13 +4392,23 @@ function BottomPanel({
     window.addEventListener("pointerup", up);
   };
 
-  const tabButton = (value: "terminal" | "output", label: string, icon: React.ReactNode) => (
+  const tabButton = (
+    value: PanelTab,
+    label: string,
+    icon: React.ReactNode,
+    badge?: React.ReactNode,
+  ) => (
     <button
       type="button"
       role="tab"
       aria-selected={tab === value}
+      aria-label={
+        value === "problems"
+          ? `Problems, ${problemCounts.errors} errors, ${problemCounts.warnings} warnings`
+          : label
+      }
       onClick={() => onTab(value)}
-      className="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12.5px] transition-colors"
+      className="flex flex-none items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] whitespace-nowrap transition-colors sm:px-3.5"
       style={{
         background: tab === value ? "var(--accent-soft)" : "transparent",
         color: tab === value ? "var(--ink)" : "var(--ink-2)",
@@ -3989,8 +4418,32 @@ function BottomPanel({
     >
       {icon}
       {label}
+      {badge}
     </button>
   );
+
+  // The counts ride on the Problems tab: a rose pill for errors, an
+  // amber one for warnings, each only when it has something to say.
+  const countPill = (count: number, colour: string) =>
+    count > 0 ? (
+      <span
+        className="flex h-[17px] min-w-[17px] items-center justify-center rounded-full px-1 text-[10px] font-bold tabular-nums"
+        style={{
+          background: "var(--glass-soft)",
+          color: colour,
+          boxShadow: "inset 0 0 0 1px var(--line-strong)",
+        }}
+      >
+        {count > 99 ? "99+" : count}
+      </span>
+    ) : null;
+  const problemsBadge =
+    problemCounts.errors + problemCounts.warnings > 0 ? (
+      <span className="flex items-center gap-1">
+        {countPill(problemCounts.errors, "var(--rose)")}
+        {countPill(problemCounts.warnings, "var(--amber)")}
+      </span>
+    ) : undefined;
 
   return (
     <section
@@ -4006,12 +4459,13 @@ function BottomPanel({
       >
         <span className="mt-[5px] h-[4px] w-11 rounded-full bg-line-strong transition-colors group-hover:bg-accent" />
       </div>
-      <header className="flex flex-none items-center gap-1.5 px-4.5 pt-3.5 pb-1.5" role="tablist" aria-label="Bottom panel tabs">
-        {tabButton("terminal", "Terminal", <SquareTerminal size={13.5} className="text-accent" />)}
+      <header className="flex flex-none items-center gap-1 px-3 pt-3.5 pb-1.5 sm:gap-1.5 sm:px-4.5" role="tablist" aria-label="Bottom panel tabs">
+        {tabButton("problems", "Problems", <CircleAlert size={13.5} className="text-accent" />, problemsBadge)}
         {tabButton("output", "Output", <ScrollText size={13.5} className="text-accent" />)}
+        {tabButton("terminal", "Terminal", <SquareTerminal size={13.5} className="text-accent" />)}
         {tab === "output" && (
           <>
-            <span className="ml-2 text-[11px] text-ink3">
+            <span className="ml-2 hidden text-[11px] whitespace-nowrap text-ink3 md:inline">
               {outputCount} event{outputCount === 1 ? "" : "s"} this session
             </span>
             <button type="button" className="icon-btn !h-7 !w-7" title="Clear output" onClick={onClearOutput}>
@@ -4032,6 +4486,7 @@ function BottomPanel({
       <div className="flex min-h-0 flex-1 flex-col" style={{ display: tab === "terminal" ? undefined : "none" }}>
         {terminal}
       </div>
+      {tab === "problems" && problems}
       {tab === "output" && output}
     </section>
   );

@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { z } from "zod";
 import {
   CoreInfoSchema,
+  CheckResultSchema,
   FileContentSchema,
   AuthStateSchema,
   DevicePollSchema,
@@ -27,6 +28,7 @@ import {
   FileNodeSchema,
   ExtensionInfoSchema,
   type CoreInfo,
+  type CheckResult,
   type FileContent,
   type AuthState,
   type DevicePoll,
@@ -116,6 +118,29 @@ export function openWorkspace(path: string): Promise<Workspace> {
 /** One level of a lazy folder, loaded when it is expanded. */
 export function listDirectory(path: string): Promise<FileNode[]> {
   return call("list_directory", { path }, z.array(FileNodeSchema));
+}
+
+/** Root `.editorconfig` text of the open project, or null. */
+export function readEditorConfig(): Promise<string | null> {
+  return call("read_editorconfig", {}, z.string().nullable());
+}
+
+/** Format a Rust buffer through the system rustfmt; disk untouched. */
+export function formatRust(path: string, content: string): Promise<string> {
+  return call("format_rust", { path, content }, z.string());
+}
+
+/**
+ * Check the whole open project with its own tsc and cargo check.
+ * Runs until it finishes, is cancelled, or hits the Rust timeout;
+ * the root is Rust's held project, never sent from here.
+ */
+export function checkProject(): Promise<CheckResult> {
+  return call("check_project", {}, CheckResultSchema);
+}
+
+export function cancelCheckProject(): Promise<void> {
+  return callVoid("cancel_check_project", {});
 }
 
 export function closeWorkspace(): Promise<void> {

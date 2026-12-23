@@ -7,7 +7,12 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
-import { contributionSummary, extensionActive } from "../lib/extensions";
+import {
+  contributionSummary,
+  extensionActive,
+  VS_ICONS_EXTENSION_ID,
+} from "../lib/extensions";
+import { FileIcon } from "./FileIcon";
 import { loadAllCodeFonts } from "../lib/fonts";
 import type { ExtensionInfo, Settings } from "../lib/types";
 
@@ -296,6 +301,44 @@ export function ExtensionDetail(props: ExtensionDetailProps) {
                     Type a prefix in the editor and pick it from the
                     suggestions. Nothing to select here.
                   </p>
+                </div>
+              )}
+
+              {ext.fileIcons.length > 0 && (
+                <div className="mt-4">
+                  <p className="eyebrow mb-2">File icons</p>
+                  <ul className="space-y-1.5 text-[12.5px] text-ink2">
+                    {ext.fileIcons.map((pack) => (
+                      <li key={pack.id}>
+                        <span className="font-[600] text-ink">{pack.label}</span>
+                        {pack.note ? ` - ${pack.note}` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-2 flex items-center gap-1.5" aria-hidden>
+                    {["App.tsx", "main.rs", "README.md", "package.json"].map(
+                      (name) => (
+                        <FileIcon key={name} name={name} size={18} />
+                      ),
+                    )}
+                    <FileIcon name="src" kind="directory" size={18} />
+                    <FileIcon name="node_modules" kind="directory" size={18} />
+                  </p>
+                  <p className="mt-2 text-[11.5px] leading-relaxed text-ink3">
+                    Applied in the Explorer, on document pills and in the
+                    file palette while this extension is enabled. Disable
+                    or uninstall it and Velora returns to its letter
+                    chips and dots at once, with no restart.
+                  </p>
+                  {ext.id === VS_ICONS_EXTENSION_ID && (
+                    <p className="mt-2 text-[11.5px] leading-relaxed text-ink3">
+                      Icons from the vscode-icons project, licensed
+                      CC BY-SA 4.0; branded icons remain their
+                      owners' copyright. Source:{" "}
+                      https://github.com/vscode-icons/vscode-icons -
+                      full credit and licence in docs/icon-licences.md.
+                    </p>
+                  )}
                 </div>
               )}
 

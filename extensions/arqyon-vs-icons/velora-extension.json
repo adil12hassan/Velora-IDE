@@ -1,0 +1,13 @@
+{
+  "id": "arqyon.vs-icons",
+  "name": "VS Icons",
+  "publisher": "ARQYON Tech",
+  "version": "1.0.0",
+  "description": "File and folder icons for the Explorer, document pills and the file palette, in the style VS Code users know. Installed and enabled by default; disable it and Velora returns to its letter chips. Icons from the vscode-icons project (CC BY-SA 4.0); branded icons remain their owners' copyright. Credit and licence in docs/icon-licences.md.",
+  "permissions": [],
+  "contributes": {
+    "fileIcons": [
+      { "id": "vs-icons", "label": "VS Icons", "note": "A curated set of file and folder icons bundled with Velora, covering common languages, project files and folder names. Nothing is downloaded." }
+    ]
+  }
+}

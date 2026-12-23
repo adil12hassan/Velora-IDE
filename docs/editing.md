@@ -23,6 +23,60 @@ beside whatever is selected in the tree, and nested paths work.
   named and skipped, never overwritten. Binary and gitignored files are
   skipped too.
 
+## Formatting and indentation
+
+**Alt+Shift+F** formats the current document, and the command palette
+has Format document and Format selection. Formatting edits the buffer
+only - it never saves. TypeScript, JavaScript, JSON, CSS, SCSS, Less
+and HTML use Monaco's bundled formatters; Rust goes through your
+system `rustfmt` (install it with `rustup component add rustfmt` if
+Velora says it is missing). A language with no formatter yet says so
+plainly instead of pretending.
+
+Indentation follows the project's root `.editorconfig` where it
+speaks - `indent_style`, `indent_size` and `tab_width`, including
+per-file sections like `[*.rs]` - and your Tab size preference
+everywhere else. **Ctrl+G** goes to a line, **Alt+Z** toggles word
+wrap.
+
+## Problems
+
+**Ctrl+Shift+M** opens the Problems tab in the bottom panel, and the
+command palette has Show problems too. It lists real diagnostics from
+Monaco for the files you have open, grouped by file, with severity,
+message and line and column. Clicking a problem opens that file and
+jumps to the exact spot. The filter narrows the list to All, Errors
+or Warnings, the counts ride on the Problems tab, and the capsule at
+the bottom right carries the same error and warning counts - click
+them to open the tab.
+
+Open-file problems are live. TypeScript and JavaScript get syntax
+checks there, because semantic checking needs the whole project;
+JSON, CSS and HTML carry their full Monaco validation.
+
+**Check project** - the button in the Problems tab, or the command
+palette - is the whole-project answer. It runs the project's own
+tools and merges their results into the same list, labelled `tsc` or
+`cargo` with the error code where there is one:
+
+- A `tsconfig.json` at the project root runs the locally installed
+  TypeScript (`node_modules/typescript`, through Node) with
+  `tsc --noEmit`. Velora never uses npx, because npx can download
+  packages; if TypeScript is not installed in the project, the pane
+  says so instead.
+- A `Cargo.toml` at the root, or in `src-tauri/`, runs
+  `cargo check`. That writes to `target/`, as it does in a terminal,
+  and it runs the project's build scripts, exactly as cargo always
+  does. A first build can take minutes; the check can be cancelled,
+  and it stops on its own after ten minutes (three for tsc).
+
+Re-running replaces the previous check results; closing or switching
+project clears them. Diagnostics in files outside the project, such
+as a dependency in the cargo registry, are skipped and counted in
+the summary line, which also says when the check ran. This is not a
+language server: results are as fresh as the last check, and
+language servers are still coming.
+
 ## Autosave and recovery
 
 Velora keeps a hot-exit backup of unsaved work. Close the app, or lose

@@ -28,8 +28,11 @@ tests, and owns everything that ships.
 
 Tauri 2, Rust, React, TypeScript, Tailwind CSS v4, Zod, Monaco, xterm.js,
 portable-pty, marked, and DOMPurify. Fraunces, Inter, and JetBrains Mono carry
-the type. Each library keeps its own licence; see `package.json` and
-`src-tauri/Cargo.toml` for the full list.
+the type. File and folder icons come from the
+[vscode-icons](https://github.com/vscode-icons/vscode-icons) project under
+CC BY-SA 4.0, with branded icons remaining their owners' copyright; see
+[docs/icon-licences.md](docs/icon-licences.md). Each library keeps its own
+licence; see `package.json` and `src-tauri/Cargo.toml` for the full list.
 
 ## How to get on this page
 

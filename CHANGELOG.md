@@ -7,7 +7,93 @@ All notable changes to Velora are recorded here. The format follows
 Velora's first public release was v0.0.1. This changelog records the later
 development releases as well as the original release history.
 
-## [Unreleased] - 0.3.4 in development
+## [0.3.5] - 24 December 2026
+
+### Changed
+
+- A new Velora mark: a V made of two frosted-glass panels, iris
+  violet and jade, meeting over a small amber cursor point on a
+  deep ink tile. It replaces the ribbon mark in the app, the
+  welcome screen and Preferences, and every app icon is generated
+  from it. Icon generation now notices when the source SVG changes,
+  so `npm install` refreshes the icons instead of keeping the old
+  ones.
+
+### Added
+
+- VS Icons, a new official extension, installed and enabled by
+  default: file and folder icons in the Explorer (opened and
+  closed folder variants), on document pills and in the file
+  palette, in the style VS Code users know. The artwork is a
+  curated, unmodified subset of the vscode-icons project - 243
+  icons, about 334 KB, bundled with the app and never downloaded -
+  covering common languages, project files such as package.json,
+  Cargo.toml and tsconfig, and folder names such as src,
+  components and node_modules. Icons from the vscode-icons
+  project are CC BY-SA 4.0 and branded icons remain their owners'
+  copyright; credit and licence in docs/icon-licences.md.
+  Disabling or uninstalling the extension in the Extensions
+  sidebar returns the Explorer to its letter chips and the pills
+  and palette to their dots, at once and with no restart.
+
+- Format document on Alt+Shift+F, plus Format document and Format
+  selection in the command palette. Formatting edits the buffer
+  only and never saves. TypeScript, JavaScript, JSON, CSS, SCSS,
+  Less and HTML use Monaco's bundled formatters; Rust goes through
+  the system rustfmt, fed on stdin with the edition the nearest
+  Cargo.toml declares, as one undoable edit that keeps your cursor
+  and scroll where they were. A missing rustfmt, a syntax error, or
+  a language with no formatter yet is said plainly. Format on
+  manual save uses the same path, Rust included, and never blocks
+  the save itself.
+- The project's root .editorconfig is respected for indentation:
+  indent_style, indent_size and tab_width, with per-file sections
+  such as [*.rs] and simple globs, later sections winning. Where it
+  does not speak, the new Tab size preference (2, 4 or 8) decides,
+  and formatting uses the same resolved indentation. Rescanning the
+  project re-reads the file.
+- Ctrl+G goes to a line, and Alt+Z toggles word wrap, in step with
+  the Wrap long lines preference.
+- A Problems tab in the bottom panel, on the same header line as
+  Output and Terminal. It lists real Monaco diagnostics for the
+  files you have open, grouped by file with severity, message and
+  line and column; clicking one jumps to the exact spot. All,
+  Errors and Warnings filters, error and warning counts on the tab
+  and in the bottom-right capsule, Ctrl+Shift+M to open or hide it,
+  and Show problems in the command palette. The scope is open files
+  only - syntax checks for TypeScript and JavaScript, full Monaco
+  validation for JSON, CSS and HTML - and the pane says so.
+- Check project: a button in the Problems tab and a command palette
+  entry that run the project's own tools over the whole project and
+  merge the results into the same list. A root tsconfig.json runs
+  the locally installed TypeScript through Node with tsc --noEmit -
+  never npx, which can download packages; a missing local install is
+  said plainly. A Cargo.toml at the root or in src-tauri/ runs
+  cargo check with JSON diagnostics. Fixed commands only, no shell,
+  no npm scripts; bounded output, a three-minute limit for tsc and
+  ten for cargo, and a cancel button while it runs. Results replace
+  the previous run, clear when the project closes or changes, dedupe
+  against the live open-file list, and diagnostics outside the
+  project are skipped and counted. The summary line says what ran,
+  what it found, and when. Not a language server - results are as
+  fresh as the last check.
+- A terminal stack: with two or more terminals, a vertical list
+  down the right side of the terminal shows one row per session,
+  active highlighted, click to switch, a cross on each row to close
+  just that session, and a plus at the top for a new one. It works
+  in the bottom panel and in the editor area, and switching or
+  closing one terminal never touches the others. A single terminal
+  keeps its header pill, with no stack.
+
+### Changed
+
+- The Explorer no longer shows .git at all - not at the project
+  root, not nested in a sub-project, not inside an expanded lazy
+  folder. node_modules and the other heavy folders still show
+  dimmed and load one level at a time, and the Git panel, search
+  and palette are unaffected.
+
+## [0.3.4] - 23 December 2026
 
 ### Fixed
 

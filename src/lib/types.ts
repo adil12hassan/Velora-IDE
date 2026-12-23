@@ -226,6 +226,43 @@ export const RunPlanSchema = z.object({
 });
 export type RunPlan = z.infer<typeof RunPlanSchema>;
 
+// --- Check project -----------------------------------------------------
+// Whole-project tsc/cargo diagnostics from the Rust core, in the same
+// plain shape the Problems tab already renders for open files.
+
+export const CheckProblemSchema = z.object({
+  path: z.string(),
+  line: z.number().int().positive(),
+  column: z.number().int().positive(),
+  endLine: z.number().int().positive(),
+  endColumn: z.number().int().positive(),
+  severity: z.enum(["error", "warning"]),
+  message: z.string(),
+  source: z.enum(["tsc", "cargo"]),
+  code: z.string().nullable(),
+});
+export type CheckProblem = z.infer<typeof CheckProblemSchema>;
+
+export const CheckToolSchema = z.object({
+  tool: z.enum(["tsc", "cargo"]),
+  status: z.enum(["clean", "problems", "skipped", "error", "cancelled"]),
+  errors: z.number().int().nonnegative(),
+  warnings: z.number().int().nonnegative(),
+  note: z.string().nullable(),
+});
+export type CheckTool = z.infer<typeof CheckToolSchema>;
+
+export const CheckResultSchema = z.object({
+  problems: z.array(CheckProblemSchema),
+  tools: z.array(CheckToolSchema),
+  skippedOutside: z.number().int().nonnegative(),
+  truncated: z.boolean(),
+  cancelled: z.boolean(),
+  elapsedMs: z.number().nonnegative(),
+  note: z.string().nullable(),
+});
+export type CheckResult = z.infer<typeof CheckResultSchema>;
+
 export const CoreInfoSchema = z.object({
   version: z.string(),
   platform: z.string(),
@@ -251,6 +288,8 @@ export const SettingsSchema = z.object({
   fontLigatures: z.boolean().default(true),
   uiZoom: z.number().int().min(70).max(150).default(100),
   wordWrap: z.boolean().default(false),
+  /** Spaces per indent when the project has no .editorconfig rule. */
+  tabSize: z.number().int().min(1).max(8).default(2),
   minimap: z.boolean().default(false),
   lineNumbers: z.boolean().default(true),
   inspector: z.boolean().default(true),
@@ -326,7 +365,7 @@ export const SessionStateSchema = z.object({
   sideView: z.enum(["project", "search", "git", "extensions", "upcoming"]).default("project"),
   sidebarOpen: z.boolean().default(true),
   panelOpen: z.boolean().default(false),
-  panelTab: z.enum(["terminal", "output"]).default("terminal"),
+  panelTab: z.enum(["problems", "output", "terminal"]).default("terminal"),
   terminalPlacement: z.enum(["panel", "editor"]).default("panel"),
   terminalEditorOpen: z.boolean().default(false),
   viewStates: z.record(z.string().max(4096), SessionViewStateSchema).default({}),
@@ -424,6 +463,9 @@ export const ExtensionInfoSchema = z.object({
   fonts: z.array(z.object({
     id: z.string(), label: z.string(), family: z.string(),
     note: z.string().default(""), ligatures: z.boolean().default(false),
+  })).default([]),
+  fileIcons: z.array(z.object({
+    id: z.string(), label: z.string(), note: z.string().default(""),
   })).default([]),
   error: z.string().nullable(),
 });

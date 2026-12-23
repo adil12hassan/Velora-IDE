@@ -1,23 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <defs>
-    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#262a44"/>
-      <stop offset="0.55" stop-color="#161a2c"/>
-      <stop offset="1" stop-color="#0d0f1c"/>
-    </linearGradient>
-    <linearGradient id="ribbonA" x1="0" y1="0" x2="0.4" y2="1">
-      <stop offset="0" stop-color="#c4b5fd"/>
-      <stop offset="1" stop-color="#7c6cf0"/>
-    </linearGradient>
-    <linearGradient id="ribbonB" x1="1" y1="0" x2="0.6" y2="1">
-      <stop offset="0" stop-color="#f2d5a7"/>
-      <stop offset="0.5" stop-color="#e8a2b4"/>
-      <stop offset="1" stop-color="#8b7cf6"/>
-    </linearGradient>
-  </defs>
-  <rect x="2" y="2" width="96" height="96" rx="27" fill="url(#tile)"/>
-  <rect x="2.75" y="2.75" width="94.5" height="94.5" rx="26" fill="none" stroke="#ffffff" stroke-opacity="0.16"/>
-  <path d="M27 27 L50 74" fill="none" stroke="url(#ribbonA)" stroke-width="10.5" stroke-linecap="round"/>
-  <path d="M73 27 L50 74" fill="none" stroke="url(#ribbonB)" stroke-width="10.5" stroke-linecap="round" stroke-opacity="0.92"/>
-  <path d="M73 13.5 C74 17.5 75.5 19 79.5 20 C75.5 21 74 22.5 73 26.5 C72 22.5 70.5 21 66.5 20 C70.5 19 72 17.5 73 13.5 Z" fill="#f4dcb0"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Velora">
+  <rect width="512" height="512" rx="116" fill="#0B1B33"/>
+  <!-- right glass panel -->
+  <path d="M352 96h92L292 416h-44L352 96Z" fill="#8FC7B8"/>
+  <!-- left glass panel -->
+  <path d="M68 96h92l128 320H184L68 96Z" fill="#A79BE0"/>
+  <!-- cursor point -->
+  <circle cx="300" cy="416" r="17" fill="#F2A93B"/>
 </svg>

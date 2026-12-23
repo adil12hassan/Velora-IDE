@@ -20,14 +20,20 @@
 use serde::Serialize;
 use std::collections::HashSet;
 use std::fs;
+use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
-use std::time::{Instant, UNIX_EPOCH};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 /// Folders Velora never walks into during the opening scan, whatever
 /// the project says. They still show in the tree, dimmed, and their
 /// children load one level at a time when the person expands them -
-/// showing node_modules must never mean scanning it.
+/// showing node_modules must never mean scanning it. The one exception
+/// is `.git`: it never shows in the Explorer at all, at the root or
+/// nested, because it is git's own machinery, not project files. It
+/// stays in this list so anything under it still counts as ignored
+/// for search and replace.
 const ALWAYS_IGNORED: &[&str] = &[
     ".git",
     "node_modules",
@@ -497,6 +503,11 @@ fn scan_directory(
             break;
         }
         let name = entry.file_name().to_string_lossy().into_owned();
+        // `.git` never shows in the Explorer - not at the root, not
+        // nested in a sub-project, not as a worktree gitdir file.
+        if name == ".git" {
+            continue;
+        }
         let Ok(file_type) = entry.file_type() else {
             continue;
         };
@@ -505,8 +516,8 @@ fn scan_directory(
         } else {
             format!("{relative}/{name}")
         };
-        // Everything shows in the tree. Ignored and heavy entries are
-        // marked, not hidden: folders among them are not descended
+        // Everything else shows in the tree. Ignored and heavy entries
+        // are marked, not hidden: folders among them are not descended
         // into during the scan, so node_modules costs one node, and
         // expanding it later loads a single level at a time.
         let ignored = rules.ignores(&name, &child_relative)
@@ -607,12 +618,22 @@ pub fn list_directory(root: &str, path: &str) -> Result<Vec<FileNode>, String> {
     if !target.is_dir() {
         return Err("That is a file, not a folder.".to_string());
     }
+    // The Explorer never offers `.git`, so it never asks to expand
+    // one; if anything ever does, the answer is an empty level rather
+    // than git's internals in the tree.
+    if target.file_name().is_some_and(|name| name == ".git") {
+        return Ok(Vec::new());
+    }
     let rules = read_gitignore(&canonical);
     let reader = fs::read_dir(&target)
         .map_err(|error| format!("Velora could not list that folder: {error}"))?;
     let mut nodes = Vec::new();
     for entry in reader.filter_map(Result::ok) {
         let name = entry.file_name().to_string_lossy().into_owned();
+        // A nested `.git` inside a lazy folder stays hidden too.
+        if name == ".git" {
+            continue;
+        }
         let Ok(file_type) = entry.file_type() else {
             continue;
         };
@@ -658,6 +679,1118 @@ pub fn open_workspace(path: &str) -> Result<Workspace, String> {
         tree,
         file_count: state.files,
         truncated: state.truncated,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// EditorConfig and Rust formatting
+// ---------------------------------------------------------------------------
+
+const MAX_EDITORCONFIG_BYTES: u64 = 64 * 1024;
+const RUSTFMT_TIMEOUT: Duration = Duration::from_secs(8);
+
+/// The open project's root `.editorconfig`, exactly as written, or
+/// `None` when the project has none. Parsing lives in the interface
+/// (src/lib/editorconfig.ts); Rust's job is the checked, bounded read:
+/// the fixed file name under the canonical root, so a symlink pointing
+/// outside the project is refused like every other path.
+pub fn read_editorconfig(root: &str) -> Result<Option<String>, String> {
+    let canonical = canonical_root(root)?;
+    let candidate = canonical.join(".editorconfig");
+    if !candidate.exists() {
+        return Ok(None);
+    }
+    let target = resolve_inside(root, &candidate.to_string_lossy())?;
+    if !target.is_file() {
+        return Ok(None);
+    }
+    let metadata = fs::metadata(&target)
+        .map_err(|error| format!("Velora could not inspect .editorconfig: {error}"))?;
+    if metadata.len() > MAX_EDITORCONFIG_BYTES {
+        return Err(
+            "That .editorconfig is larger than 64 KB, so Velora will not read it.".to_string(),
+        );
+    }
+    let bytes = fs::read(&target)
+        .map_err(|error| format!("Velora could not read .editorconfig: {error}"))?;
+    Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
+}
+
+/// The Rust edition declared nearest the file being formatted: walk
+/// from the file's folder up to the project root looking for a
+/// Cargo.toml with `edition = "..."`. `None` when no manifest says,
+/// including workspace inheritance, which this small reader does not
+/// chase.
+fn cargo_edition(root: &Path, file: &Path) -> Option<&'static str> {
+    let mut directory = file.parent();
+    while let Some(dir) = directory {
+        if !dir.starts_with(root) {
+            break;
+        }
+        let manifest = dir.join("Cargo.toml");
+        if let Ok(metadata) = fs::metadata(&manifest)
+            && metadata.len() <= 256 * 1024
+            && let Ok(text) = fs::read_to_string(&manifest)
+        {
+            for line in text.lines() {
+                let Some(rest) = line.trim().strip_prefix("edition") else {
+                    continue;
+                };
+                let Some(value) = rest.trim_start().strip_prefix('=') else {
+                    continue;
+                };
+                return match value.trim().trim_matches('"') {
+                    "2015" => Some("2015"),
+                    "2018" => Some("2018"),
+                    "2021" => Some("2021"),
+                    "2024" => Some("2024"),
+                    _ => None,
+                };
+            }
+        }
+        if dir == root {
+            break;
+        }
+        directory = dir.parent();
+    }
+    None
+}
+
+/// Format a Rust buffer through the system `rustfmt`, fed on stdin so
+/// the file on disk is never touched: formatting is an edit, saving is
+/// still the person's own action. No shell is involved, the input is
+/// bounded like every other file Velora holds, and a rustfmt that
+/// hangs is killed rather than waited on forever.
+pub fn format_rust(root: &str, path: &str, content: &str) -> Result<String, String> {
+    if content.len() as u64 > MAX_FILE_BYTES {
+        return Err("That file is too large for Velora to format in one pass.".to_string());
+    }
+    let canonical = canonical_root(root)?;
+    let target = resolve_inside(root, path)?;
+    let program = find_on_path("rustfmt").ok_or_else(|| {
+        "rustfmt was not found on this computer's PATH. Install it with \
+         `rustup component add rustfmt`, then try again."
+            .to_string()
+    })?;
+    // The manifest's edition when one is declared. Otherwise try 2021
+    // first - most projects - then 2024, whose parser accepts let
+    // chains but reserves `gen`; either order alone would refuse real
+    // code the other accepts. A declared edition gets no second guess:
+    // its error is the honest one.
+    let candidates: Vec<&str> = match cargo_edition(&canonical, &target) {
+        Some(edition) => vec![edition],
+        None => vec!["2021", "2024"],
+    };
+    let mut first_error = String::new();
+    for edition in candidates {
+        match run_rustfmt(&program, &canonical, edition, content) {
+            Ok(formatted) => return Ok(formatted),
+            Err(error) => {
+                if first_error.is_empty() {
+                    first_error = error;
+                }
+            }
+        }
+    }
+    Err(first_error)
+}
+
+fn run_rustfmt(
+    program: &Path,
+    root: &Path,
+    edition: &str,
+    content: &str,
+) -> Result<String, String> {
+    let mut command = Command::new(program);
+    command
+        .arg("--edition")
+        .arg(edition)
+        // Running in the project root lets rustfmt find the project's
+        // own rustfmt.toml, the way `cargo fmt` would.
+        .current_dir(root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    hide_console(&mut command);
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("Velora could not start rustfmt: {error}"))?;
+
+    // Feed stdin and drain both outputs on their own threads: a large
+    // buffer in any one pipe must never deadlock the others.
+    let mut stdin = child.stdin.take().expect("stdin was piped");
+    let input = content.to_string();
+    let writer = std::thread::spawn(move || {
+        // A rustfmt that rejects the input early closes the pipe;
+        // that broken pipe is its error to report, not ours.
+        let _ = stdin.write_all(input.as_bytes());
+    });
+    let mut stdout = child.stdout.take().expect("stdout was piped");
+    let out_reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = stdout.read_to_end(&mut bytes);
+        bytes
+    });
+    let mut stderr = child.stderr.take().expect("stderr was piped");
+    let err_reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = stderr.read_to_end(&mut bytes);
+        bytes
+    });
+
+    let deadline = Instant::now() + RUSTFMT_TIMEOUT;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = writer.join();
+                    let _ = out_reader.join();
+                    let _ = err_reader.join();
+                    return Err(
+                        "rustfmt did not finish within 8 seconds, so Velora stopped it."
+                            .to_string(),
+                    );
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(error) => {
+                return Err(format!("Velora lost track of rustfmt: {error}"));
+            }
+        }
+    };
+    let _ = writer.join();
+    let out = out_reader.join().unwrap_or_default();
+    let err = err_reader.join().unwrap_or_default();
+    if status.success() {
+        String::from_utf8(out)
+            .map_err(|_| "rustfmt returned text Velora could not read as UTF-8.".to_string())
+    } else {
+        let detail = String::from_utf8_lossy(&err);
+        let detail = detail.trim();
+        let detail: String = detail.chars().take(2_000).collect();
+        if detail.is_empty() {
+            Err(format!("rustfmt could not format this file ({status})."))
+        } else {
+            Err(format!("rustfmt could not format this file:\n{detail}"))
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Check project: whole-project tsc and cargo diagnostics
+// ---------------------------------------------------------------------------
+//
+// The Problems tab's live list covers open files only. Check project is
+// the whole-project answer, and it is deliberately narrow: the project's
+// own locally installed TypeScript (`node_modules/typescript/bin/tsc`,
+// run through Node, never npx - npx can download packages) and
+// `cargo check`. Fixed argv only, no shell, no npm scripts, nothing read
+// from project config to decide what runs. Detection is two file names
+// under the Rust-held root: `tsconfig.json`, and `Cargo.toml` at the
+// root or in `src-tauri/`. One honest caveat, said in the docs too:
+// `cargo check` inherently runs the project's build scripts, exactly as
+// it does in a terminal, and it writes to `target/`.
+//
+// Everything is bounded like the rustfmt path above: a timeout per tool
+// (generous for a first cargo build), capped captured output that keeps
+// draining past the cap so a chatty tool never deadlocks on a full pipe,
+// a cap on the problem list, and a cancel flag the interface can set.
+// Diagnostics whose file resolves outside the project (a dependency in
+// the cargo registry, a linked package) are skipped and counted, never
+// handed to the interface as paths it could open.
+
+const TSC_TIMEOUT: Duration = Duration::from_secs(180);
+const CARGO_TIMEOUT: Duration = Duration::from_secs(600);
+const MAX_CHECK_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
+const MAX_CHECK_PROBLEMS: usize = 2_000;
+const MAX_CHECK_MESSAGE_CHARS: usize = 1_000;
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckProblem {
+    /// Absolute path, spelled the way the tree spells it, so it matches
+    /// an already-open document exactly.
+    pub path: String,
+    pub line: u32,
+    pub column: u32,
+    pub end_line: u32,
+    pub end_column: u32,
+    /// "error" or "warning".
+    pub severity: String,
+    pub message: String,
+    /// "tsc" or "cargo".
+    pub source: String,
+    /// TSxxxx or a rustc code such as E0308, when the tool gave one.
+    pub code: Option<String>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckTool {
+    /// "tsc" or "cargo".
+    pub tool: String,
+    /// "clean", "problems", "skipped", "error" or "cancelled".
+    pub status: String,
+    pub errors: usize,
+    pub warnings: usize,
+    /// Plain words for anything the counts do not say: a missing local
+    /// install, diagnostics skipped outside the project, a timeout.
+    pub note: Option<String>,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckResult {
+    pub problems: Vec<CheckProblem>,
+    pub tools: Vec<CheckTool>,
+    /// Diagnostics dropped because their file is outside the project.
+    pub skipped_outside: usize,
+    /// True when output or the problem list hit a cap.
+    pub truncated: bool,
+    pub cancelled: bool,
+    pub elapsed_ms: u64,
+    /// Set when there was nothing to run at all.
+    pub note: Option<String>,
+}
+
+/// Resolves a diagnostic's file against the project and spells it the
+/// way the tree does. Canonical paths are only for the inside check:
+/// on Windows a canonical path carries a prefix nothing else in the
+/// interface has, so the returned path is the display root plus the
+/// canonical relative part.
+struct CheckPaths {
+    canonical: PathBuf,
+    display: String,
+}
+
+enum PathOutcome {
+    Inside(String),
+    Outside,
+    Missing,
+}
+
+impl CheckPaths {
+    fn resolve(&self, raw: &str, bases: &[&Path]) -> PathOutcome {
+        let raw_path = Path::new(raw);
+        let candidates: Vec<PathBuf> = if raw_path.is_absolute() {
+            vec![raw_path.to_path_buf()]
+        } else {
+            bases.iter().map(|base| base.join(raw_path)).collect()
+        };
+        let mut saw_outside = false;
+        for candidate in candidates {
+            let Ok(canonical) = fs::canonicalize(&candidate) else {
+                continue;
+            };
+            let Ok(relative) = canonical.strip_prefix(&self.canonical) else {
+                saw_outside = true;
+                continue;
+            };
+            let separator = if self.display.contains('\\') {
+                "\\"
+            } else {
+                "/"
+            };
+            let parts: Vec<String> = relative
+                .components()
+                .map(|part| part.as_os_str().to_string_lossy().into_owned())
+                .collect();
+            if parts.is_empty() {
+                return PathOutcome::Inside(self.display.clone());
+            }
+            return PathOutcome::Inside(format!(
+                "{}{}{}",
+                self.display,
+                separator,
+                parts.join(separator)
+            ));
+        }
+        if saw_outside {
+            PathOutcome::Outside
+        } else {
+            PathOutcome::Missing
+        }
+    }
+}
+
+#[derive(Default)]
+struct ParsedCheck {
+    problems: Vec<CheckProblem>,
+    skipped_outside: usize,
+    /// Diagnostics with no file to jump to, first message kept.
+    unlocated: Vec<String>,
+}
+
+fn cap_message(message: &str) -> String {
+    let trimmed = message.trim();
+    if trimmed.chars().count() <= MAX_CHECK_MESSAGE_CHARS {
+        trimmed.to_string()
+    } else {
+        let mut capped: String = trimmed.chars().take(MAX_CHECK_MESSAGE_CHARS).collect();
+        capped.push_str("...");
+        capped
+    }
+}
+
+fn push_problem(
+    parsed: &mut ParsedCheck,
+    paths: &CheckPaths,
+    raw_path: &str,
+    bases: &[&Path],
+    problem: CheckProblem,
+) {
+    match paths.resolve(raw_path, bases) {
+        PathOutcome::Inside(path) => parsed.problems.push(CheckProblem { path, ..problem }),
+        // Outside the project, or a file that is not there any more:
+        // either way there is nothing safe to jump to, so it is
+        // counted and left out.
+        PathOutcome::Outside | PathOutcome::Missing => parsed.skipped_outside += 1,
+    }
+}
+
+/// The same diagnostic twice - cargo repeats one per target that shares
+/// a file - is one problem, not two.
+fn dedupe_problems(problems: Vec<CheckProblem>) -> Vec<CheckProblem> {
+    let mut seen: HashSet<(String, u32, u32, String, String, Option<String>)> = HashSet::new();
+    let mut kept = Vec::new();
+    for problem in problems {
+        // The first sentence only: an elaboration line appended to
+        // one copy of a diagnostic must not make it a second problem.
+        let headline = problem
+            .message
+            .split(". ")
+            .next()
+            .unwrap_or(&problem.message)
+            .trim_end_matches('.')
+            .to_string();
+        let key = (
+            problem.path.clone(),
+            problem.line,
+            problem.column,
+            problem.severity.clone(),
+            headline,
+            problem.code.clone(),
+        );
+        if seen.insert(key) {
+            kept.push(problem);
+        }
+    }
+    kept
+}
+
+// --- Running one fixed tool, bounded -------------------------------------
+
+struct ToolOutput {
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+    success: bool,
+    code: Option<i32>,
+    truncated: bool,
+}
+
+struct ToolFailure {
+    message: String,
+    cancelled: bool,
+}
+
+/// Drain a pipe on its own thread, keeping at most the cap and
+/// discarding the rest, so the child never blocks on a full pipe.
+/// The result comes back over a channel: after a kill, a grandchild
+/// (a rustc under cargo, a build script's helper) may hold the pipe
+/// open, and joining the thread would hang past every bound.
+fn spawn_bounded_reader<R: Read + Send + 'static>(
+    mut reader: R,
+) -> std::sync::mpsc::Receiver<(Vec<u8>, bool)> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut kept: Vec<u8> = Vec::new();
+        let mut truncated = false;
+        let mut chunk = [0u8; 8_192];
+        loop {
+            match reader.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(read) => {
+                    let room = MAX_CHECK_OUTPUT_BYTES.saturating_sub(kept.len());
+                    if read > room {
+                        truncated = true;
+                    }
+                    kept.extend_from_slice(&chunk[..read.min(room)]);
+                }
+                Err(_) => break,
+            }
+        }
+        let _ = sender.send((kept, truncated));
+    });
+    receiver
+}
+
+fn collect_reader(receiver: std::sync::mpsc::Receiver<(Vec<u8>, bool)>) -> (Vec<u8>, bool) {
+    // The child has exited or been killed, so its own output is
+    // already in the pipe and drains at once. Two seconds is grace
+    // for a slow flush, not a wait on grandchildren.
+    match receiver.recv_timeout(Duration::from_secs(2)) {
+        Ok(result) => result,
+        Err(_) => (Vec::new(), true),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_check_tool(
+    label: &str,
+    program: &Path,
+    args: &[String],
+    cwd: &Path,
+    timeout: Duration,
+    cancel: &AtomicBool,
+    envs: &[(&str, &str)],
+) -> Result<ToolOutput, ToolFailure> {
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for (name, value) in envs {
+        command.env(name, value);
+    }
+    hide_console(&mut command);
+    let mut child = command.spawn().map_err(|error| ToolFailure {
+        message: format!("Velora could not start {label}: {error}"),
+        cancelled: false,
+    })?;
+    let stdout = spawn_bounded_reader(child.stdout.take().expect("stdout was piped"));
+    let stderr = spawn_bounded_reader(child.stderr.take().expect("stderr was piped"));
+
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if cancel.load(Ordering::SeqCst) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(ToolFailure {
+                        message: format!("{label} was cancelled."),
+                        cancelled: true,
+                    });
+                }
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(ToolFailure {
+                        message: format!(
+                            "{label} did not finish within {} minutes, so Velora stopped it.",
+                            timeout.as_secs() / 60
+                        ),
+                        cancelled: false,
+                    });
+                }
+                std::thread::sleep(Duration::from_millis(40));
+            }
+            Err(error) => {
+                return Err(ToolFailure {
+                    message: format!("Velora lost track of {label}: {error}"),
+                    cancelled: false,
+                });
+            }
+        }
+    };
+    let (out, out_truncated) = collect_reader(stdout);
+    let (err, err_truncated) = collect_reader(stderr);
+    Ok(ToolOutput {
+        stdout: out,
+        stderr: err,
+        success: status.success(),
+        code: status.code(),
+        truncated: out_truncated || err_truncated,
+    })
+}
+
+// --- Parsing tsc -----------------------------------------------------------
+//
+// With --pretty false, tsc prints one diagnostic per line:
+//   src/App.tsx(12,5): error TS2304: Cannot find name 'x'.
+// Elaboration lines follow, indented. A config-level error has no file:
+//   error TS18003: No inputs were found in config file ...
+
+/// (location, severity, code, message); location is None for a
+/// config-level diagnostic with no file.
+type TscDiagnostic = (Option<(String, u32, u32)>, String, String, String);
+
+fn parse_tsc_diagnostic(line: &str) -> Option<TscDiagnostic> {
+    for severity in ["error", "warning"] {
+        let marker = format!("): {severity} TS");
+        if let Some(at) = line.find(&marker) {
+            let (path, position) = line[..at].rsplit_once('(')?;
+            let (line_no, column) = position.split_once(',')?;
+            let rest = &line[at + marker.len()..];
+            let (code, message) = rest.split_once(": ")?;
+            if code.is_empty() || !code.chars().all(|c| c.is_ascii_digit()) {
+                return None;
+            }
+            return Some((
+                Some((
+                    path.to_string(),
+                    line_no.trim().parse().ok()?,
+                    column.trim().parse().ok()?,
+                )),
+                severity.to_string(),
+                format!("TS{code}"),
+                message.to_string(),
+            ));
+        }
+        let prefix = format!("{severity} TS");
+        if let Some(rest) = line.strip_prefix(&prefix) {
+            let (code, message) = rest.split_once(": ")?;
+            if code.is_empty() || !code.chars().all(|c| c.is_ascii_digit()) {
+                return None;
+            }
+            return Some((
+                None,
+                severity.to_string(),
+                format!("TS{code}"),
+                message.to_string(),
+            ));
+        }
+    }
+    None
+}
+
+fn parse_tsc_output(text: &str, paths: &CheckPaths, root: &Path) -> ParsedCheck {
+    let mut parsed = ParsedCheck::default();
+    for line in text.lines() {
+        let line = line.trim_end_matches('\r');
+        if line.trim().is_empty() || line.starts_with("Found ") {
+            continue;
+        }
+        // An indented line elaborates the diagnostic above it.
+        if line.starts_with(char::is_whitespace) {
+            if let Some(last) = parsed.problems.last_mut() {
+                let joined = format!("{} {}", last.message, line.trim());
+                last.message = cap_message(&joined);
+            } else if let Some(last) = parsed.unlocated.last_mut() {
+                let joined = format!("{last} {}", line.trim());
+                *last = cap_message(&joined);
+            }
+            continue;
+        }
+        let Some((location, severity, code, message)) = parse_tsc_diagnostic(line) else {
+            continue;
+        };
+        match location {
+            Some((raw_path, line_no, column)) => push_problem(
+                &mut parsed,
+                paths,
+                &raw_path,
+                &[root],
+                CheckProblem {
+                    path: String::new(),
+                    line: line_no.max(1),
+                    column: column.max(1),
+                    end_line: line_no.max(1),
+                    end_column: column.max(1),
+                    severity,
+                    message: cap_message(&message),
+                    source: "tsc".to_string(),
+                    code: Some(code),
+                },
+            ),
+            None => parsed.unlocated.push(cap_message(&message)),
+        }
+    }
+    parsed.problems = dedupe_problems(parsed.problems);
+    parsed
+}
+
+// --- Parsing cargo ---------------------------------------------------------
+//
+// `cargo check --message-format=json` prints one JSON object per line.
+// Only "compiler-message" lines carry diagnostics; the rest is build
+// bookkeeping. Spans name files relative to the workspace root, which
+// for a src-tauri manifest is src-tauri itself, so both the manifest
+// folder and the project root are tried as bases.
+
+fn parse_cargo_json(text: &str, paths: &CheckPaths, bases: &[&Path]) -> (ParsedCheck, bool) {
+    let mut parsed = ParsedCheck::default();
+    let mut saw_json = false;
+    for line in text.lines() {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+            continue;
+        };
+        if value.get("reason").and_then(|r| r.as_str()).is_none() {
+            continue;
+        }
+        saw_json = true;
+        if value["reason"].as_str() != Some("compiler-message") {
+            continue;
+        }
+        let message = &value["message"];
+        let level = message["level"].as_str().unwrap_or("");
+        let severity = if level == "warning" {
+            "warning"
+        } else if level.starts_with("error") {
+            "error"
+        } else {
+            // Notes, help and failure notes explain a diagnostic;
+            // they are not problems of their own.
+            continue;
+        };
+        let text_message = cap_message(message["message"].as_str().unwrap_or(""));
+        if text_message.is_empty() {
+            continue;
+        }
+        let code = message["code"]["code"].as_str().map(str::to_string);
+        let spans = message["spans"].as_array();
+        let span = spans.and_then(|spans| {
+            spans
+                .iter()
+                .find(|span| span["is_primary"].as_bool() == Some(true))
+                .or_else(|| {
+                    spans.iter().find(|span| {
+                        span["file_name"]
+                            .as_str()
+                            .is_some_and(|name| !name.starts_with('<'))
+                    })
+                })
+        });
+        let Some(span) = span else {
+            parsed.unlocated.push(text_message);
+            continue;
+        };
+        let Some(file_name) = span["file_name"].as_str().filter(|n| !n.starts_with('<')) else {
+            parsed.unlocated.push(text_message);
+            continue;
+        };
+        let number = |key: &str| {
+            span[key]
+                .as_u64()
+                .map(|value| u32::try_from(value).unwrap_or(u32::MAX).max(1))
+                .unwrap_or(1)
+        };
+        push_problem(
+            &mut parsed,
+            paths,
+            file_name,
+            bases,
+            CheckProblem {
+                path: String::new(),
+                line: number("line_start"),
+                column: number("column_start"),
+                end_line: number("line_end"),
+                end_column: number("column_end"),
+                severity: severity.to_string(),
+                message: text_message,
+                source: "cargo".to_string(),
+                code,
+            },
+        );
+    }
+    parsed.problems = dedupe_problems(parsed.problems);
+    (parsed, saw_json)
+}
+
+/// Plain rustc output, for a cargo too old or too broken to speak
+/// JSON. A diagnostic line, then a location line:
+///   error[E0308]: mismatched types
+///     --> src/main.rs:2:5
+fn parse_cargo_plain(text: &str, paths: &CheckPaths, bases: &[&Path]) -> ParsedCheck {
+    let mut parsed = ParsedCheck::default();
+    let mut pending: Option<(String, Option<String>, String)> = None;
+    let flush_unlocated =
+        |parsed: &mut ParsedCheck, pending: &mut Option<(String, Option<String>, String)>| {
+            if let Some((_, _, message)) = pending.take() {
+                parsed.unlocated.push(message);
+            }
+        };
+    for line in text.lines() {
+        let trimmed = line.trim();
+        let diagnostic = ["error", "warning"].iter().find_map(|severity| {
+            let rest = trimmed.strip_prefix(severity)?;
+            if let Some(rest) = rest.strip_prefix('[') {
+                let (code, message) = rest.split_once("]: ")?;
+                Some((
+                    severity.to_string(),
+                    Some(code.to_string()),
+                    cap_message(message),
+                ))
+            } else {
+                let message = rest.strip_prefix(": ")?;
+                Some((severity.to_string(), None, cap_message(message)))
+            }
+        });
+        if let Some(next) = diagnostic {
+            flush_unlocated(&mut parsed, &mut pending);
+            pending = Some(next);
+            continue;
+        }
+        if let Some(location) = trimmed.strip_prefix("--> ") {
+            let Some((severity, code, message)) = pending.take() else {
+                continue;
+            };
+            // path:line:column, split from the right so a Windows
+            // drive colon survives.
+            let located = location.rsplit_once(':').and_then(|(head, column)| {
+                let (path, line_no) = head.rsplit_once(':')?;
+                Some((
+                    path.to_string(),
+                    line_no.parse::<u32>().ok()?,
+                    column.parse::<u32>().ok()?,
+                ))
+            });
+            match located {
+                Some((raw_path, line_no, column)) => push_problem(
+                    &mut parsed,
+                    paths,
+                    &raw_path,
+                    bases,
+                    CheckProblem {
+                        path: String::new(),
+                        line: line_no.max(1),
+                        column: column.max(1),
+                        end_line: line_no.max(1),
+                        end_column: column.max(1),
+                        severity,
+                        message,
+                        source: "cargo".to_string(),
+                        code,
+                    },
+                ),
+                None => parsed.unlocated.push(message),
+            }
+        }
+    }
+    flush_unlocated(&mut parsed, &mut pending);
+    parsed.problems = dedupe_problems(parsed.problems);
+    parsed
+}
+
+// --- One tool's run, summarised --------------------------------------------
+
+struct ToolRun {
+    tool: CheckTool,
+    problems: Vec<CheckProblem>,
+    skipped_outside: usize,
+    truncated: bool,
+    cancelled: bool,
+}
+
+fn skipped_tool(tool: &str, note: String) -> ToolRun {
+    ToolRun {
+        tool: CheckTool {
+            tool: tool.to_string(),
+            status: "skipped".to_string(),
+            errors: 0,
+            warnings: 0,
+            note: Some(note),
+        },
+        problems: Vec::new(),
+        skipped_outside: 0,
+        truncated: false,
+        cancelled: false,
+    }
+}
+
+fn finish_tool(
+    tool: &str,
+    outcome: Result<ToolOutput, ToolFailure>,
+    parse: impl FnOnce(&ToolOutput) -> ParsedCheck,
+) -> ToolRun {
+    let output = match outcome {
+        Ok(output) => output,
+        Err(failure) => {
+            return ToolRun {
+                tool: CheckTool {
+                    tool: tool.to_string(),
+                    status: if failure.cancelled {
+                        "cancelled"
+                    } else {
+                        "error"
+                    }
+                    .to_string(),
+                    errors: 0,
+                    warnings: 0,
+                    note: Some(failure.message),
+                },
+                problems: Vec::new(),
+                skipped_outside: 0,
+                truncated: false,
+                cancelled: failure.cancelled,
+            };
+        }
+    };
+    let parsed = parse(&output);
+    let errors = parsed
+        .problems
+        .iter()
+        .filter(|problem| problem.severity == "error")
+        .count();
+    let warnings = parsed.problems.len() - errors;
+    let mut notes: Vec<String> = Vec::new();
+    if parsed.skipped_outside > 0 {
+        notes.push(format!(
+            "{} diagnostic{} in files outside the project {} skipped.",
+            parsed.skipped_outside,
+            if parsed.skipped_outside == 1 { "" } else { "s" },
+            if parsed.skipped_outside == 1 {
+                "was"
+            } else {
+                "were"
+            },
+        ));
+    }
+    if !parsed.unlocated.is_empty() {
+        notes.push(format!(
+            "{} diagnostic{} had no file location: {}",
+            parsed.unlocated.len(),
+            if parsed.unlocated.len() == 1 { "" } else { "s" },
+            cap_message(&parsed.unlocated[0]),
+        ));
+    }
+    if output.truncated {
+        notes.push(
+            "The tool printed a very large amount of output and Velora truncated it, \
+             so this list may be incomplete."
+                .to_string(),
+        );
+    }
+    let status = if !parsed.problems.is_empty() {
+        "problems"
+    } else if output.success && parsed.unlocated.is_empty() {
+        "clean"
+    } else {
+        if notes.is_empty() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            // The last few whole lines: a tail cut mid-word reads
+            // like a bug in Velora, not in the project.
+            let mut tail_lines: Vec<&str> = Vec::new();
+            let mut tail_len = 0;
+            for line in stderr.trim().lines().rev() {
+                if tail_len + line.len() > 400 && !tail_lines.is_empty() {
+                    break;
+                }
+                tail_len += line.len() + 1;
+                tail_lines.push(line.trim());
+            }
+            tail_lines.reverse();
+            let tail = tail_lines.join(" ");
+            notes.push(if tail.is_empty() {
+                format!(
+                    "{tool} exited with code {} without diagnostics Velora could read.",
+                    output
+                        .code
+                        .map_or_else(|| "unknown".to_string(), |c| c.to_string())
+                )
+            } else {
+                format!("{tool} failed: {tail}")
+            });
+        }
+        "error"
+    };
+    ToolRun {
+        tool: CheckTool {
+            tool: tool.to_string(),
+            status: status.to_string(),
+            errors,
+            warnings,
+            note: if notes.is_empty() {
+                None
+            } else {
+                Some(notes.join(" "))
+            },
+        },
+        skipped_outside: parsed.skipped_outside,
+        problems: parsed.problems,
+        truncated: output.truncated,
+        cancelled: false,
+    }
+}
+
+fn run_tsc(paths: &CheckPaths, root: &Path, cancel: &AtomicBool) -> ToolRun {
+    // The local install, run through Node. On Windows the .bin entry
+    // is a .cmd shim, which cannot be spawned without a shell; Node
+    // plus typescript's own bin script is the same tsc, no shell.
+    // npx is never used: it can download packages.
+    let bin_tsc = root
+        .join("node_modules")
+        .join("typescript")
+        .join("bin")
+        .join("tsc");
+    let (program, args) = if bin_tsc.is_file() {
+        match find_on_path("node") {
+            Some(node) => (
+                node,
+                vec![
+                    bin_tsc.to_string_lossy().into_owned(),
+                    "--noEmit".to_string(),
+                    "--pretty".to_string(),
+                    "false".to_string(),
+                ],
+            ),
+            None => {
+                return skipped_tool(
+                    "tsc",
+                    "tsconfig.json found and TypeScript is installed in this project, \
+                     but Node.js was not found on PATH, so Velora cannot run the local tsc."
+                        .to_string(),
+                );
+            }
+        }
+    } else if !cfg!(windows)
+        && is_executable_file(&root.join("node_modules").join(".bin").join("tsc"))
+    {
+        (
+            root.join("node_modules").join(".bin").join("tsc"),
+            vec![
+                "--noEmit".to_string(),
+                "--pretty".to_string(),
+                "false".to_string(),
+            ],
+        )
+    } else {
+        return skipped_tool(
+            "tsc",
+            "tsconfig.json found, but TypeScript is not installed in this project \
+             (node_modules/typescript is missing), so there is no local tsc to run. \
+             Velora does not use npx, because that can download packages. Install \
+             the project's dependencies, then check again."
+                .to_string(),
+        );
+    };
+    let outcome = run_check_tool(
+        "tsc",
+        &program,
+        &args,
+        root,
+        TSC_TIMEOUT,
+        cancel,
+        &[("NO_COLOR", "1"), ("FORCE_COLOR", "0")],
+    );
+    finish_tool("tsc", outcome, |output| {
+        parse_tsc_output(&String::from_utf8_lossy(&output.stdout), paths, root)
+    })
+}
+
+fn run_cargo(paths: &CheckPaths, root: &Path, manifest: &Path, cancel: &AtomicBool) -> ToolRun {
+    let Some(cargo) = find_on_path("cargo") else {
+        return skipped_tool(
+            "cargo",
+            "Cargo.toml found, but cargo was not found on PATH. Install Rust with \
+             rustup, then check again."
+                .to_string(),
+        );
+    };
+    let manifest_dir = manifest.parent().unwrap_or(root).to_path_buf();
+    let args = vec![
+        "check".to_string(),
+        "--manifest-path".to_string(),
+        manifest.to_string_lossy().into_owned(),
+        "--message-format=json".to_string(),
+    ];
+    let outcome = run_check_tool(
+        "cargo",
+        &cargo,
+        &args,
+        root,
+        CARGO_TIMEOUT,
+        cancel,
+        &[("CARGO_TERM_COLOR", "never"), ("NO_COLOR", "1")],
+    );
+    finish_tool("cargo", outcome, |output| {
+        let bases: [&Path; 2] = [&manifest_dir, root];
+        let (parsed, saw_json) =
+            parse_cargo_json(&String::from_utf8_lossy(&output.stdout), paths, &bases);
+        if saw_json {
+            parsed
+        } else {
+            parse_cargo_plain(&String::from_utf8_lossy(&output.stderr), paths, &bases)
+        }
+    })
+}
+
+/// Check the whole open project. `root` is Rust's held root, never a
+/// value from the interface; `cancel` is set by the cancel command and
+/// by closing or switching project.
+pub fn check_project(root: &str, cancel: &AtomicBool) -> Result<CheckResult, String> {
+    let started = Instant::now();
+    let canonical = canonical_root(root)?;
+    let display = display_root(root);
+    let display_path = if display.is_empty() {
+        PathBuf::from("/")
+    } else {
+        PathBuf::from(&display)
+    };
+    let paths = CheckPaths { canonical, display };
+
+    let has_tsconfig = display_path.join("tsconfig.json").is_file();
+    let root_manifest = display_path.join("Cargo.toml");
+    let tauri_manifest = display_path.join("src-tauri").join("Cargo.toml");
+    let manifest = if root_manifest.is_file() {
+        Some(root_manifest)
+    } else if tauri_manifest.is_file() {
+        Some(tauri_manifest)
+    } else {
+        None
+    };
+
+    if !has_tsconfig && manifest.is_none() {
+        return Ok(CheckResult {
+            problems: Vec::new(),
+            tools: Vec::new(),
+            skipped_outside: 0,
+            truncated: false,
+            cancelled: false,
+            elapsed_ms: started.elapsed().as_millis() as u64,
+            note: Some(
+                "No tsconfig.json or Cargo.toml was found at the project root \
+                 (or src-tauri/Cargo.toml), so there is nothing for Check project \
+                 to run. It runs the project's own tsc and cargo check only - \
+                 never npx or npm scripts."
+                    .to_string(),
+            ),
+        });
+    }
+
+    let mut runs: Vec<ToolRun> = Vec::new();
+    if has_tsconfig {
+        runs.push(run_tsc(&paths, &display_path, cancel));
+    }
+    if let Some(manifest) = &manifest
+        && !runs.iter().any(|run| run.cancelled)
+    {
+        runs.push(run_cargo(&paths, &display_path, manifest, cancel));
+    }
+
+    let cancelled = runs.iter().any(|run| run.cancelled);
+    let skipped_outside = runs.iter().map(|run| run.skipped_outside).sum();
+    let mut truncated = runs.iter().any(|run| run.truncated);
+    let mut problems: Vec<CheckProblem> = runs
+        .iter()
+        .flat_map(|run| run.problems.iter().cloned())
+        .collect();
+    problems.sort_by(|a, b| {
+        a.path
+            .to_lowercase()
+            .cmp(&b.path.to_lowercase())
+            .then(a.line.cmp(&b.line))
+            .then(a.column.cmp(&b.column))
+            .then(a.message.cmp(&b.message))
+    });
+    if problems.len() > MAX_CHECK_PROBLEMS {
+        problems.truncate(MAX_CHECK_PROBLEMS);
+        truncated = true;
+    }
+    Ok(CheckResult {
+        problems,
+        tools: runs.into_iter().map(|run| run.tool).collect(),
+        skipped_outside,
+        truncated,
+        cancelled,
+        elapsed_ms: started.elapsed().as_millis() as u64,
+        note: None,
     })
 }
 
@@ -1859,6 +2992,228 @@ pub(crate) mod tests {
         let result =
             search_workspace(&root, "module.exports", false, false, false).expect("search");
         assert_eq!(result.total_matches, 0);
+    }
+
+    #[test]
+    fn the_explorer_never_shows_dot_git() {
+        let project = TempProject::new();
+        project.write(".git/HEAD", b"ref: refs/heads/main");
+        project.write(".git/config", b"[core]");
+        project.write("nested/.git/HEAD", b"ref: refs/heads/main");
+        project.write("nested/src/lib.rs", b"");
+        project.write("node_modules/pkg/.git/HEAD", b"ref: refs/heads/main");
+        project.write("node_modules/pkg/index.js", b"");
+        project.write("src/main.rs", b"fn main() {}");
+
+        let root = project.root();
+        let workspace = open_workspace(&root).expect("scan");
+        fn names(nodes: &[FileNode], into: &mut Vec<String>) {
+            for node in nodes {
+                into.push(node.name.clone());
+                names(&node.children, into);
+            }
+        }
+        let mut all = Vec::new();
+        names(&workspace.tree, &mut all);
+        assert!(!all.iter().any(|name| name == ".git"), "tree: {all:?}");
+        // node_modules still shows, dimmed and lazy, as before.
+        let modules = workspace
+            .tree
+            .iter()
+            .find(|node| node.name == "node_modules")
+            .expect("node_modules shows");
+        assert!(modules.ignored && modules.lazy);
+
+        // Expanding the lazy folder hides the nested .git too.
+        let children = list_directory(&root, &modules.path).expect("list node_modules");
+        let pkg = children
+            .iter()
+            .find(|node| node.name == "pkg")
+            .expect("pkg shows");
+        let inside = list_directory(&root, &pkg.path).expect("list pkg");
+        let inside_names: Vec<&str> = inside.iter().map(|node| node.name.as_str()).collect();
+        assert_eq!(inside_names, vec!["index.js"]);
+    }
+
+    #[test]
+    fn editorconfig_is_read_from_the_root_or_not_at_all() {
+        let project = TempProject::new();
+        assert_eq!(read_editorconfig(&project.root()).expect("absent"), None);
+        project.write(".editorconfig", b"root = true\n\n[*]\nindent_size = 4\n");
+        let text = read_editorconfig(&project.root())
+            .expect("present")
+            .expect("some text");
+        assert!(text.contains("indent_size = 4"));
+    }
+
+    #[test]
+    fn rust_buffers_format_through_rustfmt() {
+        if find_on_path("rustfmt").is_none() {
+            // No rustfmt on this machine: the command's job then is
+            // the clear error, which the interface shows as-is.
+            return;
+        }
+        let project = TempProject::new();
+        let path = project.write("src/main.rs", b"fn main(){}");
+        let formatted = format_rust(
+            &project.root(),
+            &path.to_string_lossy(),
+            "fn main(){let x=1;println!(\"{x}\");}",
+        )
+        .expect("rustfmt formats");
+        assert!(formatted.contains("let x = 1;"), "{formatted}");
+        // A syntax error is reported, never silently swallowed.
+        let error = format_rust(&project.root(), &path.to_string_lossy(), "fn broken(")
+            .expect_err("broken code fails");
+        assert!(error.contains("rustfmt"), "{error}");
+    }
+
+    fn check_paths(project: &TempProject) -> CheckPaths {
+        CheckPaths {
+            canonical: canonical_root(&project.root()).expect("canonical root"),
+            display: display_root(&project.root()),
+        }
+    }
+
+    #[test]
+    fn tsc_output_parses_into_problems_and_skips_outside_files() {
+        let project = TempProject::new();
+        project.write("src/App.tsx", b"export {};\n");
+        let outside = TempProject::new();
+        let outside_file = outside.write("linked.ts", b"export {};\n");
+        let paths = check_paths(&project);
+        let text = format!(
+            "src/App.tsx(3,14): error TS2304: Cannot find name 'missing'.\n  \
+             Did you mean 'missingThing'?\n\
+             src/App.tsx(3,14): error TS2304: Cannot find name 'missing'.\n\
+             {}(1,1): error TS2304: Cannot find name 'elsewhere'.\n\
+             error TS18003: No inputs were found in config file.\n\
+             Found 3 errors in 2 files.\n",
+            outside_file.to_string_lossy()
+        );
+        let parsed = parse_tsc_output(&text, &paths, &project.0);
+        // The duplicate line is one problem, the outside file is
+        // skipped and counted, the config error has no location.
+        assert_eq!(parsed.problems.len(), 1, "{:?}", parsed.problems);
+        let problem = &parsed.problems[0];
+        // Display paths use the platform separator (backslashes on
+        // Windows), so compare with separators normalised.
+        assert!(
+            problem.path.replace('\\', "/").ends_with("src/App.tsx"),
+            "{}",
+            problem.path
+        );
+        assert_eq!((problem.line, problem.column), (3, 14));
+        assert_eq!(problem.severity, "error");
+        assert_eq!(problem.source, "tsc");
+        assert_eq!(problem.code.as_deref(), Some("TS2304"));
+        assert!(
+            problem.message.contains("Did you mean"),
+            "{}",
+            problem.message
+        );
+        assert_eq!(parsed.skipped_outside, 1);
+        assert_eq!(parsed.unlocated.len(), 1);
+    }
+
+    #[test]
+    fn cargo_json_parses_primary_spans_and_skips_registry_files() {
+        let project = TempProject::new();
+        project.write("src-tauri/src/lib.rs", b"fn main() {}\n");
+        let paths = check_paths(&project);
+        let manifest_dir = project.0.join("src-tauri");
+        let bases: [&Path; 2] = [&manifest_dir, &project.0];
+        let line = |level: &str, message: &str, code: &str, file: &str| {
+            format!(
+                "{{\"reason\":\"compiler-message\",\"message\":{{\"level\":\"{level}\",\
+                 \"message\":\"{message}\",\"code\":{{\"code\":\"{code}\"}},\"spans\":[{{\
+                 \"file_name\":\"{file}\",\"line_start\":2,\"column_start\":5,\
+                 \"line_end\":2,\"column_end\":9,\"is_primary\":true}}]}}}}"
+            )
+        };
+        let text = [
+            "{\"reason\":\"compiler-artifact\",\"target\":{\"name\":\"app\"}}".to_string(),
+            line("error", "mismatched types", "E0308", "src/lib.rs"),
+            // The same diagnostic again for a second target: one problem.
+            line("error", "mismatched types", "E0308", "src/lib.rs"),
+            line(
+                "warning",
+                "unused variable: `x`",
+                "unused_variables",
+                "src/lib.rs",
+            ),
+            line(
+                "error",
+                "in a dependency",
+                "E0001",
+                "/nonexistent-registry/dep/src/lib.rs",
+            ),
+            "{\"reason\":\"compiler-message\",\"message\":{\"level\":\"error\",\
+             \"message\":\"linking failed\",\"code\":null,\"spans\":[]}}"
+                .to_string(),
+            "{\"reason\":\"build-finished\",\"success\":false}".to_string(),
+        ]
+        .join("\n");
+        let (parsed, saw_json) = parse_cargo_json(&text, &paths, &bases);
+        assert!(saw_json);
+        assert_eq!(parsed.problems.len(), 2, "{:?}", parsed.problems);
+        let error = &parsed.problems[0];
+        assert!(
+            error
+                .path
+                .replace('\\', "/")
+                .ends_with("src-tauri/src/lib.rs"),
+            "{}",
+            error.path
+        );
+        assert_eq!((error.line, error.column, error.end_column), (2, 5, 9));
+        assert_eq!(error.source, "cargo");
+        assert_eq!(error.code.as_deref(), Some("E0308"));
+        assert_eq!(parsed.problems[1].severity, "warning");
+        assert_eq!(parsed.skipped_outside, 1);
+        assert_eq!(parsed.unlocated, vec!["linking failed".to_string()]);
+    }
+
+    #[test]
+    fn cargo_plain_output_is_the_fallback_when_there_is_no_json() {
+        let project = TempProject::new();
+        project.write("src/main.rs", b"fn main() {}\n");
+        let paths = check_paths(&project);
+        let bases: [&Path; 1] = [&project.0];
+        let text = "error[E0308]: mismatched types\n  --> src/main.rs:2:5\n   |\n\
+                    warning: unused variable\n  --> src/main.rs:3:9\n";
+        let parsed = parse_cargo_plain(text, &paths, &bases);
+        assert_eq!(parsed.problems.len(), 2, "{:?}", parsed.problems);
+        assert_eq!(parsed.problems[0].code.as_deref(), Some("E0308"));
+        assert_eq!((parsed.problems[0].line, parsed.problems[0].column), (2, 5));
+        assert_eq!(parsed.problems[1].severity, "warning");
+        assert_eq!(parsed.problems[1].code, None);
+    }
+
+    #[test]
+    fn check_project_says_plainly_when_there_is_nothing_to_run() {
+        let project = TempProject::new();
+        project.write("README.md", b"# hi\n");
+        let cancel = AtomicBool::new(false);
+        let result = check_project(&project.root(), &cancel).expect("check runs");
+        assert!(result.problems.is_empty());
+        assert!(result.tools.is_empty());
+        let note = result.note.expect("a note explains");
+        assert!(note.contains("No tsconfig.json or Cargo.toml"), "{note}");
+    }
+
+    #[test]
+    fn check_project_reports_a_missing_local_typescript_without_npx() {
+        let project = TempProject::new();
+        project.write("tsconfig.json", b"{}\n");
+        let cancel = AtomicBool::new(false);
+        let result = check_project(&project.root(), &cancel).expect("check runs");
+        assert_eq!(result.tools.len(), 1);
+        assert_eq!(result.tools[0].tool, "tsc");
+        assert_eq!(result.tools[0].status, "skipped");
+        let note = result.tools[0].note.clone().expect("a note explains");
+        assert!(note.contains("not installed"), "{note}");
+        assert!(note.contains("npx"), "{note}");
     }
 
     #[test]

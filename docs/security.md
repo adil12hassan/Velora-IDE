@@ -29,7 +29,7 @@ explained in the panel before you approve.
 
 ## Extensions
 
-Extensions today are declarative: themes, fonts, snippets, and language packs.
+Extensions today are declarative: themes, fonts, snippets, language packs, and file icons.
 No extension code runs. Manifests declare permissions from day one, shown
 in the panel, so the model is honest before code extensions exist. When
 code extensions arrive, they will run in a separate process with

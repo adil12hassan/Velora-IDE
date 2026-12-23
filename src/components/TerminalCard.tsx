@@ -480,6 +480,30 @@ export default function TerminalCard({
     };
   }, [fitSession]);
 
+  // One terminal needs no list: its pill sits in the header, as
+  // always. Two or more get the stack - a vertical list down the
+  // right side of the panel, one row per session, so switching and
+  // closing stay one click away however many shells are running.
+  // The header pills step aside then, so there is exactly one place
+  // that switches sessions. It works the same in the bottom panel
+  // and in the editor area, because it is the same card.
+  const showStack = sessions.length >= 2;
+  const activeSession = sessions.find((session) => session.id === activeId);
+
+  const sessionMark = (session: Session) =>
+    session.kind === "run" ? (
+      <Play size={10.5} className="flex-none text-accent" fill="currentColor" />
+    ) : (
+      <span
+        aria-hidden
+        className="h-[6px] w-[6px] flex-none rounded-full"
+        style={{
+          background: session.exited ? "var(--ink-3)" : "var(--jade)",
+          boxShadow: session.exited ? "none" : "0 0 7px var(--jade)",
+        }}
+      />
+    );
+
   if (!isDesktop) {
     return (
       <section
@@ -505,8 +529,16 @@ export default function TerminalCard({
       style={{ display: visible ? undefined : "none" }}
       aria-label="Terminal"
     >
-      <header className="flex flex-none items-center gap-2.5 px-4.5 pt-1.5 pb-2.5">
-
+      <header className="flex flex-none items-center gap-2.5 px-3 pt-1.5 pb-2.5 sm:px-4.5">
+        {showStack ? (
+          <span className="min-w-0 flex-1 truncate text-[12px] text-ink3">
+            <span className="font-[620] text-ink2">
+              {activeSession?.title ?? "Terminal"}
+            </span>
+            {"  ·  "}
+            {sessions.length} terminals
+          </span>
+        ) : (
         <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
           {sessions.map((session) => {
             const on = session.id === activeId;
@@ -528,18 +560,7 @@ export default function TerminalCard({
                   className="flex items-center gap-1.5"
                   title={session.cwd ?? undefined}
                 >
-                  {session.kind === "run" ? (
-                    <Play size={10.5} className="text-accent" fill="currentColor" />
-                  ) : (
-                    <span
-                      aria-hidden
-                      className="h-[6px] w-[6px] rounded-full"
-                      style={{
-                        background: session.exited ? "var(--ink-3)" : "var(--jade)",
-                        boxShadow: session.exited ? "none" : "0 0 7px var(--jade)",
-                      }}
-                    />
-                  )}
+                  {sessionMark(session)}
                   <span
                     className="text-[12px] whitespace-nowrap"
                     style={{
@@ -572,6 +593,7 @@ export default function TerminalCard({
             <Plus size={14} />
           </button>
         </div>
+        )}
 
         {detected && (
           <button
@@ -589,7 +611,7 @@ export default function TerminalCard({
             title={`Open ${detected} in Velora's browser`}
           >
             <Globe size={13} className="text-accent" />
-            <span className="max-w-[210px] truncate">
+            <span className="max-w-[120px] truncate sm:max-w-[210px]">
               {detected.replace(/^https?:\/\//, "")}
             </span>
             <ExternalLink size={11.5} className="text-ink3" />
@@ -611,7 +633,9 @@ export default function TerminalCard({
           ) : (
             <PanelTop size={13} className="text-accent" />
           )}
-          {placement === "editor" ? "Move to panel" : "Move to editor"}
+          <span className="hidden whitespace-nowrap min-[1100px]:inline">
+            {placement === "editor" ? "Move to panel" : "Move to editor"}
+          </span>
         </button>
         <button
           type="button"
@@ -628,12 +652,19 @@ export default function TerminalCard({
       </header>
 
       <div
+        className={
+          placement === "editor"
+            ? "mx-4 mb-4 flex min-h-0 flex-1 gap-2.5"
+            : "mx-3 mb-3 flex min-h-0 flex-1 gap-2.5"
+        }
+      >
+      <div
         ref={bodyRef}
         data-terminal-surface
         className={
           placement === "editor"
-            ? "relative mx-4 mb-4 min-h-0 flex-1 overflow-hidden rounded-[28px] border border-line-strong"
-            : "relative mx-3 mb-3 min-h-0 flex-1 overflow-hidden rounded-[24px] border border-line-strong"
+            ? "relative min-h-0 min-w-0 flex-1 overflow-hidden rounded-[28px] border border-line-strong"
+            : "relative min-h-0 min-w-0 flex-1 overflow-hidden rounded-[24px] border border-line-strong"
         }
         style={{
           background: "var(--terminal-surface)",
@@ -674,6 +705,86 @@ export default function TerminalCard({
             }}
           />
         ))}
+      </div>
+
+      {showStack && (
+        <aside
+          aria-label="Terminals"
+          className="flex max-w-[34%] min-w-[128px] flex-none basis-[172px] flex-col gap-1 overflow-hidden rounded-[24px] border border-line bg-glass-soft p-2"
+        >
+          <div className="flex flex-none items-center gap-2 px-1.5 pt-0.5 pb-1">
+            <span className="min-w-0 flex-1 truncate text-[10.5px] font-[650] tracking-[0.08em] text-ink3 uppercase">
+              Terminals
+            </span>
+            <button
+              type="button"
+              className="icon-btn flex-none border border-line bg-glass-soft !h-6.5 !w-6.5"
+              title="New terminal"
+              aria-label="New terminal"
+              onClick={() => void createSession("shell", root)}
+            >
+              <Plus size={13} />
+            </button>
+          </div>
+          <div className="soft-scroll flex min-h-0 flex-col gap-1 overflow-y-auto">
+            {sessions.map((session) => {
+              const on = session.id === activeId;
+              return (
+                <div
+                  key={session.id}
+                  className="group flex flex-none items-center gap-1 rounded-2xl py-1 pr-1 pl-2.5 transition-colors"
+                  style={{
+                    background: on ? "var(--accent-soft)" : "transparent",
+                    boxShadow: on
+                      ? "inset 0 0 0 1px var(--line-strong), var(--shadow-lift)"
+                      : undefined,
+                    opacity: session.exited && !on ? 0.55 : 1,
+                  }}
+                >
+                  <button
+                    type="button"
+                    aria-current={on || undefined}
+                    onClick={() => setActiveId(session.id)}
+                    className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left"
+                    title={session.cwd ?? session.title}
+                  >
+                    {sessionMark(session)}
+                    <span
+                      className="min-w-0 flex-1 truncate text-[12px]"
+                      style={{
+                        color: on ? "var(--ink)" : "var(--ink-2)",
+                        fontWeight: on ? 620 : 500,
+                      }}
+                    >
+                      {session.title}
+                      {session.exited ? " · exited" : ""}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Close ${session.title}`}
+                    title="Close this session"
+                    onClick={() => {
+                      const wasActive = session.id === activeId;
+                      closeSession(session.id);
+                      // Closing a background row should not steal the
+                      // keyboard from the shell that stays on screen.
+                      if (!wasActive) {
+                        requestAnimationFrame(() =>
+                          instances.current.get(activeRef.current ?? "")?.term.focus(),
+                        );
+                      }
+                    }}
+                    className="flex h-6 w-6 flex-none items-center justify-center rounded-full text-ink3 opacity-60 transition-all hover:bg-glass-hover hover:text-ink hover:opacity-100"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </aside>
+      )}
       </div>
     </section>
   );

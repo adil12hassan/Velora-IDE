@@ -17,7 +17,7 @@ const UPCOMING = [
   {
     icon: Puzzle,
     title: "Code extensions",
-    body: "Extensions that run code, in a separate process behind a small versioned API, with permissions you approve first. A plugin crash must never take the studio down. Declarative extensions - themes, fonts, snippets, language packs - work today.",
+    body: "Extensions that run code, in a separate process behind a small versioned API, with permissions you approve first. A plugin crash must never take the studio down. Declarative extensions - themes, fonts, snippets, language packs, file icons - work today.",
   },
   {
     icon: Braces,
