@@ -41,7 +41,7 @@
     "hack-font": "^3.3.0",
     "lucide-react": "^1.94.0",
     "marked": "^18.4.2",
-    "monaco-editor": "^0.58.0",
+    "monaco-editor": "^0.53.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "zod": "^4.6.7"
