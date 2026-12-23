@@ -9,6 +9,19 @@ development releases as well as the original release history.
 
 ## [Unreleased] - 0.3.4 in development
 
+### Added
+
+- The terminal can live in the editor area. "Move to editor" in the
+  terminal header (or the command palette) puts it in the editor
+  sheet as a Terminal pill, full height, for long sessions; "Move to
+  panel" brings it back to the bottom panel. Sessions, running
+  processes and scrollback survive the move both ways - nothing
+  restarts. Ctrl+backtick shows or hides it wherever it lives,
+  Ctrl+Shift+backtick still opens a new terminal there, F5 runs into
+  it, and the placement is remembered across restarts. The terminal
+  surface is now a calm grey with rounded corners matching the IDE
+  cards, in both homes.
+
 ## [0.3.3] - 23 December 2026
 
 ### Added

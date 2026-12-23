@@ -1,11 +1,12 @@
 # Terminal and output
 
-Terminal and Output live in one bottom panel, as tabs.
+Terminal and Output live in one bottom panel, as tabs. The terminal can
+also move into the editor area when you want the full height.
 
 | Shortcut | What it does |
 | --- | --- |
 | **Ctrl+J** | Show or hide the whole bottom panel, on whichever tab you left it. |
-| **Ctrl+`** | Show or hide the Terminal tab. |
+| **Ctrl+`** | Show or hide the terminal, wherever it lives. |
 | **Ctrl+Shift+`** | Open a brand-new terminal, every press. |
 | **F5** | Run the current file. |
 
@@ -13,6 +14,15 @@ Multiple terminals run side by side; switch and close them with the pills
 in the panel. Terminals stay alive while the panel is hidden, so sessions
 and scrollback survive. Drag the panel's top edge to resize it; the height
 is remembered.
+
+**Move to editor** in the terminal header puts the terminal in the editor
+sheet as a Terminal pill, full height, like a file. **Move to panel**
+brings it back. The command palette has the same move. Sessions, running
+processes and scrollback survive both moves - nothing restarts - and the
+placement is remembered across restarts. While the terminal is in the
+editor, the bottom panel keeps the Output tab, and its Terminal tab
+offers the way back. The terminal surface is grey with rounded corners
+matching the IDE cards, in both homes.
 
 The Output tab carries run messages and preview request logs with times,
 so you can see what the HTML preview actually requested.
