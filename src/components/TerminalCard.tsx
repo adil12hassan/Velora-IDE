@@ -35,6 +35,9 @@ export interface RunRequest {
   command: string;
   label: string;
   cwd: string;
+  /** Styled display line from the Rust core, shown before the
+   * command. Written to the terminal, never to the shell. */
+  banner: string | null;
 }
 
 interface Session {
@@ -318,6 +321,9 @@ export default function TerminalCard({
       // A brand-new shell needs a breath before its first line, or
       // PowerShell's startup banner and the command trip over each other.
       if (!existing) await new Promise((resolve) => setTimeout(resolve, 350));
+      if (runRequest.banner) {
+        instances.current.get(id)?.term.write(`\r\n${runRequest.banner}\r\n`);
+      }
       try {
         await terminalWrite(id, `${runRequest.command}\r`);
       } catch (cause) {

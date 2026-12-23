@@ -221,6 +221,7 @@ export const RunPlanSchema = z.object({
   command: z.string().nullable(),
   label: z.string(),
   message: z.string().nullable(),
+  banner: z.string().nullable(),
 });
 export type RunPlan = z.infer<typeof RunPlanSchema>;
 

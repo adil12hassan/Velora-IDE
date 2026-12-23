@@ -41,5 +41,7 @@ never drawn as if it works.
 
 - [Extension manifest format](extensions.md) - the complete format with an
   example.
+- [TermTint in Velora](termtint.md) - the Rust port of Hasher Amin's
+  TermTint, what it does here, and its MIT licence.
 - [GitHub sign-in internals](github-sign-in.md) - how device flow works in
   Velora, including the one-time OAuth App setup for the maintainer.
