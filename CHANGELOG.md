@@ -11,6 +11,13 @@ development releases as well as the original release history.
 
 ### Fixed
 
+- Closing the last terminal now closes the bottom panel by itself,
+  like VS Code, instead of leaving an empty section behind.
+  Reopening the terminal brings the panel back with Terminal and
+  Output as tabs in the same header line and a fresh shell running.
+  Closing the last terminal in the editor area removes the Terminal
+  pill without forcing the panel open, and an Output tab already
+  showing its logs is left alone.
 - The dev start check now compares each installed package version
   with the exact version package-lock.json pins, not just whether
   the package folder exists. A stale monaco-editor from before a

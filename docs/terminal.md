@@ -15,14 +15,22 @@ in the panel. Terminals stay alive while the panel is hidden, so sessions
 and scrollback survive. Drag the panel's top edge to resize it; the height
 is remembered.
 
+Closing the last terminal closes the bottom panel by itself, the way
+VS Code does - no empty section left behind. Reopening the terminal
+(Ctrl+`, Ctrl+J or the dock) brings the panel back with Terminal and
+Output as tabs in the same header line, and a fresh shell already
+running. Opening Output on its own does not start a shell.
+
 **Move to editor** in the terminal header puts the terminal in the editor
 sheet as a Terminal pill, full height, like a file. **Move to panel**
 brings it back. The command palette has the same move. Sessions, running
 processes and scrollback survive both moves - nothing restarts - and the
 placement is remembered across restarts. While the terminal is in the
 editor, the bottom panel keeps the Output tab, and its Terminal tab
-offers the way back. The terminal surface is grey with rounded corners
-matching the IDE cards, in both homes.
+offers the way back. Closing the last terminal in the editor removes
+the Terminal pill and does not force the panel open; the next terminal
+opens in the panel, ready to move up again. The terminal surface is
+grey with rounded corners matching the IDE cards, in both homes.
 
 The Output tab carries run messages and preview request logs with times,
 so you can see what the HTML preview actually requested.

@@ -1643,6 +1643,28 @@ export default function App() {
     if (workspace) void refreshGit(workspace.path, true);
   }, [workspace, refreshGit]);
 
+  /**
+   * The last terminal session was closed. In the panel, the whole
+   * bottom section closes by itself, like VS Code; the tab is left
+   * on Terminal so reopening (Ctrl+`, Ctrl+J, the dock) brings the
+   * panel back with Terminal and Output in the same header line and
+   * a fresh shell. In the editor, the Terminal pill goes away and
+   * the panel is not forced open - an Output tab already showing
+   * its logs is left exactly as it is.
+   */
+  const handleLastTerminalClosed = useCallback(() => {
+    if (terminalPlacementRef.current === "editor") {
+      setTerminalEditorOpen(false);
+      setTerminalPlacement("panel");
+      if (panelOpenRef.current && panelTabRef.current === "terminal") {
+        closePanel();
+      }
+    } else {
+      setPanelTab("terminal");
+      closePanel();
+    }
+  }, [closePanel]);
+
   /** Ctrl+J: the whole bottom panel, whichever tab it was left on. */
   const togglePanel = useCallback(() => {
     if (panelOpen) closePanel();
@@ -3519,6 +3541,7 @@ export default function App() {
                 onSessionExit={() => {
                   if (workspace) void refreshGit(workspace.path, true);
                 }}
+                onLastSessionClosed={handleLastTerminalClosed}
               />
             </Suspense>,
             terminalHost,

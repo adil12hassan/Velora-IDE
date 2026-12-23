@@ -70,6 +70,12 @@ interface TerminalCardProps {
   onOpenBrowser: (url: string) => void;
   /** A shell exited - files may have changed, so git is worth a re-read. */
   onSessionExit: () => void;
+  /**
+   * The last session was closed. Like VS Code, the bottom section
+   * then closes by itself instead of sitting there empty; reopening
+   * the terminal starts a fresh shell.
+   */
+  onLastSessionClosed: () => void;
 }
 
 /**
@@ -93,6 +99,7 @@ export default function TerminalCard({
   onLog,
   onOpenBrowser,
   onSessionExit,
+  onLastSessionClosed,
 }: TerminalCardProps) {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -265,21 +272,34 @@ export default function TerminalCard({
     if (isDesktop) void createSession("shell", rootRef.current);
   }, [newTerminalNonce, createSession]);
 
-  const closeSession = useCallback((id: string) => {
-    const session = sessionsRef.current.find((item) => item.id === id);
-    if (session && !session.exited) void terminalClose(id).catch(() => {});
-    instances.current.get(id)?.term.dispose();
-    instances.current.delete(id);
-    pending.current.delete(id);
-    setSessions((current) => {
+  const closeSession = useCallback(
+    (id: string) => {
+      const current = sessionsRef.current;
       const index = current.findIndex((item) => item.id === id);
+      if (index === -1) return;
+      const session = current[index];
+      if (!session.exited) void terminalClose(id).catch(() => {});
+      instances.current.get(id)?.term.dispose();
+      instances.current.delete(id);
+      pending.current.delete(id);
       const next = current.filter((item) => item.id !== id);
-      setActiveId((active) =>
-        active === id ? (next[Math.min(index, next.length - 1)]?.id ?? null) : active,
-      );
-      return next;
-    });
-  }, []);
+      sessionsRef.current = next;
+      setSessions(next);
+      if (activeRef.current === id) {
+        setActiveId(next[Math.min(index, next.length - 1)]?.id ?? null);
+      }
+      if (next.length === 0) {
+        // No terminals left: the bottom section closes by itself,
+        // and the next time the terminal is shown a fresh shell
+        // starts, instead of an empty "no sessions" card.
+        booted.current = false;
+        setDetected(null);
+        setProblem(null);
+        onLastSessionClosed();
+      }
+    },
+    [onLastSessionClosed],
+  );
 
   // --- Run requests --------------------------------------------------------
 
