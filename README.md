@@ -60,9 +60,10 @@ Everything in this list is real. Anything that isn't built yet is labelled
 *coming* in the interface rather than drawn as if it works.
 
 - **Open a project** with the native folder picker. The tree shows
-  everything, `node_modules` and binary files included. Gitignored and
-  heavy folders (`node_modules`, `.git`, `target`, `dist` and friends) are
-  shown dimmed and load one level at a time when expanded, so opening a
+  everything, `node_modules` and binary files included - except `.git`,
+  which never shows in the Explorer at all. Gitignored and heavy
+  folders (`node_modules`, `target`, `dist` and friends) are shown
+  dimmed and load one level at a time when expanded, so opening a
   project never means scanning your dependencies. Search, replace and the
   file palette still skip ignored files, which is what `.gitignore` is
   for. Scans are bounded, and if a project is large enough to hit a

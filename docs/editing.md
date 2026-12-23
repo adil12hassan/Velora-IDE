@@ -23,6 +23,22 @@ beside whatever is selected in the tree, and nested paths work.
   named and skipped, never overwritten. Binary and gitignored files are
   skipped too.
 
+## Formatting and indentation
+
+**Alt+Shift+F** formats the current document, and the command palette
+has Format document and Format selection. Formatting edits the buffer
+only - it never saves. TypeScript, JavaScript, JSON, CSS, SCSS, Less
+and HTML use Monaco's bundled formatters; Rust goes through your
+system `rustfmt` (install it with `rustup component add rustfmt` if
+Velora says it is missing). A language with no formatter yet says so
+plainly instead of pretending.
+
+Indentation follows the project's root `.editorconfig` where it
+speaks - `indent_style`, `indent_size` and `tab_width`, including
+per-file sections like `[*.rs]` - and your Tab size preference
+everywhere else. **Ctrl+G** goes to a line, **Alt+Z** toggles word
+wrap.
+
 ## Autosave and recovery
 
 Velora keeps a hot-exit backup of unsaved work. Close the app, or lose

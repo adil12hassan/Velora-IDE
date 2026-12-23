@@ -20,14 +20,19 @@
 use serde::Serialize;
 use std::collections::HashSet;
 use std::fs;
+use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
-use std::time::{Instant, UNIX_EPOCH};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 /// Folders Velora never walks into during the opening scan, whatever
 /// the project says. They still show in the tree, dimmed, and their
 /// children load one level at a time when the person expands them -
-/// showing node_modules must never mean scanning it.
+/// showing node_modules must never mean scanning it. The one exception
+/// is `.git`: it never shows in the Explorer at all, at the root or
+/// nested, because it is git's own machinery, not project files. It
+/// stays in this list so anything under it still counts as ignored
+/// for search and replace.
 const ALWAYS_IGNORED: &[&str] = &[
     ".git",
     "node_modules",
@@ -497,6 +502,11 @@ fn scan_directory(
             break;
         }
         let name = entry.file_name().to_string_lossy().into_owned();
+        // `.git` never shows in the Explorer - not at the root, not
+        // nested in a sub-project, not as a worktree gitdir file.
+        if name == ".git" {
+            continue;
+        }
         let Ok(file_type) = entry.file_type() else {
             continue;
         };
@@ -505,8 +515,8 @@ fn scan_directory(
         } else {
             format!("{relative}/{name}")
         };
-        // Everything shows in the tree. Ignored and heavy entries are
-        // marked, not hidden: folders among them are not descended
+        // Everything else shows in the tree. Ignored and heavy entries
+        // are marked, not hidden: folders among them are not descended
         // into during the scan, so node_modules costs one node, and
         // expanding it later loads a single level at a time.
         let ignored = rules.ignores(&name, &child_relative)
@@ -607,12 +617,22 @@ pub fn list_directory(root: &str, path: &str) -> Result<Vec<FileNode>, String> {
     if !target.is_dir() {
         return Err("That is a file, not a folder.".to_string());
     }
+    // The Explorer never offers `.git`, so it never asks to expand
+    // one; if anything ever does, the answer is an empty level rather
+    // than git's internals in the tree.
+    if target.file_name().is_some_and(|name| name == ".git") {
+        return Ok(Vec::new());
+    }
     let rules = read_gitignore(&canonical);
     let reader = fs::read_dir(&target)
         .map_err(|error| format!("Velora could not list that folder: {error}"))?;
     let mut nodes = Vec::new();
     for entry in reader.filter_map(Result::ok) {
         let name = entry.file_name().to_string_lossy().into_owned();
+        // A nested `.git` inside a lazy folder stays hidden too.
+        if name == ".git" {
+            continue;
+        }
         let Ok(file_type) = entry.file_type() else {
             continue;
         };
@@ -659,6 +679,203 @@ pub fn open_workspace(path: &str) -> Result<Workspace, String> {
         file_count: state.files,
         truncated: state.truncated,
     })
+}
+
+// ---------------------------------------------------------------------------
+// EditorConfig and Rust formatting
+// ---------------------------------------------------------------------------
+
+const MAX_EDITORCONFIG_BYTES: u64 = 64 * 1024;
+const RUSTFMT_TIMEOUT: Duration = Duration::from_secs(8);
+
+/// The open project's root `.editorconfig`, exactly as written, or
+/// `None` when the project has none. Parsing lives in the interface
+/// (src/lib/editorconfig.ts); Rust's job is the checked, bounded read:
+/// the fixed file name under the canonical root, so a symlink pointing
+/// outside the project is refused like every other path.
+pub fn read_editorconfig(root: &str) -> Result<Option<String>, String> {
+    let canonical = canonical_root(root)?;
+    let candidate = canonical.join(".editorconfig");
+    if !candidate.exists() {
+        return Ok(None);
+    }
+    let target = resolve_inside(root, &candidate.to_string_lossy())?;
+    if !target.is_file() {
+        return Ok(None);
+    }
+    let metadata = fs::metadata(&target)
+        .map_err(|error| format!("Velora could not inspect .editorconfig: {error}"))?;
+    if metadata.len() > MAX_EDITORCONFIG_BYTES {
+        return Err(
+            "That .editorconfig is larger than 64 KB, so Velora will not read it.".to_string(),
+        );
+    }
+    let bytes = fs::read(&target)
+        .map_err(|error| format!("Velora could not read .editorconfig: {error}"))?;
+    Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
+}
+
+/// The Rust edition declared nearest the file being formatted: walk
+/// from the file's folder up to the project root looking for a
+/// Cargo.toml with `edition = "..."`. `None` when no manifest says,
+/// including workspace inheritance, which this small reader does not
+/// chase.
+fn cargo_edition(root: &Path, file: &Path) -> Option<&'static str> {
+    let mut directory = file.parent();
+    while let Some(dir) = directory {
+        if !dir.starts_with(root) {
+            break;
+        }
+        let manifest = dir.join("Cargo.toml");
+        if let Ok(metadata) = fs::metadata(&manifest)
+            && metadata.len() <= 256 * 1024
+            && let Ok(text) = fs::read_to_string(&manifest)
+        {
+            for line in text.lines() {
+                let Some(rest) = line.trim().strip_prefix("edition") else {
+                    continue;
+                };
+                let Some(value) = rest.trim_start().strip_prefix('=') else {
+                    continue;
+                };
+                return match value.trim().trim_matches('"') {
+                    "2015" => Some("2015"),
+                    "2018" => Some("2018"),
+                    "2021" => Some("2021"),
+                    "2024" => Some("2024"),
+                    _ => None,
+                };
+            }
+        }
+        if dir == root {
+            break;
+        }
+        directory = dir.parent();
+    }
+    None
+}
+
+/// Format a Rust buffer through the system `rustfmt`, fed on stdin so
+/// the file on disk is never touched: formatting is an edit, saving is
+/// still the person's own action. No shell is involved, the input is
+/// bounded like every other file Velora holds, and a rustfmt that
+/// hangs is killed rather than waited on forever.
+pub fn format_rust(root: &str, path: &str, content: &str) -> Result<String, String> {
+    if content.len() as u64 > MAX_FILE_BYTES {
+        return Err("That file is too large for Velora to format in one pass.".to_string());
+    }
+    let canonical = canonical_root(root)?;
+    let target = resolve_inside(root, path)?;
+    let program = find_on_path("rustfmt").ok_or_else(|| {
+        "rustfmt was not found on this computer's PATH. Install it with \
+         `rustup component add rustfmt`, then try again."
+            .to_string()
+    })?;
+    // The manifest's edition when one is declared. Otherwise try 2021
+    // first - most projects - then 2024, whose parser accepts let
+    // chains but reserves `gen`; either order alone would refuse real
+    // code the other accepts. A declared edition gets no second guess:
+    // its error is the honest one.
+    let candidates: Vec<&str> = match cargo_edition(&canonical, &target) {
+        Some(edition) => vec![edition],
+        None => vec!["2021", "2024"],
+    };
+    let mut first_error = String::new();
+    for edition in candidates {
+        match run_rustfmt(&program, &canonical, edition, content) {
+            Ok(formatted) => return Ok(formatted),
+            Err(error) => {
+                if first_error.is_empty() {
+                    first_error = error;
+                }
+            }
+        }
+    }
+    Err(first_error)
+}
+
+fn run_rustfmt(
+    program: &Path,
+    root: &Path,
+    edition: &str,
+    content: &str,
+) -> Result<String, String> {
+    let mut command = Command::new(program);
+    command
+        .arg("--edition")
+        .arg(edition)
+        // Running in the project root lets rustfmt find the project's
+        // own rustfmt.toml, the way `cargo fmt` would.
+        .current_dir(root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    hide_console(&mut command);
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("Velora could not start rustfmt: {error}"))?;
+
+    // Feed stdin and drain both outputs on their own threads: a large
+    // buffer in any one pipe must never deadlock the others.
+    let mut stdin = child.stdin.take().expect("stdin was piped");
+    let input = content.to_string();
+    let writer = std::thread::spawn(move || {
+        // A rustfmt that rejects the input early closes the pipe;
+        // that broken pipe is its error to report, not ours.
+        let _ = stdin.write_all(input.as_bytes());
+    });
+    let mut stdout = child.stdout.take().expect("stdout was piped");
+    let out_reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = stdout.read_to_end(&mut bytes);
+        bytes
+    });
+    let mut stderr = child.stderr.take().expect("stderr was piped");
+    let err_reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = stderr.read_to_end(&mut bytes);
+        bytes
+    });
+
+    let deadline = Instant::now() + RUSTFMT_TIMEOUT;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = writer.join();
+                    let _ = out_reader.join();
+                    let _ = err_reader.join();
+                    return Err(
+                        "rustfmt did not finish within 8 seconds, so Velora stopped it."
+                            .to_string(),
+                    );
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(error) => {
+                return Err(format!("Velora lost track of rustfmt: {error}"));
+            }
+        }
+    };
+    let _ = writer.join();
+    let out = out_reader.join().unwrap_or_default();
+    let err = err_reader.join().unwrap_or_default();
+    if status.success() {
+        String::from_utf8(out)
+            .map_err(|_| "rustfmt returned text Velora could not read as UTF-8.".to_string())
+    } else {
+        let detail = String::from_utf8_lossy(&err);
+        let detail = detail.trim();
+        let detail: String = detail.chars().take(2_000).collect();
+        if detail.is_empty() {
+            Err(format!("rustfmt could not format this file ({status})."))
+        } else {
+            Err(format!("rustfmt could not format this file:\n{detail}"))
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1859,6 +2076,80 @@ pub(crate) mod tests {
         let result =
             search_workspace(&root, "module.exports", false, false, false).expect("search");
         assert_eq!(result.total_matches, 0);
+    }
+
+    #[test]
+    fn the_explorer_never_shows_dot_git() {
+        let project = TempProject::new();
+        project.write(".git/HEAD", b"ref: refs/heads/main");
+        project.write(".git/config", b"[core]");
+        project.write("nested/.git/HEAD", b"ref: refs/heads/main");
+        project.write("nested/src/lib.rs", b"");
+        project.write("node_modules/pkg/.git/HEAD", b"ref: refs/heads/main");
+        project.write("node_modules/pkg/index.js", b"");
+        project.write("src/main.rs", b"fn main() {}");
+
+        let root = project.root();
+        let workspace = open_workspace(&root).expect("scan");
+        fn names(nodes: &[FileNode], into: &mut Vec<String>) {
+            for node in nodes {
+                into.push(node.name.clone());
+                names(&node.children, into);
+            }
+        }
+        let mut all = Vec::new();
+        names(&workspace.tree, &mut all);
+        assert!(!all.iter().any(|name| name == ".git"), "tree: {all:?}");
+        // node_modules still shows, dimmed and lazy, as before.
+        let modules = workspace
+            .tree
+            .iter()
+            .find(|node| node.name == "node_modules")
+            .expect("node_modules shows");
+        assert!(modules.ignored && modules.lazy);
+
+        // Expanding the lazy folder hides the nested .git too.
+        let children = list_directory(&root, &modules.path).expect("list node_modules");
+        let pkg = children
+            .iter()
+            .find(|node| node.name == "pkg")
+            .expect("pkg shows");
+        let inside = list_directory(&root, &pkg.path).expect("list pkg");
+        let inside_names: Vec<&str> = inside.iter().map(|node| node.name.as_str()).collect();
+        assert_eq!(inside_names, vec!["index.js"]);
+    }
+
+    #[test]
+    fn editorconfig_is_read_from_the_root_or_not_at_all() {
+        let project = TempProject::new();
+        assert_eq!(read_editorconfig(&project.root()).expect("absent"), None);
+        project.write(".editorconfig", b"root = true\n\n[*]\nindent_size = 4\n");
+        let text = read_editorconfig(&project.root())
+            .expect("present")
+            .expect("some text");
+        assert!(text.contains("indent_size = 4"));
+    }
+
+    #[test]
+    fn rust_buffers_format_through_rustfmt() {
+        if find_on_path("rustfmt").is_none() {
+            // No rustfmt on this machine: the command's job then is
+            // the clear error, which the interface shows as-is.
+            return;
+        }
+        let project = TempProject::new();
+        let path = project.write("src/main.rs", b"fn main(){}");
+        let formatted = format_rust(
+            &project.root(),
+            &path.to_string_lossy(),
+            "fn main(){let x=1;println!(\"{x}\");}",
+        )
+        .expect("rustfmt formats");
+        assert!(formatted.contains("let x = 1;"), "{formatted}");
+        // A syntax error is reported, never silently swallowed.
+        let error = format_rust(&project.root(), &path.to_string_lossy(), "fn broken(")
+            .expect_err("broken code fails");
+        assert!(error.contains("rustfmt"), "{error}");
     }
 
     #[test]

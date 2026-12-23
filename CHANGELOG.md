@@ -11,8 +11,32 @@ development releases as well as the original release history.
 
 ### Added
 
-- Nothing yet in this section beyond the version bump that opens
-  the 0.3.5 round; features land here as they are built.
+- Format document on Alt+Shift+F, plus Format document and Format
+  selection in the command palette. Formatting edits the buffer
+  only and never saves. TypeScript, JavaScript, JSON, CSS, SCSS,
+  Less and HTML use Monaco's bundled formatters; Rust goes through
+  the system rustfmt, fed on stdin with the edition the nearest
+  Cargo.toml declares, as one undoable edit that keeps your cursor
+  and scroll where they were. A missing rustfmt, a syntax error, or
+  a language with no formatter yet is said plainly. Format on
+  manual save uses the same path, Rust included, and never blocks
+  the save itself.
+- The project's root .editorconfig is respected for indentation:
+  indent_style, indent_size and tab_width, with per-file sections
+  such as [*.rs] and simple globs, later sections winning. Where it
+  does not speak, the new Tab size preference (2, 4 or 8) decides,
+  and formatting uses the same resolved indentation. Rescanning the
+  project re-reads the file.
+- Ctrl+G goes to a line, and Alt+Z toggles word wrap, in step with
+  the Wrap long lines preference.
+
+### Changed
+
+- The Explorer no longer shows .git at all - not at the project
+  root, not nested in a sub-project, not inside an expanded lazy
+  folder. node_modules and the other heavy folders still show
+  dimmed and load one level at a time, and the Git panel, search
+  and palette are unaffected.
 
 ## [0.3.4] - 23 December 2026
 

@@ -3,6 +3,7 @@ import type * as Monaco from "monaco-editor";
 import { applyEditorTheme, monaco } from "../lib/monaco";
 import { documentContent, setCursorPosition } from "../lib/documents";
 import type { OpenDocument, SessionViewState, Settings } from "../lib/types";
+import type { Indent } from "../lib/editorconfig";
 import { codeFontStack, loadSelectedCodeFont, onCodeFontLoaded } from "../lib/fonts";
 
 export type MonacoEditor = Monaco.editor.IStandaloneCodeEditor;
@@ -12,6 +13,9 @@ interface EditorPaneProps {
   /** Paths still open, so models for closed documents can be disposed. */
   openPaths: string[];
   settings: Settings;
+  /** Resolved indentation for the active document: the project's
+   *  .editorconfig where it speaks, the tab size setting elsewhere. */
+  indent: Indent;
   /** Bump to pull focus into the code (palette, search, new file). */
   focusNonce: number;
   onEdit: (path: string, content: string) => void;
@@ -24,6 +28,7 @@ interface EditorPaneProps {
 
 export function editorOptions(
   settings: Settings,
+  indent: Indent = { tabSize: settings.tabSize, insertSpaces: true },
 ): Monaco.editor.IStandaloneEditorConstructionOptions {
   return {
     fontFamily: codeFontStack(settings),
@@ -47,9 +52,12 @@ export function editorOptions(
     scrollBeyondLastLine: false,
     automaticLayout: true,
     padding: { top: 16, bottom: 28 },
-    tabSize: 2,
-    insertSpaces: true,
-    detectIndentation: true,
+    tabSize: indent.tabSize,
+    insertSpaces: indent.insertSpaces,
+    // Indentation is decided - .editorconfig or the person's setting -
+    // so Monaco must not second-guess it from the file's contents.
+    // Formatting reads these same model options.
+    detectIndentation: false,
     bracketPairColorization: {
       enabled: true,
       independentColorPoolPerBracketType: true,
@@ -85,6 +93,7 @@ export default function EditorPane({
   document: doc,
   openPaths,
   settings,
+  indent,
   focusNonce,
   onEdit,
   onBlur,
@@ -107,13 +116,15 @@ export default function EditorPane({
   openPathsRef.current = openPaths;
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  const indentRef = useRef(indent);
+  indentRef.current = indent;
 
   // Create the editor once; documents come and go as models.
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
     applyEditorTheme(settingsRef.current);
-    const editor = monaco.editor.create(host, editorOptions(settingsRef.current));
+    const editor = monaco.editor.create(host, editorOptions(settingsRef.current, indentRef.current));
     editorRef.current = editor;
     callbacksRef.current.onEditor(editor);
 
@@ -158,12 +169,17 @@ export default function EditorPane({
 
   useEffect(() => {
     applyEditorTheme(settings);
-    editorRef.current?.updateOptions(editorOptions(settings));
+    editorRef.current?.updateOptions(editorOptions(settings, indent));
+    // The model carries the options formatting actually reads.
+    editorRef.current?.getModel()?.updateOptions({
+      tabSize: indent.tabSize,
+      insertSpaces: indent.insertSpaces,
+    });
     // The chosen webfont loads lazily, after Monaco has already
     // measured the fallback. When it lands, measure again and
     // re-apply the options so the new font really shows.
     void loadSelectedCodeFont(settings);
-  }, [settings]);
+  }, [settings, indent]);
 
   useEffect(
     () =>
@@ -171,7 +187,7 @@ export default function EditorPane({
         const editor = editorRef.current;
         if (!editor) return;
         monaco.editor.remeasureFonts();
-        editor.updateOptions(editorOptions(settingsRef.current));
+        editor.updateOptions(editorOptions(settingsRef.current, indentRef.current));
         editor.layout();
       }),
     [],
@@ -224,6 +240,10 @@ export default function EditorPane({
       const position = editor.getPosition();
       if (position) setCursorPosition(position.lineNumber, position.column);
     }
+    entry.model.updateOptions({
+      tabSize: indentRef.current.tabSize,
+      insertSpaces: indentRef.current.insertSpaces,
+    });
     // Dispose models whose documents closed or were renamed away, now
     // that the editor is safely standing on a live one.
     const open = new Set(openPathsRef.current);

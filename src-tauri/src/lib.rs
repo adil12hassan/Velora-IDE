@@ -145,6 +145,26 @@ fn close_workspace(
     project.clear();
 }
 
+/// The root `.editorconfig` text, or null. The interface parses it;
+/// Rust only does the checked, bounded read.
+#[tauri::command]
+async fn read_editorconfig(project: State<'_, ProjectRoot>) -> Result<Option<String>, String> {
+    let root = project.root()?;
+    core::read_editorconfig(&root)
+}
+
+/// Format a Rust buffer through the system rustfmt on stdin. The file
+/// on disk is not touched; the formatted text comes back as an edit.
+#[tauri::command]
+async fn format_rust(
+    path: String,
+    content: String,
+    project: State<'_, ProjectRoot>,
+) -> Result<String, String> {
+    let root = project.root()?;
+    core::format_rust(&root, &path, &content)
+}
+
 #[tauri::command]
 async fn read_file(path: String, project: State<'_, ProjectRoot>) -> Result<FileContent, String> {
     let root = project.root()?;
@@ -844,6 +864,8 @@ pub fn run() {
             open_workspace,
             list_directory,
             close_workspace,
+            read_editorconfig,
+            format_rust,
             read_file,
             read_image,
             write_file,

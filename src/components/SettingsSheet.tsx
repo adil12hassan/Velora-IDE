@@ -170,6 +170,18 @@ export function SettingsSheet({
               <Row label="Wrap long lines" hint="Soft-wrap instead of scrolling sideways">
                 <Switch on={settings.wordWrap} onClick={() => set("wordWrap", !settings.wordWrap)} label="Wrap long lines" />
               </Row>
+              <Row label="Tab size" hint="Spaces per indent, unless the project's .editorconfig says otherwise">
+                <div className="flex items-center gap-1.5" role="group" aria-label="Tab size">
+                  {[2, 4, 8].map((size) => (
+                    <button key={size} type="button" aria-pressed={settings.tabSize === size}
+                      className="btn-quiet !px-3 !py-1"
+                      style={settings.tabSize === size ? { borderColor: "var(--accent)", background: "var(--accent-soft)" } : undefined}
+                      onClick={() => set("tabSize", size)}>
+                      {size}
+                    </button>
+                  ))}
+                </div>
+              </Row>
               <Row label="Line numbers" hint="Quiet, in the margin">
                 <Switch on={settings.lineNumbers} onClick={() => set("lineNumbers", !settings.lineNumbers)} label="Line numbers" />
               </Row>
@@ -196,7 +208,7 @@ export function SettingsSheet({
               <Row label="Ask before closing" hint="Otherwise Velora writes recovery copies and closes">
                 <Switch on={settings.hotExit === "ask"} onClick={() => set("hotExit", settings.hotExit === "ask" ? "restore" : "ask")} label="Ask before closing" />
               </Row>
-              <Row label="Format on manual save" hint="Uses the language formatter installed in Monaco; autosave skips formatting">
+              <Row label="Format on manual save" hint="Monaco formatters, and rustfmt for Rust; autosave skips formatting">
                 <Switch on={settings.formatOnSave} onClick={() => set("formatOnSave", !settings.formatOnSave)} label="Format on manual save" />
               </Row>
               <Row label="Trim trailing spaces" hint="Remove spaces at the ends of lines when saving">

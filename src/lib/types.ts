@@ -251,6 +251,8 @@ export const SettingsSchema = z.object({
   fontLigatures: z.boolean().default(true),
   uiZoom: z.number().int().min(70).max(150).default(100),
   wordWrap: z.boolean().default(false),
+  /** Spaces per indent when the project has no .editorconfig rule. */
+  tabSize: z.number().int().min(1).max(8).default(2),
   minimap: z.boolean().default(false),
   lineNumbers: z.boolean().default(true),
   inspector: z.boolean().default(true),

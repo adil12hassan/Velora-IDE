@@ -118,6 +118,16 @@ export function listDirectory(path: string): Promise<FileNode[]> {
   return call("list_directory", { path }, z.array(FileNodeSchema));
 }
 
+/** Root `.editorconfig` text of the open project, or null. */
+export function readEditorConfig(): Promise<string | null> {
+  return call("read_editorconfig", {}, z.string().nullable());
+}
+
+/** Format a Rust buffer through the system rustfmt; disk untouched. */
+export function formatRust(path: string, content: string): Promise<string> {
+  return call("format_rust", { path, content }, z.string());
+}
+
 export function closeWorkspace(): Promise<void> {
   return callVoid("close_workspace", {});
 }
