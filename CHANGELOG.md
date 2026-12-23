@@ -11,6 +11,13 @@ development releases as well as the original release history.
 
 ### Fixed
 
+- The dev start check now compares each installed package version
+  with the exact version package-lock.json pins, not just whether
+  the package folder exists. A stale monaco-editor from before a
+  pull - for example 0.53 where 0.58 belongs - used to pass the
+  check and then fail in Vite with an unresolvable worker import.
+  Now the check installs the pinned versions and clears Vite's
+  cache, so pulling and running heals itself.
 - Reopening Velora no longer signs you out of GitHub when the
   sign-in check fails for a passing reason - network not ready yet,
   a timeout, a GitHub rate limit or outage. The saved token is now

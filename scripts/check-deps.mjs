@@ -1,12 +1,17 @@
 // Velora's own dependencies, checked before the dev server starts.
 //
-// After a `git pull` that adds packages, node_modules is stale and
-// Vite fails at launch with a resolve error pointing at whichever
-// import it met first - a confusing way to learn "run npm install".
-// This check says it plainly and just does the install, so pulling
-// and running `npm run tauri dev` heals itself.
+// After a `git pull` that adds or bumps packages, node_modules is
+// stale and Vite fails at launch with a resolve error pointing at
+// whichever import it met first - a confusing way to learn "run npm
+// install". A folder merely existing is not enough: monaco-editor
+// 0.53 sitting where 0.58 belongs has no
+// language/json/json.worker entry point, so Vite reports that import
+// as unresolvable even though the package is "installed". This check
+// compares every direct dependency's installed version with the exact
+// version package-lock.json pins, and installs when they differ, so
+// pulling and running `npm run tauri dev` heals itself.
 
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,13 +22,46 @@ const wanted = [
   ...Object.keys(manifest.dependencies ?? {}),
   ...Object.keys(manifest.devDependencies ?? {}),
 ];
-const missing = wanted.filter(
-  (name) => !existsSync(join(root, "node_modules", name, "package.json")),
-);
 
-if (missing.length > 0) {
+// The lockfile is the truth for exact versions. If it cannot be read,
+// fall back to the old existence check rather than blocking startup.
+let locked = {};
+try {
+  const lock = JSON.parse(
+    readFileSync(join(root, "package-lock.json"), "utf8"),
+  );
+  locked = lock.packages ?? {};
+} catch {
+  locked = {};
+}
+
+function installedVersion(name) {
+  try {
+    const pkg = JSON.parse(
+      readFileSync(join(root, "node_modules", name, "package.json"), "utf8"),
+    );
+    return typeof pkg.version === "string" ? pkg.version : null;
+  } catch {
+    return null;
+  }
+}
+
+const stale = [];
+for (const name of wanted) {
+  const installed = installedVersion(name);
+  if (installed === null) {
+    stale.push(`${name} (missing)`);
+    continue;
+  }
+  const pinned = locked[`node_modules/${name}`]?.version;
+  if (typeof pinned === "string" && pinned !== installed) {
+    stale.push(`${name} ${installed} -> ${pinned}`);
+  }
+}
+
+if (stale.length > 0) {
   console.log(
-    `New packages arrived with this pull (${missing.join(", ")}), installing them first...`,
+    `Packages changed with this pull (${stale.join(", ")}), installing first...`,
   );
   const result = spawnSync("npm", ["install"], {
     cwd: root,
@@ -37,4 +75,11 @@ if (missing.length > 0) {
     );
     process.exit(result.status ?? 1);
   }
+  // Vite's optimized-dependency cache can still point at the old
+  // package layout after an upgrade; drop it so the next start
+  // re-resolves against what is actually installed now.
+  rmSync(join(root, "node_modules", ".vite"), {
+    recursive: true,
+    force: true,
+  });
 }
