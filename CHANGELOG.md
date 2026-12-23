@@ -11,6 +11,13 @@ development releases as well as the original release history.
 
 ### Fixed
 
+- monaco-editor is back on 0.58 in package.json and the lockfile.
+  A local dependency update had quietly put 0.53 back, while the
+  code uses the 0.58 worker paths and TypeScript API, so CI and
+  the dev server both failed to resolve the Monaco workers. The
+  worker imports are also aliased straight to the files inside the
+  installed package, so resolution no longer depends on the
+  package exports map.
 - The Monaco worker imports now name the exact .js files, and the
   dev start check also verifies those worker files exist, not only
   the package version. A partial or stale install heals with a

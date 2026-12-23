@@ -3,7 +3,47 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 // @ts-expect-error type error without @types/node package
 import process from "node:process";
+// @ts-expect-error type error without @types/node package
+import { fileURLToPath } from "node:url";
 const host = process.env.TAURI_DEV_HOST;
+
+/**
+ * Monaco's language workers, mapped straight to the files inside
+ * the installed package. Going through the package "exports" map
+ * proved fragile on Windows after the 0.58 upgrade: Vite reported
+ * the worker imports as unresolvable even though the files were on
+ * disk. An exact alias per worker removes that indirection - the
+ * specifier in src/lib/monaco.ts always lands on the real file, in
+ * dev and in the production build alike. scripts/check-deps.mjs
+ * verifies these files exist before dev starts.
+ */
+function monacoWorker(relative: string): string {
+  return fileURLToPath(
+    new URL(`./node_modules/monaco-editor/esm/vs/${relative}`, import.meta.url),
+  );
+}
+const monacoWorkerAliases = [
+  {
+    find: /^monaco-editor\/editor\/editor\.worker\.js$/,
+    replacement: monacoWorker("editor/editor.worker.js"),
+  },
+  {
+    find: /^monaco-editor\/language\/json\/json\.worker\.js$/,
+    replacement: monacoWorker("language/json/json.worker.js"),
+  },
+  {
+    find: /^monaco-editor\/language\/css\/css\.worker\.js$/,
+    replacement: monacoWorker("language/css/css.worker.js"),
+  },
+  {
+    find: /^monaco-editor\/language\/html\/html\.worker\.js$/,
+    replacement: monacoWorker("language/html/html.worker.js"),
+  },
+  {
+    find: /^monaco-editor\/language\/typescript\/ts\.worker\.js$/,
+    replacement: monacoWorker("language/typescript/ts.worker.js"),
+  },
+];
 
 /**
  * Font packages ship every face twice: woff2, which WebView2 and
@@ -31,6 +71,9 @@ function woff2OnlyFonts(): Plugin {
 // https://vite.dev/config/
 export default defineConfig(() => ({
   plugins: [woff2OnlyFonts(), react(), tailwindcss()],
+  resolve: {
+    alias: monacoWorkerAliases,
+  },
   clearScreen: false,
   server: {
     port: 1420,
