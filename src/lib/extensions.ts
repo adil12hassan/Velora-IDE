@@ -17,6 +17,11 @@ export interface SnippetItem {
 
 let snippetsByLanguage: Record<string, SnippetItem[]> = {};
 
+/** Stable identity for one discovered extension folder. */
+export function extensionKey(ext: ExtensionInfo): string {
+  return `${ext.source}-${ext.folder}`;
+}
+
 export const FONTS_EXTENSION_ID = "arqyon.fonts";
 export const THEMES_EXTENSION_ID = "arqyon.themes";
 

@@ -73,6 +73,9 @@ pub struct AuthState {
     /// belongs to the GitHub CLI.
     pub source: Option<String>,
     pub gh_available: bool,
+    /// Why a saved sign-in could not be confirmed, when that happens.
+    /// The token is kept unless GitHub itself rejects it.
+    pub note: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -101,6 +104,7 @@ pub struct DevicePoll {
 pub struct Auth {
     pending: Mutex<Option<PendingDevice>>,
     cached: Mutex<Option<(GithubProfile, String)>>,
+    note: Mutex<Option<String>>,
 }
 
 struct PendingDevice {
@@ -206,26 +210,59 @@ impl From<ProfileResponse> for GithubProfile {
     }
 }
 
-fn fetch_profile(token: &str) -> Result<GithubProfile, String> {
-    let response = http()?
+/// Why asking GitHub who is signed in failed. Only `Rejected` means
+/// the saved token is dead. Everything else - no network yet at
+/// startup, a timeout, a rate limit, a GitHub 5xx - is transient and
+/// must never cost the person their sign-in.
+#[derive(Debug, PartialEq)]
+enum ProfileError {
+    Rejected,
+    Transient(String),
+}
+
+impl ProfileError {
+    fn message(&self) -> String {
+        match self {
+            ProfileError::Rejected => {
+                "GitHub no longer accepts the saved sign-in. Sign in again.".to_string()
+            }
+            ProfileError::Transient(message) => message.clone(),
+        }
+    }
+}
+
+/// Only 401 proves GitHub rejects the token itself.
+fn profile_error_for_status(status: reqwest::StatusCode) -> Option<ProfileError> {
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        Some(ProfileError::Rejected)
+    } else if status.is_success() {
+        None
+    } else {
+        Some(ProfileError::Transient(format!(
+            "GitHub answered {status} when Velora asked who is signed in."
+        )))
+    }
+}
+
+fn fetch_profile(token: &str) -> Result<GithubProfile, ProfileError> {
+    let response = http()
+        .map_err(ProfileError::Transient)?
         .get("https://api.github.com/user")
         .bearer_auth(token)
         .header("Accept", "application/vnd.github+json")
         .header("X-GitHub-Api-Version", "2022-11-28")
         .send()
-        .map_err(|error| format!("Velora could not reach GitHub: {error}"))?;
-    if response.status() == reqwest::StatusCode::UNAUTHORIZED {
-        return Err("GitHub no longer accepts the saved sign-in. Sign in again.".to_string());
+        .map_err(|error| {
+            ProfileError::Transient(format!("Velora could not reach GitHub: {error}"))
+        })?;
+    if let Some(error) = profile_error_for_status(response.status()) {
+        return Err(error);
     }
-    if !response.status().is_success() {
-        return Err(format!(
-            "GitHub answered {} when Velora asked who is signed in.",
-            response.status()
-        ));
-    }
-    let raw: ProfileResponse = response
-        .json()
-        .map_err(|error| format!("GitHub's answer was not what Velora expected: {error}"))?;
+    let raw: ProfileResponse = response.json().map_err(|error| {
+        ProfileError::Transient(format!(
+            "GitHub's answer was not what Velora expected: {error}"
+        ))
+    })?;
     Ok(raw.into())
 }
 
@@ -362,22 +399,44 @@ impl Auth {
         }
     }
 
+    fn set_note(&self, note: Option<String>) {
+        if let Ok(mut slot) = self.note.lock() {
+            *slot = note;
+        }
+    }
+
     /// Who is signed in, from cache, Velora's token, or gh - in that
-    /// order. A saved token GitHub rejects is deleted, so the panel
-    /// offers a fresh sign-in instead of failing forever.
+    /// order. A saved token is deleted only when GitHub itself
+    /// rejects it (401). A transient failure - network not ready at
+    /// startup, timeout, rate limit - keeps the token and leaves a
+    /// note for the panel, so reopening Velora offline or on a slow
+    /// connection never signs the person out.
     fn resolve(&self) -> Option<(GithubProfile, String)> {
         if let Some(found) = self.cached() {
             return Some(found);
         }
-        if let Ok(Some(token)) = KeyringStore.get() {
-            match fetch_profile(&token) {
+        match KeyringStore.get() {
+            Ok(Some(token)) => match fetch_profile(&token) {
                 Ok(profile) => {
+                    self.set_note(None);
                     self.cache(profile.clone(), "velora");
                     return Some((profile, "velora".to_string()));
                 }
-                Err(_) => {
+                Err(ProfileError::Rejected) => {
                     let _ = KeyringStore.delete();
+                    self.set_note(Some(ProfileError::Rejected.message()));
                 }
+                Err(ProfileError::Transient(message)) => {
+                    self.set_note(Some(format!(
+                        "Your saved GitHub sign-in is still here, but Velora could not confirm it just now: {message} Try again when the connection is back - no need to sign in again."
+                    )));
+                }
+            },
+            Ok(None) => {}
+            Err(message) => {
+                self.set_note(Some(format!(
+                    "Your saved GitHub sign-in could not be read just now, so it has been left untouched: {message}"
+                )));
             }
         }
         if let Some(profile) = gh_profile() {
@@ -395,6 +454,7 @@ impl Auth {
             profile: found.as_ref().map(|(profile, _)| profile.clone()),
             source: found.map(|(_, source)| source),
             gh_available: gh_available(),
+            note: self.note.lock().ok().and_then(|note| note.clone()),
         }
     }
 
@@ -496,7 +556,7 @@ impl Auth {
                 Ok(finish("slow-down", None, slower))
             }
             PollOutcome::Authorized(token) => {
-                let profile = fetch_profile(&token)?;
+                let profile = fetch_profile(&token).map_err(|error| error.message())?;
                 KeyringStore.set(&token)?;
                 self.cache(profile.clone(), "velora");
                 if let Ok(mut pending) = self.pending.lock() {
@@ -531,6 +591,7 @@ impl Auth {
     pub fn sign_out(&self) -> Result<AuthState, String> {
         KeyringStore.delete()?;
         self.clear_cache();
+        self.set_note(None);
         self.device_cancel();
         Ok(self.state())
     }
@@ -601,6 +662,28 @@ mod tests {
             classify_poll(&token_response(Some(""), None)),
             PollOutcome::Failed(_)
         ));
+    }
+
+    #[test]
+    fn only_401_means_the_saved_token_is_dead() {
+        assert_eq!(
+            profile_error_for_status(reqwest::StatusCode::UNAUTHORIZED),
+            Some(ProfileError::Rejected)
+        );
+        assert_eq!(profile_error_for_status(reqwest::StatusCode::OK), None);
+        // Rate limits and GitHub outages are transient: the token
+        // must survive them.
+        for status in [
+            reqwest::StatusCode::FORBIDDEN,
+            reqwest::StatusCode::TOO_MANY_REQUESTS,
+            reqwest::StatusCode::INTERNAL_SERVER_ERROR,
+            reqwest::StatusCode::BAD_GATEWAY,
+        ] {
+            assert!(matches!(
+                profile_error_for_status(status),
+                Some(ProfileError::Transient(_))
+            ));
+        }
     }
 
     #[test]

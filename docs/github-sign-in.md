@@ -14,7 +14,11 @@ Editing, the terminal and previews are never gated.
 The token lives in the operating system's credential store (Windows
 Credential Manager, macOS Keychain, Linux Secret Service). It is
 never written to a file, `.git/config`, a remote URL or a log, and
-signing out deletes it. Push/pull/fetch still travel through the
+signing out deletes it. Reopening Velora keeps the sign-in: the
+saved token is removed only if GitHub itself rejects it, never
+because the network was not ready or GitHub was briefly unreachable
+- in that case the Git panel says the sign-in could not be
+confirmed yet and offers Try again. Push/pull/fetch still travel through the
 system git's own credentials - Velora does not hand its token to git,
 where it could leak into a config or a log.
 

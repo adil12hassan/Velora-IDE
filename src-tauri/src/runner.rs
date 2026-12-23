@@ -1,6 +1,6 @@
 //! Planning how a file runs, without running it.
 //!
-//! [`plan_run`] answers one question - "what single line, typed into
+//! [`plan_run_styled`] answers one question - "what single line, typed into
 //! Velora's own terminal, runs this file?" - and the interface types
 //! that line where the person can see it, read it, and press Ctrl+C.
 //! Nothing here spawns a hidden process, which is why the output,
@@ -20,6 +20,7 @@
 #[cfg(not(windows))]
 use crate::core::hide_console;
 use crate::core::{SavedFile, find_on_path, resolve_inside};
+use crate::termtint::{self, ColorSupport};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 #[cfg(not(windows))]
@@ -35,6 +36,10 @@ pub struct RunPlan {
     pub label: String,
     /// Why not, when kind is "unsupported".
     pub message: Option<String>,
+    /// A styled line the terminal shows before the command runs,
+    /// produced by the TermTint Rust port. Display only - it is
+    /// never typed into the shell.
+    pub banner: Option<String>,
 }
 
 /// The shell a command line is being written for. Velora spawns
@@ -103,12 +108,22 @@ impl Shell {
     }
 }
 
-fn terminal(command: String, label: String) -> RunPlan {
+fn terminal_styled(
+    command: String,
+    label: String,
+    colors_enabled: bool,
+    accent_hex: Option<&str>,
+) -> RunPlan {
+    // The banner is Velora speaking in its own terminal, styled by
+    // the TermTint Rust port. It is written to the terminal display
+    // by the interface, never sent to the shell as input.
+    let banner = termtint::run_banner(&label, accent_hex, ColorSupport::for_velora(colors_enabled));
     RunPlan {
         kind: "terminal".to_string(),
         command: Some(command),
         label,
         message: None,
+        banner: Some(banner),
     }
 }
 
@@ -118,6 +133,7 @@ fn unsupported(label: String, message: String) -> RunPlan {
         command: None,
         label,
         message: Some(message),
+        banner: None,
     }
 }
 
@@ -207,9 +223,15 @@ struct Planner<'a> {
     shell: Shell,
     temp: &'a Path,
     which: &'a dyn Fn(&str) -> Option<PathBuf>,
+    colors_enabled: bool,
+    accent_hex: Option<&'a str>,
 }
 
 impl Planner<'_> {
+    fn terminal_plan(&self, command: String, label: String) -> RunPlan {
+        terminal_styled(command, label, self.colors_enabled, self.accent_hex)
+    }
+
     fn quoted_file(&self) -> String {
         self.shell.quote(&self.file_text)
     }
@@ -235,7 +257,7 @@ impl Planner<'_> {
     /// `program 'file'`, the shape most interpreters share.
     fn interpret(&self, candidates: &[&str], what: &str, install: &str) -> RunPlan {
         match self.tool(candidates) {
-            Some(program) => terminal(
+            Some(program) => self.terminal_plan(
                 format!("{program} {}", self.quoted_file()),
                 format!("Run {} with {program}", self.name),
             ),
@@ -245,7 +267,7 @@ impl Planner<'_> {
 
     fn compile_and_run(&self, compile: String, output: &Path, label: String) -> RunPlan {
         let run = self.shell.invoke_path(&output.to_string_lossy(), &[]);
-        terminal(self.shell.and_then(compile, run), label)
+        self.terminal_plan(self.shell.and_then(compile, run), label)
     }
 
     fn python(&self) -> RunPlan {
@@ -266,7 +288,7 @@ impl Planner<'_> {
             })
         });
         match found {
-            Some(program) => terminal(
+            Some(program) => self.terminal_plan(
                 format!("{program} {}", self.quoted_file()),
                 format!("Run {} with Python", self.name),
             ),
@@ -280,7 +302,7 @@ impl Planner<'_> {
     fn typescript(&self) -> RunPlan {
         for tool in ["tsx", "ts-node"] {
             if let Some(program) = local_bin(self.root, self.file, tool, self.shell) {
-                return terminal(
+                return self.terminal_plan(
                     self.shell
                         .invoke_path(&program.to_string_lossy(), &[self.quoted_file()]),
                     format!("Run {} with {tool}", self.name),
@@ -301,7 +323,7 @@ impl Planner<'_> {
             }
             // A file inside a Cargo project runs as the project, from
             // the project's own folder, whatever the terminal was doing.
-            return terminal(
+            return self.terminal_plan(
                 self.shell
                     .in_directory(&project.to_string_lossy(), "cargo run"),
                 "cargo run".to_string(),
@@ -391,7 +413,7 @@ impl Planner<'_> {
                 match bash {
                     Some(_) => {
                         let posix_path = self.file_text.replace('\\', "/");
-                        terminal(
+                        self.terminal_plan(
                             format!("bash {}", self.shell.quote(&posix_path)),
                             format!("Run {} with bash", self.name),
                         )
@@ -416,7 +438,7 @@ impl Planner<'_> {
                 // The person clicked Run on their own file in their own
                 // project; making them change a machine-wide policy to
                 // do it would be the worse outcome.
-                terminal(
+                self.terminal_plan(
                     format!(
                         "{host} -NoProfile -ExecutionPolicy Bypass -File {}",
                         self.quoted_file()
@@ -425,7 +447,7 @@ impl Planner<'_> {
                 )
             }
             Shell::Posix => match self.tool(&["pwsh"]) {
-                Some(_) => terminal(
+                Some(_) => self.terminal_plan(
                     format!("pwsh -NoProfile -File {}", self.quoted_file()),
                     format!("Run {} with PowerShell", self.name),
                 ),
@@ -445,7 +467,7 @@ impl Planner<'_> {
             "c" => self.c_like(false),
             "cpp" | "cc" | "cxx" | "c++" => self.c_like(true),
             "go" => match self.tool(&["go"]) {
-                Some(_) => terminal(
+                Some(_) => self.terminal_plan(
                     format!("go run {}", self.quoted_file()),
                     format!("Run {} with Go", self.name),
                 ),
@@ -466,6 +488,7 @@ impl Planner<'_> {
                 command: None,
                 label: format!("Open {} in the browser", self.name),
                 message: None,
+                banner: None,
             },
             "" => unsupported(
                 format!("Run {}", self.name),
@@ -482,7 +505,12 @@ impl Planner<'_> {
     }
 }
 
-pub fn plan_run(root: &str, path: &str) -> Result<RunPlan, String> {
+pub fn plan_run_styled(
+    root: &str,
+    path: &str,
+    colors_enabled: bool,
+    accent_hex: Option<&str>,
+) -> Result<RunPlan, String> {
     let target = resolve_inside(root, path)?;
     if !target.is_file() {
         return Err("That is a folder. Open a file to run it.".to_string());
@@ -507,6 +535,8 @@ pub fn plan_run(root: &str, path: &str) -> Result<RunPlan, String> {
         shell: Shell::current(),
         temp: &temp,
         which: &find_on_path,
+        colors_enabled,
+        accent_hex,
     };
     let extension = file
         .extension()
@@ -686,6 +716,8 @@ mod tests {
                 shell,
                 temp: &temp,
                 which: &which,
+                colors_enabled: true,
+                accent_hex: None,
             };
             let extension = file
                 .extension()
@@ -852,14 +884,14 @@ mod tests {
     }
 
     #[test]
-    fn plan_run_proves_the_file_is_inside_first() {
+    fn plan_run_styled_proves_the_file_is_inside_first() {
         let project = TempProject::new();
         let outside = TempProject::new();
         let secret = outside.write("a.js", b"x");
-        assert!(plan_run(&project.root(), &secret.to_string_lossy()).is_err());
+        assert!(plan_run_styled(&project.root(), &secret.to_string_lossy(), true, None).is_err());
         let inside = project.write("page.html", b"<p>hi");
         assert_eq!(
-            plan_run(&project.root(), &inside.to_string_lossy())
+            plan_run_styled(&project.root(), &inside.to_string_lossy(), true, None)
                 .unwrap()
                 .kind,
             "browser"

@@ -7,8 +7,10 @@ import "./terminal.css";
 import {
   ExternalLink,
   Globe,
+  PanelBottom,
   Play,
   Plus,
+  PanelTop,
   X,
 } from "lucide-react";
 import {
@@ -17,9 +19,10 @@ import {
   terminalClose,
   terminalCreate,
   terminalResize,
+  terminalStyleMessage,
   terminalWrite,
 } from "../lib/core";
-import { ACCENT_HEX } from "../lib/theme";
+import { ACCENT_HEX, accentHex } from "../lib/theme";
 import { codeFontStack, loadSelectedCodeFont, onCodeFontLoaded } from "../lib/fonts";
 import {
   TerminalDataSchema,
@@ -33,6 +36,9 @@ export interface RunRequest {
   command: string;
   label: string;
   cwd: string;
+  /** Styled display line from the Rust core, shown before the
+   * command. Written to the terminal, never to the shell. */
+  banner: string | null;
 }
 
 interface Session {
@@ -54,6 +60,10 @@ interface Instance {
 
 interface TerminalCardProps {
   visible: boolean;
+  /** Where the card is living right now: bottom panel or editor sheet. */
+  placement: "panel" | "editor";
+  /** Move between the bottom panel and the editor sheet. Sessions stay. */
+  onMove: () => void;
   settings: Settings;
   root: string | null;
   runRequest: RunRequest | null;
@@ -64,6 +74,12 @@ interface TerminalCardProps {
   onOpenBrowser: (url: string) => void;
   /** A shell exited - files may have changed, so git is worth a re-read. */
   onSessionExit: () => void;
+  /**
+   * The last session was closed. Like VS Code, the bottom section
+   * then closes by itself instead of sitting there empty; reopening
+   * the terminal starts a fresh shell.
+   */
+  onLastSessionClosed: () => void;
 }
 
 /**
@@ -77,6 +93,8 @@ interface TerminalCardProps {
  */
 export default function TerminalCard({
   visible,
+  placement,
+  onMove,
   settings,
   root,
   runRequest,
@@ -85,6 +103,7 @@ export default function TerminalCard({
   onLog,
   onOpenBrowser,
   onSessionExit,
+  onLastSessionClosed,
 }: TerminalCardProps) {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -174,9 +193,19 @@ export default function TerminalCard({
         const parsed = TerminalExitSchema.safeParse(event.payload);
         if (!parsed.success) return;
         const instance = instances.current.get(parsed.data.id);
-        instance?.term.write(
-          `\r\n\x1b[2m- shell exited${parsed.data.code === null ? "" : ` with code ${parsed.data.code}`}. Close this pill, or open a new terminal. -\x1b[0m\r\n`,
-        );
+        const current = settingsRef.current;
+        void terminalStyleMessage(
+          parsed.data.code === null ? "exit-none" : "exit",
+          parsed.data.code === null ? "" : String(parsed.data.code),
+          current.terminalColors,
+          accentHex(current),
+        )
+          .catch(() =>
+            parsed.data.code === null
+              ? "- shell exited -"
+              : `Shell exited with code ${parsed.data.code}.`,
+          )
+          .then((line) => instance?.term.write(`\r\n${line}\r\n`));
         setSessions((current) =>
           current.map((session) =>
             session.id === parsed.data.id ? { ...session, exited: true } : session,
@@ -201,7 +230,19 @@ export default function TerminalCard({
   const createSession = useCallback(
     async (kind: "shell" | "run", cwd: string | null): Promise<string | null> => {
       try {
-        const info = await terminalCreate(cwd, 110, 28);
+        const current = settingsRef.current;
+        const info = await terminalCreate(
+          cwd,
+          110,
+          28,
+          current.terminalColors,
+          accentHex(current),
+        );
+        if (info.welcome) {
+          const queue = pending.current.get(info.id) ?? [];
+          queue.push(new TextEncoder().encode(`${info.welcome}\r\n`));
+          pending.current.set(info.id, queue);
+        }
         counter.current += 1;
         const shellName =
           info.shell.split(/[\\/]/).pop()?.replace(/\.exe$/i, "") ?? "shell";
@@ -257,21 +298,34 @@ export default function TerminalCard({
     if (isDesktop) void createSession("shell", rootRef.current);
   }, [newTerminalNonce, createSession]);
 
-  const closeSession = useCallback((id: string) => {
-    const session = sessionsRef.current.find((item) => item.id === id);
-    if (session && !session.exited) void terminalClose(id).catch(() => {});
-    instances.current.get(id)?.term.dispose();
-    instances.current.delete(id);
-    pending.current.delete(id);
-    setSessions((current) => {
+  const closeSession = useCallback(
+    (id: string) => {
+      const current = sessionsRef.current;
       const index = current.findIndex((item) => item.id === id);
+      if (index === -1) return;
+      const session = current[index];
+      if (!session.exited) void terminalClose(id).catch(() => {});
+      instances.current.get(id)?.term.dispose();
+      instances.current.delete(id);
+      pending.current.delete(id);
       const next = current.filter((item) => item.id !== id);
-      setActiveId((active) =>
-        active === id ? (next[Math.min(index, next.length - 1)]?.id ?? null) : active,
-      );
-      return next;
-    });
-  }, []);
+      sessionsRef.current = next;
+      setSessions(next);
+      if (activeRef.current === id) {
+        setActiveId(next[Math.min(index, next.length - 1)]?.id ?? null);
+      }
+      if (next.length === 0) {
+        // No terminals left: the bottom section closes by itself,
+        // and the next time the terminal is shown a fresh shell
+        // starts, instead of an empty "no sessions" card.
+        booted.current = false;
+        setDetected(null);
+        setProblem(null);
+        onLastSessionClosed();
+      }
+    },
+    [onLastSessionClosed],
+  );
 
   // --- Run requests --------------------------------------------------------
 
@@ -290,6 +344,9 @@ export default function TerminalCard({
       // A brand-new shell needs a breath before its first line, or
       // PowerShell's startup banner and the command trip over each other.
       if (!existing) await new Promise((resolve) => setTimeout(resolve, 350));
+      if (runRequest.banner) {
+        instances.current.get(id)?.term.write(`\r\n${runRequest.banner}\r\n`);
+      }
       try {
         await terminalWrite(id, `${runRequest.command}\r`);
       } catch (cause) {
@@ -541,8 +598,29 @@ export default function TerminalCard({
 
         <button
           type="button"
+          className="flex flex-none items-center gap-1.5 rounded-full border border-line bg-glass-soft px-3 py-1.5 text-[12px] font-[580] text-ink2 transition-colors hover:bg-glass-hover hover:text-ink"
+          title={
+            placement === "editor"
+              ? "Move the terminal back to the bottom panel - sessions keep running"
+              : "Move the terminal into the editor area - sessions keep running"
+          }
+          onClick={onMove}
+        >
+          {placement === "editor" ? (
+            <PanelBottom size={13} className="text-accent" />
+          ) : (
+            <PanelTop size={13} className="text-accent" />
+          )}
+          {placement === "editor" ? "Move to panel" : "Move to editor"}
+        </button>
+        <button
+          type="button"
           className="icon-btn flex-none !h-7 !w-7"
-          title="Hide panel (Ctrl+J) - sessions keep running"
+          title={
+            placement === "editor"
+              ? "Hide the terminal - sessions keep running"
+              : "Hide panel (Ctrl+J) - sessions keep running"
+          }
           onClick={onHide}
         >
           <X size={14} />
@@ -551,8 +629,17 @@ export default function TerminalCard({
 
       <div
         ref={bodyRef}
-        className="relative mx-3 mb-3 min-h-0 flex-1 overflow-hidden rounded-[20px] border border-line"
-        style={{ background: "var(--sheet)" }}
+        data-terminal-surface
+        className={
+          placement === "editor"
+            ? "relative mx-4 mb-4 min-h-0 flex-1 overflow-hidden rounded-[28px] border border-line-strong"
+            : "relative mx-3 mb-3 min-h-0 flex-1 overflow-hidden rounded-[24px] border border-line-strong"
+        }
+        style={{
+          background: "var(--terminal-surface)",
+          boxShadow:
+            "inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 0 0 1px rgba(0, 0, 0, 0.12)",
+        }}
       >
         {sessions.length === 0 && (
           <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
@@ -601,13 +688,13 @@ function terminalTheme(settings: Settings) {
   const accent = `#${ACCENT_HEX[settings.accent][settings.theme]}`;
   if (settings.theme === "dark") {
     return {
-      background: "#151827",
-      foreground: "#e6e4f2",
+      background: "#262626",
+      foreground: "#f0f0f0",
       cursor: accent,
-      cursorAccent: "#151827",
+      cursorAccent: "#262626",
       selectionBackground: `${accent}40`,
       selectionInactiveBackground: `${accent}26`,
-      black: "#2a2e47",
+      black: "#3a3a3a",
       red: "#f09090",
       green: "#a8dcb8",
       yellow: "#f0c98a",
@@ -626,10 +713,10 @@ function terminalTheme(settings: Settings) {
     };
   }
   return {
-    background: "#fdfcf8",
-    foreground: "#2c2a3a",
+    background: "#e9e9e9",
+    foreground: "#262626",
     cursor: accent,
-    cursorAccent: "#fdfcf8",
+    cursorAccent: "#e9e9e9",
     selectionBackground: `${accent}33`,
     selectionInactiveBackground: `${accent}1f`,
     black: "#3a3750",

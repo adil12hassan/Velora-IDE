@@ -160,6 +160,7 @@ export const AuthStateSchema = z.object({
   profile: GithubProfileSchema.nullable(),
   source: z.enum(["velora", "gh"]).nullable(),
   ghAvailable: z.boolean(),
+  note: z.string().nullable(),
 });
 export type AuthState = z.infer<typeof AuthStateSchema>;
 
@@ -198,6 +199,7 @@ export const TerminalSessionSchema = z.object({
   id: z.string(),
   shell: z.string(),
   cwd: z.string(),
+  welcome: z.string().default(""),
 });
 export type TerminalSessionInfo = z.infer<typeof TerminalSessionSchema>;
 
@@ -220,6 +222,7 @@ export const RunPlanSchema = z.object({
   command: z.string().nullable(),
   label: z.string(),
   message: z.string().nullable(),
+  banner: z.string().nullable(),
 });
 export type RunPlan = z.infer<typeof RunPlanSchema>;
 
@@ -275,6 +278,8 @@ export const SettingsSchema = z.object({
     editor: z.record(z.string(), z.string()).default({}),
   }).nullable().default(null),
   previewRequestLogs: z.boolean().default(false),
+  /** TermTint colours for Velora's own terminal lines, on by default. */
+  terminalColors: z.boolean().default(true),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 
@@ -322,6 +327,8 @@ export const SessionStateSchema = z.object({
   sidebarOpen: z.boolean().default(true),
   panelOpen: z.boolean().default(false),
   panelTab: z.enum(["terminal", "output"]).default("terminal"),
+  terminalPlacement: z.enum(["panel", "editor"]).default("panel"),
+  terminalEditorOpen: z.boolean().default(false),
   viewStates: z.record(z.string().max(4096), SessionViewStateSchema).default({}),
   markdownModes: z.record(z.string().max(4096), PreviewModeSchema).default({}),
   svgModes: z.record(z.string().max(4096), PreviewModeSchema).default({}),

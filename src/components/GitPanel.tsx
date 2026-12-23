@@ -123,7 +123,7 @@ export function GitPanel({
       .catch((cause: unknown) => {
         // Never leave the card on "Checking…" forever: show the
         // signed-out card with the real error and a way to retry.
-        setAuth((current) => current ?? { configured: true, signedIn: false, profile: null, source: null, ghAvailable: false });
+        setAuth((current) => current ?? { configured: true, signedIn: false, profile: null, source: null, ghAvailable: false, note: null });
         setAuthError(describeError(cause));
       });
   };
@@ -950,6 +950,14 @@ function AuthCard({
         your password never touches the app, and the token lives in your
         operating system's credential store.
       </p>
+      {auth.note && !device ? (
+        <div className="mt-2.5 rounded-2xl border border-dashed border-line px-3.5 py-2.5 text-[11.5px] leading-relaxed text-ink3">
+          <p>{auth.note}</p>
+          <button type="button" className="btn-quiet mt-2 !px-3.5 !py-[6px] !text-[11.5px]" onClick={onRetryAuth}>
+            Try again
+          </button>
+        </div>
+      ) : null}
       {authError && !device ? (
         <div className="mt-2.5 rounded-2xl border border-dashed border-line px-3.5 py-2.5 text-[11.5px] leading-relaxed text-ink3">
           <p>Velora could not check the sign-in: {authError}</p>

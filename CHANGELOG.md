@@ -7,6 +7,104 @@ All notable changes to Velora are recorded here. The format follows
 Velora's first public release was v0.0.1. This changelog records the later
 development releases as well as the original release history.
 
+## [Unreleased] - 0.3.4 in development
+
+### Fixed
+
+- CI lint passes again. Terminal creation now takes one options
+  struct in Rust and one arguments struct at the Tauri command,
+  instead of eight loose arguments Clippy rightly refused. No
+  lint was silenced.
+
+- Velora no longer reloads itself during ordinary work in dev.
+  The Vite watcher ignored only src-tauri, and a custom ignore
+  list replaces Vite's defaults, so .git and node_modules were
+  being watched: opening the Git panel or running a small
+  terminal command wrote files there and Vite answered with a
+  full page reload, blurring and redrawing the screen. The
+  watcher now ignores .git, node_modules, generated output and
+  Rust build folders, so only real source edits hot-update.
+- The last Rust dead-code warnings are gone: the unused plan_run
+  wrapper was removed, and TermTint role styles and the warning
+  line now run through Velora's own log lines. The dev start
+  check also prints the installed and locked monaco-editor
+  versions and refuses a lockfile downgraded below 0.58, instead
+  of staying silent while Vite fails on the worker imports.
+- monaco-editor is back on 0.58 in package.json, matching the
+  lockfile again. A later local update changed only package.json
+  to 0.53, leaving the lockfile at 0.58, so npm ci refused the
+  out-of-sync pair and both CI jobs failed at their first step.
+  A local dependency update had quietly put 0.53 back, while the
+  code uses the 0.58 worker paths and TypeScript API, so CI and
+  the dev server both failed to resolve the Monaco workers. The
+  worker imports are also aliased straight to the files inside the
+  installed package, so resolution no longer depends on the
+  package exports map.
+- The Monaco worker imports now name the exact .js files, and the
+  dev start check also verifies those worker files exist, not only
+  the package version. A partial or stale install heals with a
+  clean reinstall before the dev server starts, instead of Vite
+  failing on the json worker import. Pulling while the dev server
+  is already running still needs one stop and start, because the
+  check runs before the server starts.
+- Closing the last terminal now closes the bottom panel by itself,
+  like VS Code, instead of leaving an empty section behind.
+  Reopening the terminal brings the panel back with Terminal and
+  Output as tabs in the same header line and a fresh shell running.
+  Closing the last terminal in the editor area removes the Terminal
+  pill without forcing the panel open, and an Output tab already
+  showing its logs is left alone.
+- The dev start check now compares each installed package version
+  with the exact version package-lock.json pins, not just whether
+  the package folder exists. A stale monaco-editor from before a
+  pull - for example 0.53 where 0.58 belongs - used to pass the
+  check and then fail in Vite with an unresolvable worker import.
+  Now the check installs the pinned versions and clears Vite's
+  cache, so pulling and running heals itself.
+- Reopening Velora no longer signs you out of GitHub when the
+  sign-in check fails for a passing reason - network not ready yet,
+  a timeout, a GitHub rate limit or outage. The saved token is now
+  deleted only when GitHub itself rejects it, and the Git panel says
+  plainly when a saved sign-in could not be confirmed, with a Try
+  again button, instead of silently showing the sign-in card.
+
+### Changed
+
+- Launch is lighter. Search, Git, Extensions, Upcoming, the
+  extension page, the inspector and the image, SVG and licence
+  previews now load on first use instead of at startup, and the
+  Search and Git panels mount on first visit rather than hidden
+  beside the tree. The launch chunk went from 545 kB to 469 kB.
+  The production build also targets the modern WebView engine
+  Velora actually runs in, with no modulepreload polyfill.
+- The bundle is about 9 MB smaller. Font packages ship every face
+  as woff2 plus a woff fallback for old browsers; Velora runs in
+  WebView2, which uses woff2, so the unused woff copies no longer
+  ship. Same fonts on screen, smaller installer and faster
+  updates.
+
+### Added
+
+- TermTint colours are now the terminal default. The complete
+  styling core is ported to Rust with credit to Hasher Amin under
+  its MIT licence: sixteen colours, styles, RGB and 256-colour
+  rendering, hex parsing, the downgrade ladder, stream detection
+  honouring NO_COLOR and FORCE_COLOR, print-helper line builders
+  and log lines. New terminals show a coloured welcome and
+  palette, F5 shows an accent run banner, and shell exit lines
+  are green or red. Preferences can turn it off; user shell input
+  and program output are never rewritten. See docs/termtint.md.
+- The terminal can live in the editor area. "Move to editor" in the
+  terminal header (or the command palette) puts it in the editor
+  sheet as a Terminal pill, full height, for long sessions; "Move to
+  panel" brings it back to the bottom panel. Sessions, running
+  processes and scrollback survive the move both ways - nothing
+  restarts. Ctrl+backtick shows or hides it wherever it lives,
+  Ctrl+Shift+backtick still opens a new terminal there, F5 runs into
+  it, and the placement is remembered across restarts. The terminal
+  surface is now a calm grey with rounded corners matching the IDE
+  cards, in both homes.
+
 ## [0.3.3] - 23 December 2026
 
 ### Added

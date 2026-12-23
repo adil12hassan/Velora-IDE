@@ -1,11 +1,12 @@
 # Terminal and output
 
-Terminal and Output live in one bottom panel, as tabs.
+Terminal and Output live in one bottom panel, as tabs. The terminal can
+also move into the editor area when you want the full height.
 
 | Shortcut | What it does |
 | --- | --- |
 | **Ctrl+J** | Show or hide the whole bottom panel, on whichever tab you left it. |
-| **Ctrl+`** | Show or hide the Terminal tab. |
+| **Ctrl+`** | Show or hide the terminal, wherever it lives. |
 | **Ctrl+Shift+`** | Open a brand-new terminal, every press. |
 | **F5** | Run the current file. |
 
@@ -14,8 +15,36 @@ in the panel. Terminals stay alive while the panel is hidden, so sessions
 and scrollback survive. Drag the panel's top edge to resize it; the height
 is remembered.
 
+Closing the last terminal closes the bottom panel by itself, the way
+VS Code does - no empty section left behind. Reopening the terminal
+(Ctrl+`, Ctrl+J or the dock) brings the panel back with Terminal and
+Output as tabs in the same header line, and a fresh shell already
+running. Opening Output on its own does not start a shell.
+
+**Move to editor** in the terminal header puts the terminal in the editor
+sheet as a Terminal pill, full height, like a file. **Move to panel**
+brings it back. The command palette has the same move. Sessions, running
+processes and scrollback survive both moves - nothing restarts - and the
+placement is remembered across restarts. While the terminal is in the
+editor, the bottom panel keeps the Output tab, and its Terminal tab
+offers the way back. Closing the last terminal in the editor removes
+the Terminal pill and does not force the panel open; the next terminal
+opens in the panel, ready to move up again. The terminal surface is
+grey with rounded corners matching the IDE cards, in both homes.
+
 The Output tab carries run messages and preview request logs with times,
 so you can see what the HTML preview actually requested.
 
 The terminal starts in your project folder. It is a real shell, PowerShell
 on Windows, with no command filtering and no fake output.
+
+## Colours (TermTint)
+
+Terminal colours are on by default, using the TermTint styling
+core ported to Rust (see [termtint.md](termtint.md)). New
+terminals show a coloured welcome line and palette, F5 shows a
+styled run banner, and shell exit lines are green or red by exit
+code. Programs you run keep their own colours; Velora never
+rewrites shell input or program output. Turn Velora's colours
+off in Preferences with **Terminal colours (TermTint)**.
+`NO_COLOR` is respected for new terminals.
