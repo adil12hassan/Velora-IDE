@@ -7,6 +7,8 @@ All notable changes to Velora are recorded here. The format follows
 Velora's first public release was v0.0.1. This changelog records the later
 development releases as well as the original release history.
 
+## [Unreleased] - 0.3.4 in development
+
 ## [0.3.3] - 23 December 2026
 
 ### Added
