@@ -11,6 +11,12 @@ development releases as well as the original release history.
 
 ### Fixed
 
+- The last Rust dead-code warnings are gone: the unused plan_run
+  wrapper was removed, and TermTint role styles and the warning
+  line now run through Velora's own log lines. The dev start
+  check also prints the installed and locked monaco-editor
+  versions and refuses a lockfile downgraded below 0.58, instead
+  of staying silent while Vite fails on the worker imports.
 - monaco-editor is back on 0.58 in package.json and the lockfile.
   A local dependency update had quietly put 0.53 back, while the
   code uses the 0.58 worker paths and TypeScript API, so CI and

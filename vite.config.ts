@@ -24,24 +24,24 @@ function monacoWorker(relative: string): string {
 }
 const monacoWorkerAliases = [
   {
-    find: /^monaco-editor\/editor\/editor\.worker\.js$/,
-    replacement: monacoWorker("editor/editor.worker.js"),
+    find: /^monaco-editor\/editor\/editor\.worker\.js(\?worker)?$/,
+    replacement: `${monacoWorker("editor/editor.worker.js")}$1`,
   },
   {
-    find: /^monaco-editor\/language\/json\/json\.worker\.js$/,
-    replacement: monacoWorker("language/json/json.worker.js"),
+    find: /^monaco-editor\/language\/json\/json\.worker\.js(\?worker)?$/,
+    replacement: `${monacoWorker("language/json/json.worker.js")}$1`,
   },
   {
-    find: /^monaco-editor\/language\/css\/css\.worker\.js$/,
-    replacement: monacoWorker("language/css/css.worker.js"),
+    find: /^monaco-editor\/language\/css\/css\.worker\.js(\?worker)?$/,
+    replacement: `${monacoWorker("language/css/css.worker.js")}$1`,
   },
   {
-    find: /^monaco-editor\/language\/html\/html\.worker\.js$/,
-    replacement: monacoWorker("language/html/html.worker.js"),
+    find: /^monaco-editor\/language\/html\/html\.worker\.js(\?worker)?$/,
+    replacement: `${monacoWorker("language/html/html.worker.js")}$1`,
   },
   {
-    find: /^monaco-editor\/language\/typescript\/ts\.worker\.js$/,
-    replacement: monacoWorker("language/typescript/ts.worker.js"),
+    find: /^monaco-editor\/language\/typescript\/ts\.worker\.js(\?worker)?$/,
+    replacement: `${monacoWorker("language/typescript/ts.worker.js")}$1`,
   },
 ];
 

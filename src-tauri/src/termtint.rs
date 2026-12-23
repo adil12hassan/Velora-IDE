@@ -410,16 +410,28 @@ pub enum Role {
 }
 
 impl Role {
-    /// The default theme's style for this role: success is bold
-    /// green, error bold red, warning yellow, info italic cyan,
-    /// muted dim. Same definitions as the original `DEFAULT_THEME`.
+    /// The default theme's style for this role, brightened for
+    /// Velora's grey terminal surface: success bold bright green,
+    /// error bold bright red, warning bright yellow underlined,
+    /// info italic bright cyan, muted bright black dim. The role
+    /// meanings are the original `DEFAULT_THEME` definitions.
     pub fn style(self) -> Style {
         match self {
-            Role::Success => Style::new().color(Color::Named(NamedColor::Green)).bold(),
-            Role::Error => Style::new().color(Color::Named(NamedColor::Red)).bold(),
-            Role::Warning => Style::new().color(Color::Named(NamedColor::Yellow)),
-            Role::Info => Style::new().color(Color::Named(NamedColor::Cyan)).italic(),
-            Role::Muted => Style::new().dim(),
+            Role::Success => Style::new()
+                .color(Color::Named(NamedColor::BrightGreen))
+                .bold(),
+            Role::Error => Style::new()
+                .color(Color::Named(NamedColor::BrightRed))
+                .bold(),
+            Role::Warning => Style::new()
+                .color(Color::Named(NamedColor::BrightYellow))
+                .underline(),
+            Role::Info => Style::new()
+                .color(Color::Named(NamedColor::BrightCyan))
+                .italic(),
+            Role::Muted => Style::new()
+                .color(Color::Named(NamedColor::BrightBlack))
+                .dim(),
         }
     }
 
@@ -465,10 +477,7 @@ pub fn message_line(
                 .reverse()
                 .bold()
                 .render_with(" OK ", support),
-            Style::new()
-                .color(Color::Named(NamedColor::BrightGreen))
-                .bold()
-                .render_with(&text, support)
+            role.render_with(&text, support)
         ),
         Role::Error => format!(
             "{} {}",
@@ -477,10 +486,7 @@ pub fn message_line(
                 .background(Color::Named(NamedColor::Red))
                 .bold()
                 .render_with(" ERROR ", support),
-            Style::new()
-                .color(Color::Named(NamedColor::BrightRed))
-                .bold()
-                .render_with(&text, support)
+            role.render_with(&text, support)
         ),
         Role::Warning => format!(
             "{} {}",
@@ -489,24 +495,17 @@ pub fn message_line(
                 .background(Color::Named(NamedColor::BrightYellow))
                 .bold()
                 .render_with(" WARN ", support),
-            Style::new()
-                .color(Color::Named(NamedColor::BrightYellow))
-                .underline()
-                .render_with(&text, support)
+            role.render_with(&text, support)
         ),
-        Role::Info => {
-            let accent = accent_hex
-                .and_then(Color::from_hex)
-                .unwrap_or(Color::Named(NamedColor::BrightCyan));
-            Style::new()
+        Role::Info => match accent_hex.and_then(Color::from_hex) {
+            Some(accent) => Style::new()
                 .color(accent)
                 .italic()
-                .render_with(&text, support)
-        }
-        Role::Muted => Style::new()
-            .color(Color::Named(NamedColor::BrightBlack))
-            .dim()
-            .render_with(&text, support),
+                .render_with(&text, support),
+            None if support == ColorSupport::TrueColor => role.render(&text),
+            None => role.render_with(&text, support),
+        },
+        Role::Muted => role.render_with(&text, support),
     }
 }
 
@@ -538,7 +537,11 @@ pub fn log_line(
     format!(
         "{} {}",
         muted_line(&format!("[{}]", sanitize(timestamp)), support),
-        message_line(Role::from_name(kind), message, accent_hex, support)
+        if matches!(kind, "warning" | "warn") {
+            warning_line(message, support)
+        } else {
+            message_line(Role::from_name(kind), message, accent_hex, support)
+        }
     )
 }
 
@@ -859,11 +862,11 @@ mod tests {
 
     #[test]
     fn default_theme_roles() {
-        assert_eq!(Role::Success.render("ok"), "\x1b[1;32mok\x1b[0m");
-        assert_eq!(Role::Error.render("bad"), "\x1b[1;31mbad\x1b[0m");
-        assert_eq!(Role::Warning.render("careful"), "\x1b[33mcareful\x1b[0m");
-        assert_eq!(Role::Info.render("note"), "\x1b[3;36mnote\x1b[0m");
-        assert_eq!(Role::Muted.render("quiet"), "\x1b[2mquiet\x1b[0m");
+        assert_eq!(Role::Success.render("ok"), "\x1b[1;92mok\x1b[0m");
+        assert_eq!(Role::Error.render("bad"), "\x1b[1;91mbad\x1b[0m");
+        assert_eq!(Role::Warning.render("careful"), "\x1b[4;93mcareful\x1b[0m");
+        assert_eq!(Role::Info.render("note"), "\x1b[3;96mnote\x1b[0m");
+        assert_eq!(Role::Muted.render("quiet"), "\x1b[2;90mquiet\x1b[0m");
     }
 
     #[test]

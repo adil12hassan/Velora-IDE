@@ -1,6 +1,6 @@
 //! Planning how a file runs, without running it.
 //!
-//! [`plan_run`] answers one question - "what single line, typed into
+//! [`plan_run_styled`] answers one question - "what single line, typed into
 //! Velora's own terminal, runs this file?" - and the interface types
 //! that line where the person can see it, read it, and press Ctrl+C.
 //! Nothing here spawns a hidden process, which is why the output,
@@ -505,10 +505,6 @@ impl Planner<'_> {
     }
 }
 
-pub fn plan_run(root: &str, path: &str) -> Result<RunPlan, String> {
-    plan_run_styled(root, path, true, None)
-}
-
 pub fn plan_run_styled(
     root: &str,
     path: &str,
@@ -888,14 +884,14 @@ mod tests {
     }
 
     #[test]
-    fn plan_run_proves_the_file_is_inside_first() {
+    fn plan_run_styled_proves_the_file_is_inside_first() {
         let project = TempProject::new();
         let outside = TempProject::new();
         let secret = outside.write("a.js", b"x");
-        assert!(plan_run(&project.root(), &secret.to_string_lossy()).is_err());
+        assert!(plan_run_styled(&project.root(), &secret.to_string_lossy(), true, None).is_err());
         let inside = project.write("page.html", b"<p>hi");
         assert_eq!(
-            plan_run(&project.root(), &inside.to_string_lossy())
+            plan_run_styled(&project.root(), &inside.to_string_lossy(), true, None)
                 .unwrap()
                 .kind,
             "browser"

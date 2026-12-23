@@ -81,6 +81,37 @@ for (const worker of monacoWorkers) {
   }
 }
 
+// Monaco is special: the editor code uses the 0.58 worker paths
+// and monaco.typescript API, which do not exist in 0.53. A local
+// "update dependencies" once downgraded the lockfile itself, so
+// installed matched locked and this check stayed silent while Vite
+// failed on the worker imports. Enforce the floor regardless of
+// what the lockfile says, and always print the versions so the
+// terminal log proves which Monaco is actually installed.
+const monacoInstalled = installedVersion("monaco-editor");
+const monacoPinned = locked["node_modules/monaco-editor"]?.version ?? null;
+console.log(
+  `check-deps: monaco-editor installed=${monacoInstalled ?? "missing"} locked=${monacoPinned ?? "unknown"} (need 0.58.0)`,
+);
+function belowMonacoFloor(version) {
+  if (typeof version !== "string") return true;
+  const [major, minor] = version.split(".").map((n) => Number.parseInt(n, 10));
+  return !(major > 0 || (major === 0 && minor >= 58));
+}
+if (belowMonacoFloor(monacoPinned)) {
+  console.error(
+    "check-deps: package-lock.json pins monaco-editor " +
+      `${monacoPinned ?? "unknown"}, but Velora needs 0.58.0. ` +
+      "The lockfile was downgraded locally. Restore it from the branch, then reinstall:\n" +
+      "  git checkout origin/release/0.3.4 -- package.json package-lock.json vite.config.ts\n" +
+      "  npm ci",
+  );
+  process.exit(1);
+}
+if (belowMonacoFloor(monacoInstalled)) {
+  stale.push(`monaco-editor ${monacoInstalled ?? "missing"} -> ${monacoPinned}`);
+}
+
 if (stale.length > 0) {
   console.log(
     `Packages changed with this pull (${stale.join(", ")}), reinstalling cleanly first...`,
@@ -104,4 +135,18 @@ if (stale.length > 0) {
     recursive: true,
     force: true,
   });
+  const healed = installedVersion("monaco-editor");
+  const missingWorker = monacoWorkers.find(
+    (worker) =>
+      !existsSync(join(root, "node_modules", "monaco-editor", worker)),
+  );
+  if (belowMonacoFloor(healed) || missingWorker) {
+    console.error(
+      `check-deps: after npm ci, monaco-editor is ${healed ?? "missing"}` +
+        (missingWorker ? ` and worker ${missingWorker} is missing` : "") +
+        ". Delete node_modules by hand, run npm ci, and check the output above.",
+    );
+    process.exit(1);
+  }
+  console.log(`check-deps: healed, monaco-editor ${healed}, workers present.`);
 }
