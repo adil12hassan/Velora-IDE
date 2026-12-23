@@ -322,6 +322,8 @@ export const SessionStateSchema = z.object({
   sidebarOpen: z.boolean().default(true),
   panelOpen: z.boolean().default(false),
   panelTab: z.enum(["terminal", "output"]).default("terminal"),
+  terminalPlacement: z.enum(["panel", "editor"]).default("panel"),
+  terminalEditorOpen: z.boolean().default(false),
   viewStates: z.record(z.string().max(4096), SessionViewStateSchema).default({}),
   markdownModes: z.record(z.string().max(4096), PreviewModeSchema).default({}),
   svgModes: z.record(z.string().max(4096), PreviewModeSchema).default({}),

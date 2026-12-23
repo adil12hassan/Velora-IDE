@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowLeft,
   Blocks,
@@ -221,10 +222,34 @@ export default function App() {
     kind: "file" | "directory";
     nonce: number;
   } | null>(null);
-  const [terminalMounted, setTerminalMounted] = useState(
-    initialSession.panelOpen && initialSession.panelTab === "terminal",
+  const [terminalPlacement, setTerminalPlacement] = useState<"panel" | "editor">(
+    initialSession.terminalPlacement,
   );
-  const showTerminal = panelOpen && panelTab === "terminal";
+  const [terminalEditorOpen, setTerminalEditorOpen] = useState(
+    initialSession.terminalPlacement === "editor" && initialSession.terminalEditorOpen,
+  );
+  const [terminalMounted, setTerminalMounted] = useState(
+    (initialSession.panelOpen && initialSession.panelTab === "terminal") ||
+      (initialSession.terminalPlacement === "editor" && initialSession.terminalEditorOpen),
+  );
+  const showTerminal =
+    terminalPlacement === "editor"
+      ? terminalEditorOpen
+      : panelOpen && panelTab === "terminal";
+  // One TerminalCard, one host node. Moving the terminal between the
+  // bottom panel and the editor sheet re-parents this node instead of
+  // remounting the card, so PTY sessions and scrollback survive the move.
+  const [terminalHost] = useState(() => {
+    const host = document.createElement("div");
+    host.className = "flex min-h-0 flex-1 flex-col";
+    return host;
+  });
+  const [panelTerminalSlot, setPanelTerminalSlot] = useState<HTMLDivElement | null>(null);
+  const [editorTerminalSlot, setEditorTerminalSlot] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const slot = terminalPlacement === "editor" ? editorTerminalSlot : panelTerminalSlot;
+    if (slot && terminalHost.parentElement !== slot) slot.appendChild(terminalHost);
+  }, [terminalPlacement, editorTerminalSlot, panelTerminalSlot, terminalHost]);
   const showOutput = panelOpen && panelTab === "output";
   const [runRequest, setRunRequest] = useState<RunRequest | null>(null);
   const [runBusy, setRunBusy] = useState(false);
@@ -301,6 +326,10 @@ export default function App() {
   panelOpenRef.current = panelOpen;
   const panelTabRef = useRef(panelTab);
   panelTabRef.current = panelTab;
+  const terminalPlacementRef = useRef(terminalPlacement);
+  terminalPlacementRef.current = terminalPlacement;
+  const terminalEditorOpenRef = useRef(terminalEditorOpen);
+  terminalEditorOpenRef.current = terminalEditorOpen;
   const markdownModesRef = useRef(markdownModes);
   markdownModesRef.current = markdownModes;
   const svgModesRef = useRef(svgModes);
@@ -355,6 +384,8 @@ export default function App() {
       sidebarOpen: showProjectRef.current,
       panelOpen: panelOpenRef.current,
       panelTab: panelTabRef.current,
+      terminalPlacement: terminalPlacementRef.current,
+      terminalEditorOpen: terminalEditorOpenRef.current,
       viewStates: prune(viewStatesRef.current),
       markdownModes: prune(markdownModesRef.current),
       svgModes: prune(svgModesRef.current),
@@ -387,6 +418,8 @@ export default function App() {
     showProject,
     panelOpen,
     panelTab,
+    terminalPlacement,
+    terminalEditorOpen,
     markdownModes,
     svgModes,
     licenseModes,
@@ -1391,6 +1424,7 @@ export default function App() {
         : [...current, { key, name: ext.name }],
     );
     setDiffView(null);
+    setTerminalEditorOpen(false);
     setActiveExtensionKey(key);
   }, []);
 
@@ -1565,6 +1599,43 @@ export default function App() {
     setPanelOpen(true);
   }, []);
 
+  /** Show the terminal wherever it lives: editor sheet or bottom panel. */
+  const showTerminalNow = useCallback(() => {
+    setTerminalMounted(true);
+    if (terminalPlacementRef.current === "editor") {
+      setDiffView(null);
+      setActiveExtensionKey(null);
+      setTerminalEditorOpen(true);
+    } else {
+      setPanelTab("terminal");
+      setPanelOpen(true);
+    }
+  }, []);
+
+  const moveTerminalToEditor = useCallback(() => {
+    setTerminalMounted(true);
+    setTerminalPlacement("editor");
+    setDiffView(null);
+    setActiveExtensionKey(null);
+    setTerminalEditorOpen(true);
+    // The bottom panel keeps Output; the terminal has moved upstairs.
+    setPanelTab("output");
+    setPanelOpen(false);
+  }, []);
+
+  const moveTerminalToPanel = useCallback(() => {
+    setTerminalMounted(true);
+    setTerminalPlacement("panel");
+    setTerminalEditorOpen(false);
+    setPanelTab("terminal");
+    setPanelOpen(true);
+  }, []);
+
+  const toggleTerminalPlacement = useCallback(() => {
+    if (terminalPlacementRef.current === "editor") moveTerminalToPanel();
+    else moveTerminalToEditor();
+  }, [moveTerminalToEditor, moveTerminalToPanel]);
+
   const closePanel = useCallback(() => {
     setPanelOpen(false);
     // Commands change files. Closing the panel is a cheap, natural
@@ -1578,14 +1649,15 @@ export default function App() {
     else openPanel(panelTab);
   }, [panelOpen, panelTab, openPanel, closePanel]);
 
-  /** Ctrl+`: the terminal tab specifically. */
+  /** Ctrl+`: the terminal itself, wherever it is living. */
   const toggleTerminal = useCallback(
     (next?: boolean) => {
       const value = next ?? !showTerminal;
-      if (value) openPanel("terminal");
+      if (value) showTerminalNow();
+      else if (terminalPlacementRef.current === "editor") setTerminalEditorOpen(false);
       else closePanel();
     },
-    [showTerminal, openPanel, closePanel],
+    [showTerminal, showTerminalNow, closePanel],
   );
 
   const toggleOutput = useCallback(() => {
@@ -1595,11 +1667,9 @@ export default function App() {
 
   /** Ctrl+Shift+`: a brand-new terminal, every single press. */
   const newTerminal = useCallback(() => {
-    setTerminalMounted(true);
-    setPanelTab("terminal");
-    setPanelOpen(true);
+    showTerminalNow();
     setNewTerminalNonce((value) => value + 1);
-  }, []);
+  }, [showTerminalNow]);
 
   const openBrowser = useCallback((request: Omit<BrowserRequest, "nonce">) => {
     setBrowserMounted(true);
@@ -1669,7 +1739,7 @@ export default function App() {
       const plan = await planRun(workspace.path, doc.path);
       if (plan.kind === "terminal" && plan.command) {
         log("info", `Run: ${plan.label} - ${plan.command}`);
-        openPanel("terminal");
+        showTerminalNow();
         setRunRequest({
           nonce: ++nonce.current,
           command: plan.command,
@@ -1690,7 +1760,7 @@ export default function App() {
     } finally {
       setRunBusy(false);
     }
-  }, [workspace, activePath, notify, previewHtml, saveDocument, log, fail, checkOpenFiles, openPanel]);
+  }, [workspace, activePath, notify, previewHtml, saveDocument, log, fail, checkOpenFiles, openPanel, showTerminalNow]);
 
   const openDiff = useCallback(
     async (path: string, staged: boolean, deleted: boolean) => {
@@ -1877,7 +1947,10 @@ export default function App() {
     else if (key === ",") take(() => setShowSettings(true));
     else if (key === "w")
       take(() => {
-        if (active) closeDocument(active);
+        if (terminalPlacement === "editor" && terminalEditorOpen)
+          setTerminalEditorOpen(false);
+        else if (activeExtensionKey) closeExtensionTab(activeExtensionKey);
+        else if (active) closeDocument(active);
       });
     else if (key === "o") take(() => void openFolder());
   };
@@ -2038,6 +2111,16 @@ export default function App() {
       keys: ["Ctrl", "\u21e7", "`"],
       icon: <SquareTerminal size={15} />,
       run: () => newTerminal(),
+    },
+    {
+      id: "move-terminal",
+      label:
+        terminalPlacement === "editor"
+          ? "Move terminal to the bottom panel"
+          : "Move terminal to the editor area",
+      hint: "Sessions and scrollback keep running through the move",
+      icon: <SquareTerminal size={15} />,
+      run: () => toggleTerminalPlacement(),
     },
     {
       id: "panel",
@@ -2786,11 +2869,11 @@ export default function App() {
               display: showBrowser && browserMaximized ? "none" : undefined,
             }}
           >
-            {(documents.length > 0 || extensionTabs.length > 0) && (
+            {(documents.length > 0 || extensionTabs.length > 0 || terminalPlacement === "editor") && (
               <div className="flex flex-none items-center gap-2 px-4 pt-3.5">
                 <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-1">
                   {documents.map((doc) => {
-                    const isActive = !showingExtension && doc.path === activePath;
+                    const isActive = !showingExtension && !terminalEditorOpen && doc.path === activePath;
                     const dirty = doc.dirty;
                     return (
                       <div
@@ -2810,6 +2893,7 @@ export default function App() {
                           type="button"
                           onClick={() => {
                             setDiffView(null);
+                            setTerminalEditorOpen(false);
                             setActiveExtensionKey(null);
                             setActivePath(doc.path);
                           }}
@@ -2860,7 +2944,7 @@ export default function App() {
                     );
                   })}
                   {extensionTabs.map((tab) => {
-                    const isActive = tab.key === activeExtensionKey;
+                    const isActive = tab.key === activeExtensionKey && !terminalEditorOpen;
                     return (
                       <div
                         key={tab.key}
@@ -2879,6 +2963,7 @@ export default function App() {
                           type="button"
                           onClick={() => {
                             setDiffView(null);
+                            setTerminalEditorOpen(false);
                             setActiveExtensionKey(tab.key);
                           }}
                           className="flex items-center gap-2"
@@ -2914,6 +2999,56 @@ export default function App() {
                       </div>
                     );
                   })}
+                  {terminalPlacement === "editor" && (
+                    <div
+                      className="group flex flex-none items-center gap-2 rounded-full py-1.5 pr-1.5 pl-3.5 transition-all duration-200"
+                      style={{
+                        background: terminalEditorOpen ? "var(--accent-soft)" : "var(--glass-soft)",
+                        boxShadow: terminalEditorOpen
+                          ? "inset 0 0 0 1px var(--line-strong), var(--shadow-lift)"
+                          : "inset 0 0 0 1px var(--line)",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDiffView(null);
+                          setActiveExtensionKey(null);
+                          setTerminalMounted(true);
+                          setTerminalEditorOpen(true);
+                        }}
+                        className="flex items-center gap-2"
+                        title="Terminal in the editor area - sessions keep running"
+                      >
+                        <SquareTerminal size={13} className="flex-none text-accent" />
+                        <span
+                          className="text-[12.5px]"
+                          style={{
+                            color: terminalEditorOpen ? "var(--ink)" : "var(--ink-2)",
+                            fontWeight: terminalEditorOpen ? 620 : 500,
+                          }}
+                        >
+                          Terminal
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Move terminal back to the bottom panel"
+                        title="Move back to the bottom panel - sessions keep running"
+                        onClick={() => moveTerminalToPanel()}
+                        className="relative flex h-5 w-5 flex-none items-center justify-center rounded-full text-ink3 transition-colors hover:bg-glass-hover hover:text-ink"
+                      >
+                        <X
+                          size={12}
+                          className={
+                            terminalEditorOpen
+                              ? "opacity-70"
+                              : "opacity-0 transition-opacity group-hover:opacity-70"
+                          }
+                        />
+                      </button>
+                    </div>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -2926,7 +3061,7 @@ export default function App() {
               </div>
             )}
 
-            {active && !showingExtension && (
+            {active && !showingExtension && !terminalEditorOpen && (
               <div className="flex flex-none items-center gap-1.5 px-6 pt-2 pb-1 text-[11.5px] text-ink3">
                 <>
                     <span className="font-[580] text-ink2">{workspace?.name}</span>
@@ -3108,7 +3243,7 @@ export default function App() {
               )}
 
               <div className="flex min-h-0 flex-1">
-                {active && active.loaded === false && !diffView && !showingExtension && (
+                {active && active.loaded === false && !diffView && !showingExtension && !terminalEditorOpen && (
                   <div className="flex min-w-0 flex-1 items-center justify-center px-8">
                     {active.loadError ? (
                       <div className="glass-card w-full max-w-lg rounded-[28px] p-8 text-center">
@@ -3134,7 +3269,7 @@ export default function App() {
                     className="min-w-0 flex-1"
                     style={{
                       display:
-                        showingExtension || diffView || active.kind === "image" || (showingMarkdown && markdownMode === "preview") || (showingSvg && svgMode === "preview") || (showingLicense && licenseMode === "preview")
+                        showingExtension || terminalEditorOpen || diffView || active.kind === "image" || (showingMarkdown && markdownMode === "preview") || (showingSvg && svgMode === "preview") || (showingLicense && licenseMode === "preview")
                           ? "none"
                           : undefined,
                     }}
@@ -3161,7 +3296,7 @@ export default function App() {
                   </div>
                 )}
 
-                {active?.kind === "image" && active.loaded !== false && !diffView && !showingExtension && (
+                {active?.kind === "image" && active.loaded !== false && !diffView && !showingExtension && !terminalEditorOpen && (
                   <div className="min-w-0 flex-1">
                     <ImagePane
                       document={active}
@@ -3174,19 +3309,19 @@ export default function App() {
                   </div>
                 )}
 
-                {showingSvg && active && active.loaded !== false && !showingExtension && (
+                {showingSvg && active && active.loaded !== false && !showingExtension && !terminalEditorOpen && (
                   <div className={`min-w-0 flex-1 ${svgMode === "split" ? "border-l border-line" : ""}`}>
                     <SvgPreview path={active.path} name={active.name} />
                   </div>
                 )}
 
-                {showingLicense && active && active.loaded !== false && !showingExtension && (
+                {showingLicense && active && active.loaded !== false && !showingExtension && !terminalEditorOpen && (
                   <div className={`min-w-0 flex-1 ${licenseMode === "split" ? "border-l border-line" : ""}`}>
                     <LicensePreview path={active.path} name={active.name} />
                   </div>
                 )}
 
-                {showingMarkdown && active && active.loaded !== false && !showingExtension && (
+                {showingMarkdown && active && active.loaded !== false && !showingExtension && !terminalEditorOpen && (
                   <div
                     className={`min-w-0 flex-1 ${markdownMode === "split" ? "border-l border-line" : ""}`}
                   >
@@ -3221,7 +3356,7 @@ export default function App() {
                   </div>
                 )}
 
-                {diffView && !showingExtension && (
+                {diffView && !showingExtension && !terminalEditorOpen && (
                   <div className="min-w-0 flex-1 pt-2">
                     <Suspense fallback={<SheetLoading label="Laying out the diff…" />}>
                       <DiffPane
@@ -3255,7 +3390,15 @@ export default function App() {
                   </div>
                 )}
 
-                {!active && !diffView && !showingExtension && (
+                {terminalPlacement === "editor" && (
+                  <div
+                    ref={setEditorTerminalSlot}
+                    className="min-w-0 flex-1 flex-col pt-2"
+                    style={{ display: terminalEditorOpen ? "flex" : "none" }}
+                  />
+                )}
+
+                {!active && !diffView && !showingExtension && !terminalEditorOpen && (
                   <div className="min-w-0 flex-1">
                     {workspace ? (
                       <div className="flex h-full items-center justify-center px-8">
@@ -3310,7 +3453,7 @@ export default function App() {
             </div>
           )}
 
-          {settings.inspector && active && active.loaded !== false && !showBrowser && !diffView && !showingExtension && (
+          {settings.inspector && active && active.loaded !== false && !showBrowser && !diffView && !showingExtension && !terminalEditorOpen && (
             <aside className="glass-card anim-rise w-[266px] flex-none overflow-hidden" style={{ animationDelay: "80ms" }}>
               <Inspector
                 document={active}
@@ -3330,27 +3473,56 @@ export default function App() {
             outputCount={logs.length}
             onClearOutput={() => setLogs([])}
             terminal={
-              terminalMounted ? (
-                <Suspense fallback={null}>
-                  <TerminalCard
-                    visible={showTerminal}
-                    settings={settings}
-                    root={workspace?.path ?? null}
-                    runRequest={runRequest}
-                    newTerminalNonce={newTerminalNonce}
-                    onHide={closePanel}
-                    onLog={log}
-                    onOpenBrowser={(url) => openBrowser({ url, kind: "page" })}
-                    onSessionExit={() => {
-                      if (workspace) void refreshGit(workspace.path, true);
-                    }}
-                  />
-                </Suspense>
-              ) : null
+              terminalPlacement === "editor" ? (
+                <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-8 text-center">
+                  <p className="font-display text-[17px] text-ink2 italic">
+                    The terminal is in the editor area.
+                  </p>
+                  <p className="max-w-[440px] text-[12px] leading-relaxed text-ink3">
+                    Its sessions are still running there. Bring it back here
+                    whenever you like - nothing restarts.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn-quiet !px-4 !py-2 !text-[12.5px]"
+                    onClick={() => moveTerminalToPanel()}
+                  >
+                    <SquareTerminal size={13.5} /> Move terminal here
+                  </button>
+                </div>
+              ) : (
+                <div ref={setPanelTerminalSlot} className="flex min-h-0 flex-1 flex-col" />
+              )
             }
             output={<OutputPane logs={logs} />}
           />
         )}
+
+        {terminalMounted &&
+          createPortal(
+            <Suspense fallback={null}>
+              <TerminalCard
+                visible={showTerminal}
+                placement={terminalPlacement}
+                onMove={toggleTerminalPlacement}
+                settings={settings}
+                root={workspace?.path ?? null}
+                runRequest={runRequest}
+                newTerminalNonce={newTerminalNonce}
+                onHide={() =>
+                  terminalPlacement === "editor"
+                    ? setTerminalEditorOpen(false)
+                    : closePanel()
+                }
+                onLog={log}
+                onOpenBrowser={(url) => openBrowser({ url, kind: "page" })}
+                onSessionExit={() => {
+                  if (workspace) void refreshGit(workspace.path, true);
+                }}
+              />
+            </Suspense>,
+            terminalHost,
+          )}
 
         {/* Bottom: a dock, with a quiet capsule on either side. */}
         <footer className="grid flex-none grid-cols-[1fr_auto_1fr] items-center gap-3">

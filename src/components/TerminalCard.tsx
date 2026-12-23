@@ -7,8 +7,10 @@ import "./terminal.css";
 import {
   ExternalLink,
   Globe,
+  PanelBottom,
   Play,
   Plus,
+  PanelTop,
   X,
 } from "lucide-react";
 import {
@@ -54,6 +56,10 @@ interface Instance {
 
 interface TerminalCardProps {
   visible: boolean;
+  /** Where the card is living right now: bottom panel or editor sheet. */
+  placement: "panel" | "editor";
+  /** Move between the bottom panel and the editor sheet. Sessions stay. */
+  onMove: () => void;
   settings: Settings;
   root: string | null;
   runRequest: RunRequest | null;
@@ -77,6 +83,8 @@ interface TerminalCardProps {
  */
 export default function TerminalCard({
   visible,
+  placement,
+  onMove,
   settings,
   root,
   runRequest,
@@ -541,8 +549,29 @@ export default function TerminalCard({
 
         <button
           type="button"
+          className="flex flex-none items-center gap-1.5 rounded-full border border-line bg-glass-soft px-3 py-1.5 text-[12px] font-[580] text-ink2 transition-colors hover:bg-glass-hover hover:text-ink"
+          title={
+            placement === "editor"
+              ? "Move the terminal back to the bottom panel - sessions keep running"
+              : "Move the terminal into the editor area - sessions keep running"
+          }
+          onClick={onMove}
+        >
+          {placement === "editor" ? (
+            <PanelBottom size={13} className="text-accent" />
+          ) : (
+            <PanelTop size={13} className="text-accent" />
+          )}
+          {placement === "editor" ? "Move to panel" : "Move to editor"}
+        </button>
+        <button
+          type="button"
           className="icon-btn flex-none !h-7 !w-7"
-          title="Hide panel (Ctrl+J) - sessions keep running"
+          title={
+            placement === "editor"
+              ? "Hide the terminal - sessions keep running"
+              : "Hide panel (Ctrl+J) - sessions keep running"
+          }
           onClick={onHide}
         >
           <X size={14} />
@@ -551,8 +580,17 @@ export default function TerminalCard({
 
       <div
         ref={bodyRef}
-        className="relative mx-3 mb-3 min-h-0 flex-1 overflow-hidden rounded-[20px] border border-line"
-        style={{ background: "var(--sheet)" }}
+        data-terminal-surface
+        className={
+          placement === "editor"
+            ? "relative mx-4 mb-4 min-h-0 flex-1 overflow-hidden rounded-[28px] border border-line-strong"
+            : "relative mx-3 mb-3 min-h-0 flex-1 overflow-hidden rounded-[24px] border border-line-strong"
+        }
+        style={{
+          background: "var(--terminal-surface)",
+          boxShadow:
+            "inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 0 0 1px rgba(0, 0, 0, 0.12)",
+        }}
       >
         {sessions.length === 0 && (
           <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
@@ -601,13 +639,13 @@ function terminalTheme(settings: Settings) {
   const accent = `#${ACCENT_HEX[settings.accent][settings.theme]}`;
   if (settings.theme === "dark") {
     return {
-      background: "#151827",
-      foreground: "#e6e4f2",
+      background: "#262626",
+      foreground: "#f0f0f0",
       cursor: accent,
-      cursorAccent: "#151827",
+      cursorAccent: "#262626",
       selectionBackground: `${accent}40`,
       selectionInactiveBackground: `${accent}26`,
-      black: "#2a2e47",
+      black: "#3a3a3a",
       red: "#f09090",
       green: "#a8dcb8",
       yellow: "#f0c98a",
@@ -626,10 +664,10 @@ function terminalTheme(settings: Settings) {
     };
   }
   return {
-    background: "#fdfcf8",
-    foreground: "#2c2a3a",
+    background: "#e9e9e9",
+    foreground: "#262626",
     cursor: accent,
-    cursorAccent: "#fdfcf8",
+    cursorAccent: "#e9e9e9",
     selectionBackground: `${accent}33`,
     selectionInactiveBackground: `${accent}1f`,
     black: "#3a3750",

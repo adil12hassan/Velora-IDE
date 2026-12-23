@@ -26,6 +26,7 @@
   --line-strong: rgba(255, 255, 255, 0.16);
   --sheet: #191919;
   --sheet-edge: rgba(255, 255, 255, 0.1);
+  --terminal-surface: #262626;
   --shadow-card: 0 24px 60px -18px rgba(0, 0, 0, 0.62), 0 4px 16px rgba(0, 0, 0, 0.3),
     inset 0 1px 0 rgba(255, 255, 255, 0.09);
   --shadow-float: 0 18px 44px -12px rgba(0, 0, 0, 0.6), 0 2px 10px rgba(0, 0, 0, 0.28),
@@ -56,6 +57,7 @@
   --line-strong: rgba(35, 34, 46, 0.18);
   --sheet: #fafafa;
   --sheet-edge: rgba(35, 34, 46, 0.1);
+  --terminal-surface: #e9e9e9;
   --shadow-card: 0 24px 56px -20px rgba(74, 66, 96, 0.35), 0 4px 14px rgba(74, 66, 96, 0.1),
     inset 0 1px 0 rgba(255, 255, 255, 0.9);
   --shadow-float: 0 16px 40px -14px rgba(74, 66, 96, 0.38), 0 2px 8px rgba(74, 66, 96, 0.1),
