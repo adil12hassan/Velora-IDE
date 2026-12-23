@@ -37,8 +37,21 @@ development releases as well as the original release history.
   and in the bottom-right capsule, Ctrl+Shift+M to open or hide it,
   and Show problems in the command palette. The scope is open files
   only - syntax checks for TypeScript and JavaScript, full Monaco
-  validation for JSON, CSS and HTML - and the pane says so. Check
-  project, later in this round, covers the whole project.
+  validation for JSON, CSS and HTML - and the pane says so.
+- Check project: a button in the Problems tab and a command palette
+  entry that run the project's own tools over the whole project and
+  merge the results into the same list. A root tsconfig.json runs
+  the locally installed TypeScript through Node with tsc --noEmit -
+  never npx, which can download packages; a missing local install is
+  said plainly. A Cargo.toml at the root or in src-tauri/ runs
+  cargo check with JSON diagnostics. Fixed commands only, no shell,
+  no npm scripts; bounded output, a three-minute limit for tsc and
+  ten for cargo, and a cancel button while it runs. Results replace
+  the previous run, clear when the project closes or changes, dedupe
+  against the live open-file list, and diagnostics outside the
+  project are skipped and counted. The summary line says what ran,
+  what it found, and when. Not a language server - results are as
+  fresh as the last check.
 - A terminal stack: with two or more terminals, a vertical list
   down the right side of the terminal shows one row per session,
   active highlighted, click to switch, a cross on each row to close

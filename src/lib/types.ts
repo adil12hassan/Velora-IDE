@@ -226,6 +226,43 @@ export const RunPlanSchema = z.object({
 });
 export type RunPlan = z.infer<typeof RunPlanSchema>;
 
+// --- Check project -----------------------------------------------------
+// Whole-project tsc/cargo diagnostics from the Rust core, in the same
+// plain shape the Problems tab already renders for open files.
+
+export const CheckProblemSchema = z.object({
+  path: z.string(),
+  line: z.number().int().positive(),
+  column: z.number().int().positive(),
+  endLine: z.number().int().positive(),
+  endColumn: z.number().int().positive(),
+  severity: z.enum(["error", "warning"]),
+  message: z.string(),
+  source: z.enum(["tsc", "cargo"]),
+  code: z.string().nullable(),
+});
+export type CheckProblem = z.infer<typeof CheckProblemSchema>;
+
+export const CheckToolSchema = z.object({
+  tool: z.enum(["tsc", "cargo"]),
+  status: z.enum(["clean", "problems", "skipped", "error", "cancelled"]),
+  errors: z.number().int().nonnegative(),
+  warnings: z.number().int().nonnegative(),
+  note: z.string().nullable(),
+});
+export type CheckTool = z.infer<typeof CheckToolSchema>;
+
+export const CheckResultSchema = z.object({
+  problems: z.array(CheckProblemSchema),
+  tools: z.array(CheckToolSchema),
+  skippedOutside: z.number().int().nonnegative(),
+  truncated: z.boolean(),
+  cancelled: z.boolean(),
+  elapsedMs: z.number().nonnegative(),
+  note: z.string().nullable(),
+});
+export type CheckResult = z.infer<typeof CheckResultSchema>;
+
 export const CoreInfoSchema = z.object({
   version: z.string(),
   platform: z.string(),

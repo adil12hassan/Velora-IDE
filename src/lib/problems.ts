@@ -54,3 +54,66 @@ export function sameProblems(a: Problem[], b: Problem[]): boolean {
     );
   });
 }
+
+/**
+ * Merge live open-file problems with the last Check project results.
+ *
+ * The same diagnostic can arrive twice - a syntax error Monaco sees
+ * in an open file is also one tsc reports for the whole project - so
+ * a check problem that matches an open-file problem (same file, line,
+ * column and headline message) is dropped in favour of the live one.
+ * Open-file problems are never deduped against each other: two
+ * markers Monaco published are two markers.
+ */
+function problemKey(problem: Problem): string {
+  const slashed = problem.path.replace(/\\/g, "/");
+  // Windows paths are case-insensitive and the two sources may spell
+  // the drive or folders with different case.
+  const path = /^[a-zA-Z]:\//.test(slashed) ? slashed.toLowerCase() : slashed;
+  const headline = problem.message
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .split(". ")[0]
+    .replace(/\.$/, "");
+  return `${path}:${problem.line}:${problem.column}:${headline}`;
+}
+
+export function mergeProblems(open: Problem[], checked: Problem[]): Problem[] {
+  if (checked.length === 0) return open;
+  const seen = new Set(open.map(problemKey));
+  const merged = [...open];
+  for (const problem of checked) {
+    const key = problemKey(problem);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(problem);
+  }
+  return merged;
+}
+
+/** One honest line for the last check, e.g. "tsc: 3 errors - cargo: clean". */
+export function checkSummaryLine(result: {
+  tools: { tool: string; status: string; errors: number; warnings: number }[];
+  note: string | null;
+  cancelled: boolean;
+}): string {
+  if (result.note) return result.note;
+  const parts = result.tools.map((tool) => {
+    if (tool.status === "clean") return `${tool.tool}: clean`;
+    if (tool.status === "cancelled") return `${tool.tool}: cancelled`;
+    if (tool.status === "skipped") return `${tool.tool}: skipped`;
+    if (tool.status === "error" && tool.errors === 0 && tool.warnings === 0) {
+      return `${tool.tool}: could not check`;
+    }
+    const counts: string[] = [];
+    if (tool.errors > 0) {
+      counts.push(`${tool.errors} error${tool.errors === 1 ? "" : "s"}`);
+    }
+    if (tool.warnings > 0) {
+      counts.push(`${tool.warnings} warning${tool.warnings === 1 ? "" : "s"}`);
+    }
+    return `${tool.tool}: ${counts.join(", ") || "clean"}`;
+  });
+  return parts.join(" - ");
+}

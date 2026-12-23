@@ -1,5 +1,11 @@
 import { useMemo, useState } from "react";
-import { CircleAlert, Info, Lightbulb, TriangleAlert } from "lucide-react";
+import {
+  CircleAlert,
+  Info,
+  Lightbulb,
+  LoaderCircle,
+  TriangleAlert,
+} from "lucide-react";
 import { baseName, dotColour, isInside, relativePath } from "../lib/files";
 import type { Problem, ProblemSeverity } from "../lib/problems";
 
@@ -32,23 +38,31 @@ const SEVERITY: Record<
 };
 
 /**
- * Problems in the files that are open, from Monaco's own markers.
- *
- * Honest scope, said in the pane itself: this is open files only, and
- * for TypeScript and JavaScript it is syntax checking - semantic
- * checking stays off until Velora can see the whole project the way a
- * language server does. JSON, CSS and HTML carry their full Monaco
- * validation. Check project, later in this round, is the
- * whole-project answer; nothing here pretends to be it.
+ * Problems from two honest sources, merged by App: Monaco's markers
+ * for the files that are open (live; syntax checks for TypeScript and
+ * JavaScript, full validation for JSON, CSS and HTML), and the last
+ * Check project run - the project's own tsc and cargo check over the
+ * whole project. That is not a language server, and the pane says so:
+ * results are as fresh as the last check, and the summary line says
+ * when that was.
  */
 export function ProblemsPane({
   problems,
   root,
   onOpenProblem,
+  checkRunning,
+  checkSummary,
+  onCheckProject,
+  onCancelCheck,
 }: {
   problems: Problem[];
   root: string | null;
   onOpenProblem: (problem: Problem) => void;
+  checkRunning: boolean;
+  /** Last check, in plain words, with its time; null before the first. */
+  checkSummary: string | null;
+  onCheckProject: () => void;
+  onCancelCheck: () => void;
 }) {
   const [filter, setFilter] = useState<ProblemFilter>("all");
 
@@ -94,11 +108,39 @@ export function ProblemsPane({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-none items-center gap-3 px-4.5 pt-1 pb-2">
-        <p className="min-w-0 flex-1 truncate text-[11px] text-ink3" title="Open files only. TypeScript and JavaScript get syntax checks; JSON, CSS and HTML get Monaco validation.">
-          Open files only - syntax checks for TS/JS, validation for
-          JSON/CSS/HTML.
+      <div className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1.5 px-4.5 pt-1 pb-2">
+        <p
+          className="min-w-0 flex-1 truncate text-[11px] text-ink3"
+          title="Open-file problems are live: syntax checks for TS/JS, Monaco validation for JSON/CSS/HTML. Check project adds whole-project tsc and cargo results."
+        >
+          Open files live - Check project adds whole-project tsc/cargo
+          results.
         </p>
+        {checkRunning ? (
+          <button
+            type="button"
+            className="btn-quiet flex flex-none items-center gap-2 !px-3 !py-1 !text-[11.5px]"
+            title="Stop the running project check"
+            onClick={onCancelCheck}
+          >
+            <LoaderCircle size={13} className="animate-spin text-accent" />
+            Checking - cancel
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn-quiet flex-none !px-3 !py-1 !text-[11.5px]"
+            disabled={!root}
+            title={
+              root
+                ? "Run the project's own tsc --noEmit and cargo check over the whole project"
+                : "Open a project first"
+            }
+            onClick={onCheckProject}
+          >
+            Check project
+          </button>
+        )}
         <span
           className="segmented flex-none !p-[2px]"
           role="group"
@@ -110,22 +152,33 @@ export function ProblemsPane({
         </span>
       </div>
 
+      {(checkRunning || checkSummary) && (
+        <p
+          className="flex-none truncate px-4.5 pb-1.5 text-[11px] text-ink3"
+          title={checkRunning ? undefined : (checkSummary ?? undefined)}
+          aria-live="polite"
+        >
+          {checkRunning
+            ? "Checking the whole project - a first cargo build can take minutes."
+            : checkSummary}
+        </p>
+      )}
+
       <div className="soft-scroll min-h-0 flex-1 overflow-y-auto px-3 pb-3">
         {problems.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 px-8 text-center">
             <p className="font-display text-[17px] text-ink2 italic">
-              No problems in open files.
+              No problems.
             </p>
             <p className="max-w-[460px] text-[12px] leading-relaxed text-ink3">
-              This only covers files you have open. Check project, coming
-              next in this round, covers the whole project.
+              Open-file problems appear here live. Check project adds
+              whole-project tsc and cargo results; language servers are
+              still coming.
             </p>
           </div>
         ) : visible.length === 0 ? (
           <p className="py-8 text-center text-[12.5px] text-ink3">
-            {filter === "errors"
-              ? "No errors in open files."
-              : "No warnings in open files."}
+            {filter === "errors" ? "No errors." : "No warnings."}
           </p>
         ) : (
           groups.map(([path, group]) => {

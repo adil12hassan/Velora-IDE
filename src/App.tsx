@@ -56,6 +56,8 @@ import {
   backupList,
   backupRead,
   backupWrite,
+  cancelCheckProject,
+  checkProject,
   closeWorkspace,
   deleteEntry,
   describeError,
@@ -141,7 +143,9 @@ import type {
 import { accentHex } from "./lib/theme";
 import { runSaveParticipants } from "./lib/save-participants";
 import {
+  checkSummaryLine,
   countProblems,
+  mergeProblems,
   sameProblems,
   type Problem,
 } from "./lib/problems";
@@ -285,7 +289,19 @@ export default function App() {
   const onProblems = useCallback((next: Problem[]) => {
     setProblems((current) => (sameProblems(current, next) ? current : next));
   }, []);
-  const problemCounts = useMemo(() => countProblems(problems), [problems]);
+  // The last Check project run: whole-project tsc/cargo diagnostics,
+  // replaced wholesale by each run and cleared when the project
+  // closes or changes. Merged with the live open-file list (the live
+  // copy wins a duplicate) for the tab, the badge and the capsule.
+  const [checkProblems, setCheckProblems] = useState<Problem[]>([]);
+  const [checkRunning, setCheckRunning] = useState(false);
+  const [checkSummary, setCheckSummary] = useState<string | null>(null);
+  const checkRunRef = useRef(0);
+  const allProblems = useMemo(
+    () => mergeProblems(problems, checkProblems),
+    [problems, checkProblems],
+  );
+  const problemCounts = useMemo(() => countProblems(allProblems), [allProblems]);
   const [newTerminalNonce, setNewTerminalNonce] = useState(0);
   const [palette, setPalette] = useState<"commands" | "files" | null>(null);
   const [showSettings, setShowSettings] = useState(false);
@@ -546,6 +562,16 @@ export default function App() {
     },
     [log, notify],
   );
+
+  /** Forget the last check; a run in flight is cancelled and its
+   * result, when it lands, belongs to a project that is gone. */
+  const clearCheck = useCallback(() => {
+    checkRunRef.current += 1;
+    setCheckProblems([]);
+    setCheckSummary(null);
+    setCheckRunning(false);
+    if (isDesktop) void cancelCheckProject().catch(() => undefined);
+  }, []);
 
   // The root .editorconfig is re-read whenever the workspace object
   // changes - opening a project and rescanning both replace it, so an
@@ -852,6 +878,7 @@ export default function App() {
         for (const doc of documentsRef.current) {
           if (doc.source === "disk") forgetDocument(doc.path);
         }
+        clearCheck();
         setWorkspace(opened);
         if (restoring) {
           setDocuments(restored);
@@ -921,7 +948,7 @@ export default function App() {
         setSessionRevision((value) => value + 1);
       }
     },
-    [fail, log, notify, refreshGit],
+    [fail, log, notify, refreshGit, clearCheck],
   );
 
   // The scratch note was removed in 0.3.3. Old sessions may still name
@@ -1406,6 +1433,7 @@ export default function App() {
     for (const doc of documentsRef.current) {
       if (doc.source === "disk") forgetDocument(doc.path);
     }
+    clearCheck();
     setWorkspace(null);
     setDocuments([]);
     setActivePath(null);
@@ -1416,7 +1444,7 @@ export default function App() {
     setSideView("project");
     setRestoreNotice(null);
     log("info", `Closed ${current.name}. Velora will start on the welcome screen next time unless you open a project.`);
-  }, [fail, log]);
+  }, [fail, log, clearCheck]);
 
   const requestCloseProject = useCallback(() => {
     guardUnsaved(closeProject, "close this project");
@@ -1912,6 +1940,57 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [openFile],
   );
+
+  /**
+   * Check project: the project's own tsc and cargo check over the
+   * whole project, replacing the previous run's results. The live
+   * open-file list is untouched; the two merge for display.
+   */
+  const runCheckProject = useCallback(async () => {
+    const current = workspaceRef.current;
+    if (!current || checkRunning) return;
+    openPanel("problems");
+    const run = ++checkRunRef.current;
+    setCheckRunning(true);
+    try {
+      const result = await checkProject();
+      // Closed or switched project mid-check: the result is stale.
+      if (checkRunRef.current !== run) return;
+      const at = new Date().toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      const summary = `${checkSummaryLine(result)} - ${at}`;
+      const notes = result.tools
+        .map((tool) => tool.note)
+        .filter((note): note is string => Boolean(note));
+      setCheckSummary(notes.length ? `${summary}. ${notes.join(" ")}` : summary);
+      // A cancelled run keeps the previous results, unless a tool
+      // finished first and brought fresh ones with it.
+      if (!result.cancelled || result.problems.length > 0) {
+        setCheckProblems(result.problems.map((problem) => ({ ...problem })));
+      }
+      log(
+        result.cancelled
+          ? "warn"
+          : result.problems.length > 0
+            ? "warn"
+            : "success",
+        `Check project: ${checkSummaryLine(result)} (${(result.elapsedMs / 1000).toFixed(1)}s).${notes.length ? ` ${notes.join(" ")}` : ""}`,
+      );
+    } catch (cause) {
+      if (checkRunRef.current !== run) return;
+      const message = describeError(cause);
+      setCheckSummary(message);
+      log("error", `Check project: ${message}`);
+    } finally {
+      if (checkRunRef.current === run) setCheckRunning(false);
+    }
+  }, [checkRunning, openPanel, log]);
+
+  const cancelCheck = useCallback(() => {
+    void cancelCheckProject().catch(() => undefined);
+  }, []);
 
   /** Ctrl+Shift+`: a brand-new terminal, every single press. */
   const newTerminal = useCallback(() => {
@@ -2530,11 +2609,21 @@ export default function App() {
       label: showProblems ? "Hide problems" : "Show problems",
       hint:
         problemCounts.errors + problemCounts.warnings > 0
-          ? `${problemCounts.errors} error${problemCounts.errors === 1 ? "" : "s"}, ${problemCounts.warnings} warning${problemCounts.warnings === 1 ? "" : "s"} in open files`
-          : "Errors and warnings in open files",
+          ? `${problemCounts.errors} error${problemCounts.errors === 1 ? "" : "s"}, ${problemCounts.warnings} warning${problemCounts.warnings === 1 ? "" : "s"}`
+          : "Open files live, plus the last project check",
       keys: ["Ctrl", "\u21e7", "M"],
       icon: <CircleAlert size={15} />,
       run: () => toggleProblems(),
+    },
+    {
+      id: "check-project",
+      label: "Check project",
+      hint: checkRunning
+        ? "A check is already running"
+        : "Whole-project tsc and cargo check into Problems",
+      icon: <CircleAlert size={15} />,
+      disabled: !workspace || checkRunning,
+      run: () => void runCheckProject(),
     },
     {
       id: "theme",
@@ -3838,9 +3927,13 @@ export default function App() {
             problemCounts={problemCounts}
             problems={
               <ProblemsPane
-                problems={problems}
+                problems={allProblems}
                 root={workspace?.path ?? null}
                 onOpenProblem={openProblem}
+                checkRunning={checkRunning}
+                checkSummary={checkSummary}
+                onCheckProject={() => void runCheckProject()}
+                onCancelCheck={cancelCheck}
               />
             }
             terminal={
@@ -3998,7 +4091,7 @@ export default function App() {
                 <button
                   type="button"
                   className="flex flex-none items-center gap-2 rounded-full px-1 py-0.5 transition-colors hover:text-ink"
-                  title="Problems in open files (Ctrl+Shift+M)"
+                  title="Problems: open files live, plus the last project check (Ctrl+Shift+M)"
                   aria-label={`Problems: ${problemCounts.errors} errors, ${problemCounts.warnings} warnings. Show problems`}
                   onClick={() => openPanel("problems")}
                 >

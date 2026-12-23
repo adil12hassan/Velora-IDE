@@ -31,6 +31,7 @@ use preview::{Preview, PreviewRequestLog, PreviewServer};
 use runner::RunPlan;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 use terminal::{TerminalEvent, TerminalInfo, TerminalOptions, Terminals};
 use watcher::Watcher;
@@ -76,6 +77,21 @@ impl ProjectRoot {
     }
 }
 
+/// A whole-project check in flight. One at a time; the cancel flag is
+/// set by the cancel command and by closing or switching project, so
+/// a check never outlives the project it was checking.
+#[derive(Default)]
+struct CheckState {
+    cancel: Arc<AtomicBool>,
+    running: Arc<AtomicBool>,
+}
+
+impl CheckState {
+    fn cancel(&self) {
+        self.cancel.store(true, Ordering::SeqCst);
+    }
+}
+
 #[tauri::command]
 fn list_extensions(app: AppHandle) -> Result<Vec<ExtensionInfo>, String> {
     let app_data = app
@@ -116,7 +132,18 @@ fn core_info() -> CoreInfo {
 async fn open_workspace(
     path: String,
     project: State<'_, ProjectRoot>,
+    check: State<'_, CheckState>,
 ) -> Result<Workspace, String> {
+    // Switching project cancels a check for the old one; rescanning
+    // the same project does not.
+    let same_project = project
+        .root()
+        .ok()
+        .zip(core::canonical_root(&path).ok())
+        .is_some_and(|(held, next)| core::canonical_root(&held).is_ok_and(|held| held == next));
+    if !same_project {
+        check.cancel();
+    }
     let workspace = core::open_workspace(&path)?;
     project.set(workspace.path.clone());
     Ok(workspace)
@@ -139,7 +166,9 @@ fn close_workspace(
     project: State<'_, ProjectRoot>,
     watcher: State<'_, Watcher>,
     preview: State<'_, Preview>,
+    check: State<'_, CheckState>,
 ) {
+    check.cancel();
     watcher.stop();
     preview.stop();
     project.clear();
@@ -163,6 +192,33 @@ async fn format_rust(
 ) -> Result<String, String> {
     let root = project.root()?;
     core::format_rust(&root, &path, &content)
+}
+
+/// Check the whole open project with its own tsc and cargo check.
+/// Long-running by nature - a first cargo build takes minutes - so
+/// it is async like the other disk commands, one at a time, and
+/// cancellable through `cancel_check_project`.
+#[tauri::command]
+async fn check_project(
+    project: State<'_, ProjectRoot>,
+    check: State<'_, CheckState>,
+) -> Result<core::CheckResult, String> {
+    if check.running.swap(true, Ordering::SeqCst) {
+        return Err(
+            "A project check is already running. Wait for it, or cancel it first.".to_string(),
+        );
+    }
+    check.cancel.store(false, Ordering::SeqCst);
+    let result = project
+        .root()
+        .and_then(|root| core::check_project(&root, &check.cancel));
+    check.running.store(false, Ordering::SeqCst);
+    result
+}
+
+#[tauri::command]
+fn cancel_check_project(check: State<'_, CheckState>) {
+    check.cancel();
 }
 
 #[tauri::command]
@@ -855,6 +911,7 @@ pub fn run() {
         // go through the checked commands above.
         .plugin(tauri_plugin_dialog::init())
         .manage(ProjectRoot::default())
+        .manage(CheckState::default())
         .manage(std::sync::Arc::new(Auth::default()))
         .manage(Terminals::default())
         .manage(Preview::default())
@@ -866,6 +923,8 @@ pub fn run() {
             close_workspace,
             read_editorconfig,
             format_rust,
+            check_project,
+            cancel_check_project,
             read_file,
             read_image,
             write_file,

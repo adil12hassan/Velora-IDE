@@ -50,12 +50,32 @@ or Warnings, the counts ride on the Problems tab, and the capsule at
 the bottom right carries the same error and warning counts - click
 them to open the tab.
 
-The scope is said plainly in the pane: open files only. TypeScript
-and JavaScript get syntax checks, because semantic checking stays
-off until Velora can see the whole project the way a language server
-does, so a missing import will not appear here yet. JSON, CSS and
-HTML carry their full Monaco validation. Check project, coming later
-in this round, is the whole-project answer.
+Open-file problems are live. TypeScript and JavaScript get syntax
+checks there, because semantic checking needs the whole project;
+JSON, CSS and HTML carry their full Monaco validation.
+
+**Check project** - the button in the Problems tab, or the command
+palette - is the whole-project answer. It runs the project's own
+tools and merges their results into the same list, labelled `tsc` or
+`cargo` with the error code where there is one:
+
+- A `tsconfig.json` at the project root runs the locally installed
+  TypeScript (`node_modules/typescript`, through Node) with
+  `tsc --noEmit`. Velora never uses npx, because npx can download
+  packages; if TypeScript is not installed in the project, the pane
+  says so instead.
+- A `Cargo.toml` at the root, or in `src-tauri/`, runs
+  `cargo check`. That writes to `target/`, as it does in a terminal,
+  and it runs the project's build scripts, exactly as cargo always
+  does. A first build can take minutes; the check can be cancelled,
+  and it stops on its own after ten minutes (three for tsc).
+
+Re-running replaces the previous check results; closing or switching
+project clears them. Diagnostics in files outside the project, such
+as a dependency in the cargo registry, are skipped and counted in
+the summary line, which also says when the check ran. This is not a
+language server: results are as fresh as the last check, and
+language servers are still coming.
 
 ## Autosave and recovery
 
