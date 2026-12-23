@@ -12,6 +12,7 @@ import {
   AlignLeft,
   ArrowLeft,
   Blocks,
+  CircleAlert,
   CodeXml,
   Columns2,
   Eraser,
@@ -35,6 +36,7 @@ import {
   Save,
   ScrollText,
   SquareTerminal,
+  TriangleAlert,
   Search,
   SlidersHorizontal,
   Sparkles,
@@ -138,6 +140,12 @@ import type {
 } from "./lib/types";
 import { accentHex } from "./lib/theme";
 import { runSaveParticipants } from "./lib/save-participants";
+import {
+  countProblems,
+  sameProblems,
+  type Problem,
+} from "./lib/problems";
+import { ProblemsPane } from "./components/ProblemsPane";
 import { resolveIndent } from "./lib/editorconfig";
 import { extensionActive, extensionKey, publishExtensions } from "./lib/extensions";
 import { FileTree } from "./components/FileTree";
@@ -225,6 +233,9 @@ const LicensePreview = lazy(() =>
 
 type MarkdownMode = "source" | "split" | "preview";
 
+/** The bottom panel's three tabs, in header order. */
+type PanelTab = "problems" | "output" | "terminal";
+
 /** Legacy scratch backups are cleared once on launch; the note itself is gone. */
 const LEGACY_SCRATCH_ROOT = "velora://scratch";
 
@@ -262,10 +273,19 @@ export default function App() {
     );
   }, [sideView]);
   const [showProject, setShowProjectState] = useState(initialSession.sidebarOpen);
-  // One bottom panel, two tabs: Terminal and Output share a single
-  // sheet, the way Ctrl+J behaves in the editors people know.
+  // One bottom panel, three tabs on one header line: Problems,
+  // Output and Terminal share a single sheet, the way Ctrl+J behaves
+  // in the editors people know.
   const [panelOpen, setPanelOpen] = useState(initialSession.panelOpen);
-  const [panelTab, setPanelTab] = useState<"terminal" | "output">(initialSession.panelTab);
+  const [panelTab, setPanelTab] = useState<PanelTab>(initialSession.panelTab);
+  // Real Monaco markers across the open models, published by
+  // EditorPane (Monaco itself stays in its lazy chunk). The badge,
+  // the footer capsule and the Problems tab all read this one list.
+  const [problems, setProblems] = useState<Problem[]>([]);
+  const onProblems = useCallback((next: Problem[]) => {
+    setProblems((current) => (sameProblems(current, next) ? current : next));
+  }, []);
+  const problemCounts = useMemo(() => countProblems(problems), [problems]);
   const [newTerminalNonce, setNewTerminalNonce] = useState(0);
   const [palette, setPalette] = useState<"commands" | "files" | null>(null);
   const [showSettings, setShowSettings] = useState(false);
@@ -310,6 +330,7 @@ export default function App() {
     if (slot && terminalHost.parentElement !== slot) slot.appendChild(terminalHost);
   }, [terminalPlacement, editorTerminalSlot, panelTerminalSlot, terminalHost]);
   const showOutput = panelOpen && panelTab === "output";
+  const showProblems = panelOpen && panelTab === "problems";
   const [runRequest, setRunRequest] = useState<RunRequest | null>(null);
   const [runBusy, setRunBusy] = useState(false);
   const [showBrowser, setShowBrowser] = useState(false);
@@ -1773,7 +1794,7 @@ export default function App() {
 
   // --- Terminal, browser, previews ---------------------------------------
 
-  const openPanel = useCallback((tab: "terminal" | "output") => {
+  const openPanel = useCallback((tab: PanelTab) => {
     if (tab === "terminal") setTerminalMounted(true);
     setPanelTab(tab);
     setPanelOpen(true);
@@ -1798,8 +1819,9 @@ export default function App() {
     setDiffView(null);
     setActiveExtensionKey(null);
     setTerminalEditorOpen(true);
-    // The bottom panel keeps Output; the terminal has moved upstairs.
-    setPanelTab("output");
+    // The bottom panel keeps Problems and Output; the terminal has
+    // moved upstairs, so its tab steps back to Output.
+    if (panelTabRef.current === "terminal") setPanelTab("output");
     setPanelOpen(false);
   }, []);
 
@@ -1827,9 +1849,9 @@ export default function App() {
    * The last terminal session was closed. In the panel, the whole
    * bottom section closes by itself, like VS Code; the tab is left
    * on Terminal so reopening (Ctrl+`, Ctrl+J, the dock) brings the
-   * panel back with Terminal and Output in the same header line and
+   * panel back with Problems, Output and Terminal on one header line and
    * a fresh shell. In the editor, the Terminal pill goes away and
-   * the panel is not forced open - an Output tab already showing
+   * the panel is not forced open - a Problems or Output tab showing
    * its logs is left exactly as it is.
    */
   const handleLastTerminalClosed = useCallback(() => {
@@ -1866,6 +1888,30 @@ export default function App() {
     if (showOutput) closePanel();
     else openPanel("output");
   }, [showOutput, openPanel, closePanel]);
+
+  /** Ctrl+Shift+M: Problems, or away again if it is already showing. */
+  const toggleProblems = useCallback(() => {
+    if (showProblems) closePanel();
+    else openPanel("problems");
+  }, [showProblems, openPanel, closePanel]);
+
+  /**
+   * A problem row was clicked: bring its document to the sheet - out
+   * of the terminal, out of any preview - and jump to the exact spot.
+   * The panel stays open, so the next problem is one click away.
+   */
+  const openProblem = useCallback(
+    (problem: Problem) => {
+      setTerminalEditorOpen(false);
+      const doc = documentsRef.current.find((item) => item.path === problem.path);
+      if (doc) showSource(doc);
+      void openFile(problem.path, problem.line, problem.column, true);
+    },
+    // showSource and openFile are stable enough for this jump; the
+    // document lookup reads the ref, never a stale list.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [openFile],
+  );
 
   /** Ctrl+Shift+`: a brand-new terminal, every single press. */
   const newTerminal = useCallback(() => {
@@ -2195,6 +2241,7 @@ export default function App() {
     else if (key === "f" && !event.shiftKey) take(() => openFindInFile(false));
     else if (key === "h") take(() => openFindInFile(true));
     else if (key === "g" && !event.shiftKey) take(() => goToLine());
+    else if (key === "m" && event.shiftKey) take(() => toggleProblems());
     else if (key === ",") take(() => setShowSettings(true));
     else if (key === "w")
       take(() => {
@@ -2406,7 +2453,7 @@ export default function App() {
     {
       id: "panel",
       label: panelOpen ? "Hide the bottom panel" : "Show the bottom panel",
-      hint: "Terminal and output, one sheet",
+      hint: "Problems, output and terminal, one sheet",
       keys: ["Ctrl", "J"],
       icon: <ScrollText size={15} />,
       run: () => togglePanel(),
@@ -2477,6 +2524,17 @@ export default function App() {
       hint: "What Velora has actually done this session",
       icon: <ScrollText size={15} />,
       run: () => toggleOutput(),
+    },
+    {
+      id: "problems",
+      label: showProblems ? "Hide problems" : "Show problems",
+      hint:
+        problemCounts.errors + problemCounts.warnings > 0
+          ? `${problemCounts.errors} error${problemCounts.errors === 1 ? "" : "s"}, ${problemCounts.warnings} warning${problemCounts.warnings === 1 ? "" : "s"} in open files`
+          : "Errors and warnings in open files",
+      keys: ["Ctrl", "\u21e7", "M"],
+      icon: <CircleAlert size={15} />,
+      run: () => toggleProblems(),
     },
     {
       id: "theme",
@@ -3574,6 +3632,8 @@ export default function App() {
                       <EditorPane
                         document={active}
                         openPaths={documents.map((doc) => doc.path)}
+                        openDocuments={documents}
+                        onProblems={onProblems}
                         settings={settings}
                         indent={activeIndent}
                         focusNonce={focusNonce}
@@ -3775,6 +3835,14 @@ export default function App() {
             onClose={closePanel}
             outputCount={logs.length}
             onClearOutput={() => setLogs([])}
+            problemCounts={problemCounts}
+            problems={
+              <ProblemsPane
+                problems={problems}
+                root={workspace?.path ?? null}
+                onOpenProblem={openProblem}
+              />
+            }
             terminal={
               terminalPlacement === "editor" ? (
                 <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-8 text-center">
@@ -3926,6 +3994,33 @@ export default function App() {
             {active ? (
               <>
                 <CursorCapsule />
+                <span className="h-3.5 w-px bg-line" aria-hidden />
+                <button
+                  type="button"
+                  className="flex flex-none items-center gap-2 rounded-full px-1 py-0.5 transition-colors hover:text-ink"
+                  title="Problems in open files (Ctrl+Shift+M)"
+                  aria-label={`Problems: ${problemCounts.errors} errors, ${problemCounts.warnings} warnings. Show problems`}
+                  onClick={() => openPanel("problems")}
+                >
+                  <span
+                    className="flex items-center gap-1"
+                    style={{
+                      color: problemCounts.errors ? "var(--rose)" : "var(--ink-3)",
+                    }}
+                  >
+                    <CircleAlert size={12.5} />
+                    {problemCounts.errors}
+                  </span>
+                  <span
+                    className="flex items-center gap-1"
+                    style={{
+                      color: problemCounts.warnings ? "var(--amber)" : "var(--ink-3)",
+                    }}
+                  >
+                    <TriangleAlert size={12.5} />
+                    {problemCounts.warnings}
+                  </span>
+                </button>
                 <span className="h-3.5 w-px bg-line" aria-hidden />
                 <span className="truncate">{languageLabel(active.language, active.name)}</span>
                 <span className="hidden text-ink3 xl:inline">UTF-8</span>
@@ -4127,10 +4222,12 @@ function OutputPane({ logs }: { logs: LogEntry[] }) {
 }
 
 /**
- * The bottom panel: Terminal and Output in one sheet, Ctrl+J to
- * toggle, drag the top edge to resize. The terminal stays mounted
- * while hidden, so sessions and scrollback survive; output is the
- * honest session log. No Problems tab until real diagnostics exist.
+ * The bottom panel: Problems, Output and Terminal as tabs on one
+ * header line in one sheet, Ctrl+J to toggle, drag the top edge to
+ * resize. The terminal stays mounted while hidden, so sessions and
+ * scrollback survive; output is the honest session log; problems are
+ * real Monaco markers from the open files, with the error and
+ * warning counts on the tab itself.
  */
 function BottomPanel({
   open,
@@ -4139,15 +4236,19 @@ function BottomPanel({
   onClose,
   outputCount,
   onClearOutput,
+  problemCounts,
+  problems,
   terminal,
   output,
 }: {
   open: boolean;
-  tab: "terminal" | "output";
-  onTab: (tab: "terminal" | "output") => void;
+  tab: PanelTab;
+  onTab: (tab: PanelTab) => void;
   onClose: () => void;
   outputCount: number;
   onClearOutput: () => void;
+  problemCounts: { errors: number; warnings: number };
+  problems: React.ReactNode;
   terminal: React.ReactNode;
   output: React.ReactNode;
 }) {
@@ -4179,13 +4280,23 @@ function BottomPanel({
     window.addEventListener("pointerup", up);
   };
 
-  const tabButton = (value: "terminal" | "output", label: string, icon: React.ReactNode) => (
+  const tabButton = (
+    value: PanelTab,
+    label: string,
+    icon: React.ReactNode,
+    badge?: React.ReactNode,
+  ) => (
     <button
       type="button"
       role="tab"
       aria-selected={tab === value}
+      aria-label={
+        value === "problems"
+          ? `Problems, ${problemCounts.errors} errors, ${problemCounts.warnings} warnings`
+          : label
+      }
       onClick={() => onTab(value)}
-      className="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12.5px] transition-colors"
+      className="flex flex-none items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] whitespace-nowrap transition-colors sm:px-3.5"
       style={{
         background: tab === value ? "var(--accent-soft)" : "transparent",
         color: tab === value ? "var(--ink)" : "var(--ink-2)",
@@ -4195,8 +4306,32 @@ function BottomPanel({
     >
       {icon}
       {label}
+      {badge}
     </button>
   );
+
+  // The counts ride on the Problems tab: a rose pill for errors, an
+  // amber one for warnings, each only when it has something to say.
+  const countPill = (count: number, colour: string) =>
+    count > 0 ? (
+      <span
+        className="flex h-[17px] min-w-[17px] items-center justify-center rounded-full px-1 text-[10px] font-bold tabular-nums"
+        style={{
+          background: "var(--glass-soft)",
+          color: colour,
+          boxShadow: "inset 0 0 0 1px var(--line-strong)",
+        }}
+      >
+        {count > 99 ? "99+" : count}
+      </span>
+    ) : null;
+  const problemsBadge =
+    problemCounts.errors + problemCounts.warnings > 0 ? (
+      <span className="flex items-center gap-1">
+        {countPill(problemCounts.errors, "var(--rose)")}
+        {countPill(problemCounts.warnings, "var(--amber)")}
+      </span>
+    ) : undefined;
 
   return (
     <section
@@ -4212,12 +4347,13 @@ function BottomPanel({
       >
         <span className="mt-[5px] h-[4px] w-11 rounded-full bg-line-strong transition-colors group-hover:bg-accent" />
       </div>
-      <header className="flex flex-none items-center gap-1.5 px-4.5 pt-3.5 pb-1.5" role="tablist" aria-label="Bottom panel tabs">
-        {tabButton("terminal", "Terminal", <SquareTerminal size={13.5} className="text-accent" />)}
+      <header className="flex flex-none items-center gap-1 px-3 pt-3.5 pb-1.5 sm:gap-1.5 sm:px-4.5" role="tablist" aria-label="Bottom panel tabs">
+        {tabButton("problems", "Problems", <CircleAlert size={13.5} className="text-accent" />, problemsBadge)}
         {tabButton("output", "Output", <ScrollText size={13.5} className="text-accent" />)}
+        {tabButton("terminal", "Terminal", <SquareTerminal size={13.5} className="text-accent" />)}
         {tab === "output" && (
           <>
-            <span className="ml-2 text-[11px] text-ink3">
+            <span className="ml-2 hidden text-[11px] whitespace-nowrap text-ink3 md:inline">
               {outputCount} event{outputCount === 1 ? "" : "s"} this session
             </span>
             <button type="button" className="icon-btn !h-7 !w-7" title="Clear output" onClick={onClearOutput}>
@@ -4238,6 +4374,7 @@ function BottomPanel({
       <div className="flex min-h-0 flex-1 flex-col" style={{ display: tab === "terminal" ? undefined : "none" }}>
         {terminal}
       </div>
+      {tab === "problems" && problems}
       {tab === "output" && output}
     </section>
   );

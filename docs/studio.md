@@ -12,7 +12,7 @@ of square tabs, and no thin status bar.
 | Document pills | Open files are pills, not tabs. A coloured dot identifies the file family, an amber dot means unsaved, middle-click closes. |
 | Context card | Appears on the right when it has something to say: real facts about the open file and an outline you can jump through. |
 | Dock | Panels and preferences, centred at the bottom, with a light under whatever is open. Quiet capsules on either side carry core status and cursor position. |
-| Bottom panel | Terminal and Output as tabs in one sheet. **Ctrl+J** shows and hides it. See [Terminal and output](terminal.md). |
+| Bottom panel | Problems, Output and Terminal as tabs on one header line in one sheet. **Ctrl+J** shows and hides it, **Ctrl+Shift+M** opens Problems. See [Terminal and output](terminal.md). |
 
 ## The file tree
 

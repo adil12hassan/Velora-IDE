@@ -39,6 +39,24 @@ per-file sections like `[*.rs]` - and your Tab size preference
 everywhere else. **Ctrl+G** goes to a line, **Alt+Z** toggles word
 wrap.
 
+## Problems
+
+**Ctrl+Shift+M** opens the Problems tab in the bottom panel, and the
+command palette has Show problems too. It lists real diagnostics from
+Monaco for the files you have open, grouped by file, with severity,
+message and line and column. Clicking a problem opens that file and
+jumps to the exact spot. The filter narrows the list to All, Errors
+or Warnings, the counts ride on the Problems tab, and the capsule at
+the bottom right carries the same error and warning counts - click
+them to open the tab.
+
+The scope is said plainly in the pane: open files only. TypeScript
+and JavaScript get syntax checks, because semantic checking stays
+off until Velora can see the whole project the way a language server
+does, so a missing import will not appear here yet. JSON, CSS and
+HTML carry their full Monaco validation. Check project, coming later
+in this round, is the whole-project answer.
+
 ## Autosave and recovery
 
 Velora keeps a hot-exit backup of unsaved work. Close the app, or lose

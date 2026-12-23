@@ -328,7 +328,7 @@ export const SessionStateSchema = z.object({
   sideView: z.enum(["project", "search", "git", "extensions", "upcoming"]).default("project"),
   sidebarOpen: z.boolean().default(true),
   panelOpen: z.boolean().default(false),
-  panelTab: z.enum(["terminal", "output"]).default("terminal"),
+  panelTab: z.enum(["problems", "output", "terminal"]).default("terminal"),
   terminalPlacement: z.enum(["panel", "editor"]).default("panel"),
   terminalEditorOpen: z.boolean().default(false),
   viewStates: z.record(z.string().max(4096), SessionViewStateSchema).default({}),

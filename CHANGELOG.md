@@ -29,6 +29,23 @@ development releases as well as the original release history.
   project re-reads the file.
 - Ctrl+G goes to a line, and Alt+Z toggles word wrap, in step with
   the Wrap long lines preference.
+- A Problems tab in the bottom panel, on the same header line as
+  Output and Terminal. It lists real Monaco diagnostics for the
+  files you have open, grouped by file with severity, message and
+  line and column; clicking one jumps to the exact spot. All,
+  Errors and Warnings filters, error and warning counts on the tab
+  and in the bottom-right capsule, Ctrl+Shift+M to open or hide it,
+  and Show problems in the command palette. The scope is open files
+  only - syntax checks for TypeScript and JavaScript, full Monaco
+  validation for JSON, CSS and HTML - and the pane says so. Check
+  project, later in this round, covers the whole project.
+- A terminal stack: with two or more terminals, a vertical list
+  down the right side of the terminal shows one row per session,
+  active highlighted, click to switch, a cross on each row to close
+  just that session, and a plus at the top for a new one. It works
+  in the bottom panel and in the editor area, and switching or
+  closing one terminal never touches the others. A single terminal
+  keeps its header pill, with no stack.
 
 ### Changed
 

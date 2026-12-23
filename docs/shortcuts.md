@@ -19,6 +19,7 @@ On macOS, read Ctrl as Cmd where the app uses the platform modifier.
 | Ctrl+Shift+F | Search and replace across the project |
 | Ctrl+Shift+V | Toggle Markdown preview |
 | Ctrl+J | Show or hide the bottom panel |
+| Ctrl+Shift+M | Show or hide Problems in the bottom panel |
 | Ctrl+` | Show or hide the terminal |
 | Ctrl+Shift+` | New terminal |
 | F5 | Run the current file |
