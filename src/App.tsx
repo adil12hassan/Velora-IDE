@@ -30,7 +30,6 @@ import {
   PanelLeftClose,
   PanelRight,
   Play,
-  Plus,
   RefreshCw,
   Save,
   ScrollText,
@@ -155,7 +154,7 @@ import {
   fileIconsEnabled,
   publishExtensions,
 } from "./lib/extensions";
-import { FileIcon } from "./components/FileIcon";
+import { DocumentPills } from "./components/DocumentPills";
 import { FileTree } from "./components/FileTree";
 import { VeloraMark, Wordmark } from "./components/Logo";
 import {
@@ -3344,201 +3343,38 @@ export default function App() {
               display: showBrowser && browserMaximized ? "none" : undefined,
             }}
           >
-            {(documents.length > 0 || extensionTabs.length > 0 || terminalPlacement === "editor") && (
-              <div className="flex flex-none items-center gap-2 px-4 pt-3.5">
-                <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-1">
-                  {documents.map((doc) => {
-                    const isActive = !showingExtension && !terminalEditorOpen && doc.path === activePath;
-                    const dirty = doc.dirty;
-                    return (
-                      <div
-                        key={doc.path}
-                        className="group flex flex-none items-center gap-2 rounded-full py-1.5 pr-1.5 pl-3.5 transition-all duration-200"
-                        style={{
-                          background: isActive ? "var(--accent-soft)" : "var(--glass-soft)",
-                          boxShadow: isActive
-                            ? "inset 0 0 0 1px var(--line-strong), var(--shadow-lift)"
-                            : "inset 0 0 0 1px var(--line)",
-                        }}
-                        onAuxClick={(event) => {
-                          if (event.button === 1) closeDocument(doc);
-                        }}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDiffView(null);
-                            setTerminalEditorOpen(false);
-                            setActiveExtensionKey(null);
-                            setActivePath(doc.path);
-                          }}
-                          className="flex items-center gap-2"
-                          title={doc.path}
-                        >
-                          {iconsEnabled ? (
-                            <FileIcon name={doc.name} size={15} />
-                          ) : (
-                            <span
-                              aria-hidden
-                              className="h-[7px] w-[7px] flex-none rounded-full"
-                              style={{ background: dotColour(doc.name) }}
-                            />
-                          )}
-                          <span
-                            className="max-w-[170px] truncate text-[12.5px]"
-                            style={{
-                              color: isActive ? "var(--ink)" : "var(--ink-2)",
-                              fontWeight: isActive ? 620 : 500,
-                            }}
-                          >
-                            {doc.name}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`Close ${doc.name}`}
-                          title={dirty ? "Unsaved changes - close anyway?" : "Close"}
-                          onClick={() => closeDocument(doc)}
-                          className="relative flex h-5 w-5 flex-none items-center justify-center rounded-full text-ink3 transition-colors hover:bg-glass-hover hover:text-ink"
-                        >
-                          {dirty && (
-                            <span
-                              aria-hidden
-                              className="absolute h-[7px] w-[7px] rounded-full transition-opacity group-hover:opacity-0"
-                              style={{ background: "var(--amber)" }}
-                            />
-                          )}
-                          <X
-                            size={12}
-                            className={
-                              dirty
-                                ? "opacity-0 transition-opacity group-hover:opacity-100"
-                                : isActive
-                                  ? "opacity-70"
-                                  : "opacity-0 transition-opacity group-hover:opacity-70"
-                            }
-                          />
-                        </button>
-                      </div>
-                    );
-                  })}
-                  {extensionTabs.map((tab) => {
-                    const isActive = tab.key === activeExtensionKey && !terminalEditorOpen;
-                    return (
-                      <div
-                        key={tab.key}
-                        className="group flex flex-none items-center gap-2 rounded-full py-1.5 pr-1.5 pl-3.5 transition-all duration-200"
-                        style={{
-                          background: isActive ? "var(--accent-soft)" : "var(--glass-soft)",
-                          boxShadow: isActive
-                            ? "inset 0 0 0 1px var(--line-strong), var(--shadow-lift)"
-                            : "inset 0 0 0 1px var(--line)",
-                        }}
-                        onAuxClick={(event) => {
-                          if (event.button === 1) closeExtensionTab(tab.key);
-                        }}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDiffView(null);
-                            setTerminalEditorOpen(false);
-                            setActiveExtensionKey(tab.key);
-                          }}
-                          className="flex items-center gap-2"
-                          title={`${tab.name} extension`}
-                        >
-                          <Blocks size={13} className="flex-none text-accent" />
-                          <span
-                            className="max-w-[170px] truncate text-[12.5px]"
-                            style={{
-                              color: isActive ? "var(--ink)" : "var(--ink-2)",
-                              fontWeight: isActive ? 620 : 500,
-                            }}
-                          >
-                            {tab.name}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`Close ${tab.name} extension page`}
-                          title="Close"
-                          onClick={() => closeExtensionTab(tab.key)}
-                          className="relative flex h-5 w-5 flex-none items-center justify-center rounded-full text-ink3 transition-colors hover:bg-glass-hover hover:text-ink"
-                        >
-                          <X
-                            size={12}
-                            className={
-                              isActive
-                                ? "opacity-70"
-                                : "opacity-0 transition-opacity group-hover:opacity-70"
-                            }
-                          />
-                        </button>
-                      </div>
-                    );
-                  })}
-                  {terminalPlacement === "editor" && !terminalEditorOpen && (
-                    <div
-                      className="group flex flex-none items-center gap-2 rounded-full py-1.5 pr-1.5 pl-3.5 transition-all duration-200"
-                      style={{
-                        background: terminalEditorOpen ? "var(--accent-soft)" : "var(--glass-soft)",
-                        boxShadow: terminalEditorOpen
-                          ? "inset 0 0 0 1px var(--line-strong), var(--shadow-lift)"
-                          : "inset 0 0 0 1px var(--line)",
-                      }}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDiffView(null);
-                          setActiveExtensionKey(null);
-                          setTerminalMounted(true);
-                          setTerminalEditorOpen(true);
-                        }}
-                        className="flex items-center gap-2"
-                        title="Terminal in the editor area - sessions keep running"
-                      >
-                        <SquareTerminal size={13} className="flex-none text-accent" />
-                        <span
-                          className="text-[12.5px]"
-                          style={{
-                            color: terminalEditorOpen ? "var(--ink)" : "var(--ink-2)",
-                            fontWeight: terminalEditorOpen ? 620 : 500,
-                          }}
-                        >
-                          Terminal
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Move terminal back to the bottom panel"
-                        title="Move back to the bottom panel - sessions keep running"
-                        onClick={() => moveTerminalToPanel()}
-                        className="relative flex h-5 w-5 flex-none items-center justify-center rounded-full text-ink3 transition-colors hover:bg-glass-hover hover:text-ink"
-                      >
-                        <X
-                          size={12}
-                          className={
-                            terminalEditorOpen
-                              ? "opacity-70"
-                              : "opacity-0 transition-opacity group-hover:opacity-70"
-                          }
-                        />
-                      </button>
-                    </div>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  className="icon-btn flex-none border border-line bg-glass-soft"
-                  title={workspace ? "Open a file (Ctrl+P)" : "Run a command (Ctrl+K)"}
-                  onClick={() => setPalette(workspace ? "files" : "commands")}
-                >
-                  <Plus size={15} />
-                </button>
-              </div>
-            )}
+            <DocumentPills
+              documents={documents}
+              extensionTabs={extensionTabs}
+              activePath={activePath}
+              activeExtensionKey={activeExtensionKey}
+              showingExtension={showingExtension}
+              terminalPlacement={terminalPlacement}
+              terminalEditorOpen={terminalEditorOpen}
+              iconsEnabled={iconsEnabled}
+              hasWorkspace={Boolean(workspace)}
+              onSelectDocument={(doc) => {
+                setDiffView(null);
+                setTerminalEditorOpen(false);
+                setActiveExtensionKey(null);
+                setActivePath(doc.path);
+              }}
+              onCloseDocument={closeDocument}
+              onSelectExtension={(key) => {
+                setDiffView(null);
+                setTerminalEditorOpen(false);
+                setActiveExtensionKey(key);
+              }}
+              onCloseExtension={closeExtensionTab}
+              onOpenTerminal={() => {
+                setDiffView(null);
+                setActiveExtensionKey(null);
+                setTerminalMounted(true);
+                setTerminalEditorOpen(true);
+              }}
+              onMoveTerminalToPanel={moveTerminalToPanel}
+              onPlus={() => setPalette(workspace ? "files" : "commands")}
+            />
 
             {active && !showingExtension && !terminalEditorOpen && (
               <div className="flex flex-none items-center gap-1.5 px-6 pt-2 pb-1 text-[11.5px] text-ink3">
