@@ -317,8 +317,6 @@ export const SettingsSchema = z.object({
     editor: z.record(z.string(), z.string()).default({}),
   }).nullable().default(null),
   previewRequestLogs: z.boolean().default(false),
-  /** TermTint colours for Velora's own terminal lines, on by default. */
-  terminalColors: z.boolean().default(true),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 

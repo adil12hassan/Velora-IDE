@@ -234,9 +234,6 @@ export function SettingsSheet({
               <Row label="HTML preview refresh" hint="Reload local previews after saving files">
                 <select className="rounded-full border border-line bg-glass-soft px-3 py-2 text-[11px] text-ink" value={settings.previewRefresh} onChange={(event) => set("previewRefresh", event.target.value as Settings["previewRefresh"])} aria-label="HTML preview refresh policy"><option value="onSave">On save</option><option value="never">Never</option></select>
               </Row>
-              <Row label="Terminal colours (TermTint)" hint="Coloured Velora lines in the terminal, on by default. NO_COLOR is respected.">
-                <Switch on={settings.terminalColors} onClick={() => set("terminalColors", !settings.terminalColors)} label="Terminal colours" />
-              </Row>
               <Row label="Preview request log" hint="Show local preview paths and response codes in Output">
                 <Switch on={settings.previewRequestLogs} onClick={() => set("previewRequestLogs", !settings.previewRequestLogs)} label="Preview request log" />
               </Row>

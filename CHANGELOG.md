@@ -41,8 +41,17 @@ development releases as well as the original release history.
 - Licence changed from MIT to Apache License 2.0, with a NOTICE
   file carrying the copyright attribution redistributors must
   preserve. package.json and Cargo.toml now say Apache-2.0.
-  Third-party licences are unchanged: TermTint stays MIT under
-  Hasher Amin, VS Icons artwork stays CC BY-SA 4.0.
+  The VS Icons artwork stays CC BY-SA 4.0.
+
+### Removed
+
+- The TermTint styling core is removed completely: no coloured
+  welcome line, palette, run banner or exit lines, and no Terminal
+  colours preference. Velora's own terminal lines are plain text,
+  and programs keep their standard colours (npm, git, cargo)
+  through the usual TERM/COLORTERM environment, with NO_COLOR
+  respected, like VS Code. An old saved terminalColours setting is
+  ignored harmlessly.
 
 ## [0.3.5] - 24 December 2026
 

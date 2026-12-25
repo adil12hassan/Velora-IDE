@@ -290,33 +290,11 @@ export function terminalCreate(
   cwd: string | null,
   cols: number,
   rows: number,
-  colorsEnabled = true,
-  accentHex: string | null = null,
 ): Promise<TerminalSessionInfo> {
   return call(
     "terminal_create",
-    { args: { cwd, cols, rows, colorsEnabled, accentHex } },
+    { args: { cwd, cols, rows } },
     TerminalSessionSchema,
-  );
-}
-
-/** Style a Velora-owned terminal line in the Rust TermTint core. */
-export function terminalStyleMessage(
-  kind: string,
-  text: string,
-  colorsEnabled = true,
-  accentHex: string | null = null,
-): Promise<string> {
-  return call(
-    "terminal_style_message",
-    {
-      kind,
-      text,
-      timestamp: new Date().toLocaleTimeString(undefined, { hour12: false }),
-      colorsEnabled,
-      accentHex,
-    },
-    z.string(),
   );
 }
 
@@ -341,10 +319,8 @@ export function terminalClose(id: string): Promise<void> {
 export function planRun(
   _root: string,
   path: string,
-  colorsEnabled = true,
-  accentHex: string | null = null,
 ): Promise<RunPlan> {
-  return call("plan_run", { path, colorsEnabled, accentHex }, RunPlanSchema);
+  return call("plan_run", { path }, RunPlanSchema);
 }
 
 export function openInBrowser(_root: string, path: string): Promise<SavedFile> {

@@ -12,8 +12,11 @@ labelled as working in the app until it works.
 - **Terminal drag.** Drag the terminal between the bottom panel and
   the editor area; one header row in the editor, close cross always
   visible on every session.
-- **Apache 2.0 licence** with a NOTICE attribution file. Third-party
-  credits (TermTint MIT, VS Icons CC BY-SA) are unchanged.
+- **Apache 2.0 licence** with a NOTICE attribution file. The VS
+  Icons CC BY-SA credit is unchanged.
+- **Simple terminal.** The TermTint styling core is removed; Velora's
+  own terminal lines are plain text and programs keep their standard
+  colours, like VS Code.
 
 ## Coming next
 

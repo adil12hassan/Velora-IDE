@@ -9,6 +9,5 @@ this NOTICE file and the copyright attribution above, as required
 by the Apache License, Version 2.0. See the LICENSE file.
 
 Third-party components keep their own licences and credits:
-TermTint by Hasher Amin is MIT licensed (see docs/termtint.md),
-and the bundled file and folder icons come from the vscode-icons
+the bundled file and folder icons come from the vscode-icons
 project under CC BY-SA 4.0 (see docs/icon-licences.md).

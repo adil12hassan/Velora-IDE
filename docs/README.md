@@ -44,8 +44,6 @@ never drawn as if it works.
   example.
 - [Icon licences](icon-licences.md) - the VS Icons extension artwork,
   its vscode-icons source, and the CC BY-SA 4.0 credit.
-- [TermTint in Velora](termtint.md) - the Rust port of Hasher Amin's
-  TermTint, what it does here, and its MIT licence.
 - [GitHub sign-in internals](github-sign-in.md) - how device flow works in
   Velora, including the one-time OAuth App setup for the maintainer.
 

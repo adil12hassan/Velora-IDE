@@ -137,7 +137,6 @@ import type {
   SideView,
   Workspace,
 } from "./lib/types";
-import { accentHex } from "./lib/theme";
 import { runSaveParticipants } from "./lib/save-participants";
 import {
   checkSummaryLine,
@@ -2081,7 +2080,7 @@ export default function App() {
     if (doc.dirty && !(await saveDocument(doc, "unformatted"))) return;
     setRunBusy(true);
     try {
-      const plan = await planRun(workspace.path, doc.path, settings.terminalColors, accentHex(settings));
+      const plan = await planRun(workspace.path, doc.path);
       if (plan.kind === "terminal" && plan.command) {
         log("info", `Run: ${plan.label} - ${plan.command}`);
         showTerminalNow();

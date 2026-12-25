@@ -19,10 +19,9 @@ import {
   terminalClose,
   terminalCreate,
   terminalResize,
-  terminalStyleMessage,
   terminalWrite,
 } from "../lib/core";
-import { ACCENT_HEX, accentHex } from "../lib/theme";
+import { ACCENT_HEX } from "../lib/theme";
 import { TERMINAL_DRAG_TYPE } from "./StudioChrome";
 import { codeFontStack, loadSelectedCodeFont, onCodeFontLoaded } from "../lib/fonts";
 import {
@@ -37,7 +36,7 @@ export interface RunRequest {
   command: string;
   label: string;
   cwd: string;
-  /** Styled display line from the Rust core, shown before the
+  /** Plain display line from the Rust core, shown before the
    * command. Written to the terminal, never to the shell. */
   banner: string | null;
 }
@@ -194,19 +193,13 @@ export default function TerminalCard({
         const parsed = TerminalExitSchema.safeParse(event.payload);
         if (!parsed.success) return;
         const instance = instances.current.get(parsed.data.id);
-        const current = settingsRef.current;
-        void terminalStyleMessage(
-          parsed.data.code === null ? "exit-none" : "exit",
-          parsed.data.code === null ? "" : String(parsed.data.code),
-          current.terminalColors,
-          accentHex(current),
-        )
-          .catch(() =>
-            parsed.data.code === null
-              ? "- shell exited -"
-              : `Shell exited with code ${parsed.data.code}.`,
-          )
-          .then((line) => instance?.term.write(`\r\n${line}\r\n`));
+        const line =
+          parsed.data.code === null
+            ? "- shell exited -"
+            : `Shell exited with code ${parsed.data.code}.`;
+        instance?.term.write(`
+${line}
+`);
         setSessions((current) =>
           current.map((session) =>
             session.id === parsed.data.id ? { ...session, exited: true } : session,
@@ -231,14 +224,7 @@ export default function TerminalCard({
   const createSession = useCallback(
     async (kind: "shell" | "run", cwd: string | null): Promise<string | null> => {
       try {
-        const current = settingsRef.current;
-        const info = await terminalCreate(
-          cwd,
-          110,
-          28,
-          current.terminalColors,
-          accentHex(current),
-        );
+        const info = await terminalCreate(cwd, 110, 28);
         if (info.welcome) {
           const queue = pending.current.get(info.id) ?? [];
           queue.push(new TextEncoder().encode(`${info.welcome}\r\n`));
