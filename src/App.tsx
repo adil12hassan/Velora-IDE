@@ -29,6 +29,9 @@ import {
   Moon,
   PanelLeftClose,
   PanelRight,
+  PanelTop,
+  Plus,
+  Trash2,
   Play,
   RefreshCw,
   Save,
@@ -154,11 +157,11 @@ import {
   publishExtensions,
 } from "./lib/extensions";
 import { DocumentPills } from "./components/DocumentPills";
+import { registerTerminalDropZone } from "./lib/terminal-drag";
 import { FileTree } from "./components/FileTree";
 import { VeloraMark, Wordmark } from "./components/Logo";
 import {
   BottomPanel,
-  TERMINAL_DRAG_TYPE,
   CursorCapsule,
   DockButton,
   OutputPane,
@@ -349,6 +352,7 @@ export default function App() {
     host.className = "flex min-h-0 flex-1 flex-col";
     return host;
   });
+  const [editorSheet, setEditorSheet] = useState<HTMLElement | null>(null);
   const [panelTerminalSlot, setPanelTerminalSlot] = useState<HTMLDivElement | null>(null);
   const [editorTerminalSlot, setEditorTerminalSlot] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -1870,6 +1874,12 @@ export default function App() {
     setPanelOpen(false);
   }, []);
 
+  // The editor sheet is where a dragged terminal lands.
+  useEffect(() => {
+    if (!editorSheet) return;
+    return registerTerminalDropZone(editorSheet, "editor", moveTerminalToEditor);
+  }, [editorSheet, moveTerminalToEditor]);
+
   const moveTerminalToPanel = useCallback(() => {
     setTerminalMounted(true);
     setTerminalPlacement("panel");
@@ -3324,19 +3334,8 @@ export default function App() {
 
           {/* The sheet */}
           <section
+            ref={setEditorSheet}
             className="editor-sheet anim-rise flex min-w-0 flex-1 flex-col overflow-hidden"
-            onDragOver={(event) => {
-              if (event.dataTransfer.types.includes(TERMINAL_DRAG_TYPE)) {
-                event.preventDefault();
-                event.dataTransfer.dropEffect = "move";
-              }
-            }}
-            onDrop={(event) => {
-              if (event.dataTransfer.types.includes(TERMINAL_DRAG_TYPE)) {
-                event.preventDefault();
-                moveTerminalToEditor();
-              }
-            }}
             style={{
               animationDelay: "40ms",
               display: showBrowser && browserMaximized ? "none" : undefined,
@@ -3834,6 +3833,46 @@ export default function App() {
               openPanel("terminal");
               moveTerminalToPanel();
             }}
+            terminalControls={
+              terminalPlacement === "panel" ? (
+                <>
+                  <button
+                    type="button"
+                    className="icon-btn !h-7 !w-7"
+                    title="New terminal"
+                    aria-label="New terminal"
+                    onClick={() => {
+                      setTerminalMounted(true);
+                      setNewTerminalNonce((value) => value + 1);
+                    }}
+                  >
+                    <Plus size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn !h-7 !w-7"
+                    title="Move the terminal into the editor area - or drag the Terminal tab there"
+                    aria-label="Move terminal to editor area"
+                    onClick={moveTerminalToEditor}
+                  >
+                    <PanelTop size={13.5} />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn !h-7 !w-7"
+                    title="Close the active terminal session"
+                    aria-label="Close active terminal session"
+                    onClick={() =>
+                      window.dispatchEvent(
+                        new Event("velora:close-active-terminal"),
+                      )
+                    }
+                  >
+                    <Trash2 size={13.5} />
+                  </button>
+                </>
+              ) : undefined
+            }
           />
         )}
 

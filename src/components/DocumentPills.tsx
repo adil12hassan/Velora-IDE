@@ -1,6 +1,7 @@
 import { Blocks, Plus, SquareTerminal, X } from "lucide-react";
 import { FileIcon } from "./FileIcon";
 import { dotColour } from "../lib/files";
+import { beginTerminalDrag } from "../lib/terminal-drag";
 import type { OpenDocument } from "../lib/types";
 
 /**
@@ -175,7 +176,8 @@ export function DocumentPills({
           })}
           {terminalPlacement === "editor" && !terminalEditorOpen && (
             <div
-              className="group flex flex-none items-center gap-2 rounded-full py-1.5 pr-1.5 pl-3.5 transition-all duration-200"
+              onPointerDown={(event) => beginTerminalDrag(event, "editor")}
+              className="group flex flex-none cursor-grab items-center gap-2 rounded-full py-1.5 pr-1.5 pl-3.5 transition-all duration-200 active:cursor-grabbing"
               style={{
                 background: terminalEditorOpen ? "var(--accent-soft)" : "var(--glass-soft)",
                 boxShadow: terminalEditorOpen
@@ -189,7 +191,7 @@ export function DocumentPills({
                   onOpenTerminal();
                 }}
                 className="flex items-center gap-2"
-                title="Terminal in the editor area - sessions keep running"
+                title="Terminal in the editor area - drag down to the bottom panel, sessions keep running"
               >
                 <SquareTerminal size={13} className="flex-none text-accent" />
                 <span
@@ -204,6 +206,7 @@ export function DocumentPills({
               </button>
               <button
                 type="button"
+                data-no-terminal-drag
                 aria-label="Move terminal back to the bottom panel"
                 title="Move back to the bottom panel - sessions keep running"
                 onClick={onMoveTerminalToPanel}

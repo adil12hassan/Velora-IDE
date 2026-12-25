@@ -20,7 +20,8 @@
         "center": true,
         "resizable": true,
         "fullscreen": false,
-        "backgroundColor": "#0c0e18"
+        "backgroundColor": "#0c0e18",
+        "dragDropEnabled": false
       }
     ],
     "security": {

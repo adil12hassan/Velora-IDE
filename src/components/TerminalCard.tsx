@@ -22,7 +22,7 @@ import {
   terminalWrite,
 } from "../lib/core";
 import { ACCENT_HEX } from "../lib/theme";
-import { TERMINAL_DRAG_TYPE } from "./StudioChrome";
+import { beginTerminalDrag } from "../lib/terminal-drag";
 import { codeFontStack, loadSelectedCodeFont, onCodeFontLoaded } from "../lib/fonts";
 import {
   TerminalDataSchema,
@@ -314,6 +314,17 @@ ${line}
     [onLastSessionClosed],
   );
 
+  // The bottom panel header carries the session controls in its one
+  // row; its close button asks here to close the active session.
+  useEffect(() => {
+    const closeActive = () => {
+      if (activeRef.current) closeSession(activeRef.current);
+    };
+    window.addEventListener("velora:close-active-terminal", closeActive);
+    return () =>
+      window.removeEventListener("velora:close-active-terminal", closeActive);
+  }, [closeSession]);
+
   // --- Run requests --------------------------------------------------------
 
   useEffect(() => {
@@ -516,6 +527,7 @@ ${line}
       style={{ display: visible ? undefined : "none" }}
       aria-label="Terminal"
     >
+      {placement === "editor" && (
       <header className="flex flex-none items-center gap-2.5 px-3 pt-1.5 pb-2.5 sm:px-4.5">
         {showStack ? (
           <span className="min-w-0 flex-1 truncate text-[12px] text-ink3">
@@ -532,11 +544,9 @@ ${line}
             return (
               <div
                 key={session.id}
-                draggable
-                onDragStart={(event) => {
-                  event.dataTransfer.setData(TERMINAL_DRAG_TYPE, "terminal");
-                  event.dataTransfer.effectAllowed = "move";
-                }}
+                onPointerDown={(event) =>
+                  beginTerminalDrag(event, placement, session.title)
+                }
                 title="Drag to move the terminal between the panel and the editor area"
                 className="group flex flex-none cursor-grab items-center gap-1.5 rounded-full py-1 pr-1 pl-3 transition-all duration-200 active:cursor-grabbing"
                 style={{
@@ -567,6 +577,7 @@ ${line}
                 </button>
                 <button
                   type="button"
+                  data-no-terminal-drag
                   aria-label={`Close ${session.title}`}
                   title="Close this session"
                   onClick={() => closeSession(session.id)}
@@ -643,12 +654,36 @@ ${line}
           <X size={14} />
         </button>
       </header>
+      )}
+
+      {placement === "panel" && detected && (
+        <button
+          type="button"
+          onClick={() => {
+            onOpenBrowser(detected);
+            setDetected(null);
+          }}
+          className="anim-settle absolute top-2 right-4 z-10 flex items-center gap-2 rounded-full py-1.5 pr-3.5 pl-3 text-[12px] font-[600]"
+          style={{
+            background: "var(--accent-soft)",
+            color: "var(--ink)",
+            boxShadow: "inset 0 0 0 1px var(--line-strong), var(--shadow-lift)",
+          }}
+          title={`Open ${detected} in Velora's browser`}
+        >
+          <Globe size={13} className="text-accent" />
+          <span className="max-w-[160px] truncate">
+            {detected.replace(/^https?:\/\//, "")}
+          </span>
+          <ExternalLink size={11.5} className="text-ink3" />
+        </button>
+      )}
 
       <div
         className={
           placement === "editor"
             ? "mx-4 mb-4 flex min-h-0 flex-1 gap-2.5"
-            : "mx-3 mb-3 flex min-h-0 flex-1 gap-2.5"
+            : "mx-3 mt-2.5 mb-3 flex min-h-0 flex-1 gap-2.5"
         }
       >
       <div
@@ -725,11 +760,9 @@ ${line}
               return (
                 <div
                   key={session.id}
-                  draggable
-                  onDragStart={(event) => {
-                    event.dataTransfer.setData(TERMINAL_DRAG_TYPE, "terminal");
-                    event.dataTransfer.effectAllowed = "move";
-                  }}
+                  onPointerDown={(event) =>
+                    beginTerminalDrag(event, placement, session.title)
+                  }
                   className="group flex flex-none cursor-grab items-center gap-1 rounded-2xl py-1 pr-1 pl-2.5 transition-colors active:cursor-grabbing"
                   style={{
                     background: on ? "var(--accent-soft)" : "transparent",
@@ -760,7 +793,8 @@ ${line}
                   </button>
                   <button
                     type="button"
-                    aria-label={`Close ${session.title}`}
+                    data-no-terminal-drag
+                  aria-label={`Close ${session.title}`}
                     title="Close this session"
                     onClick={() => {
                       const wasActive = session.id === activeId;

@@ -14,12 +14,13 @@ import {
   X,
 } from "lucide-react";
 import { useCursor } from "../lib/documents";
+import {
+  beginTerminalDrag,
+  registerTerminalDropZone,
+} from "../lib/terminal-drag";
 import type { LogEntry, LogKind } from "../lib/types";
 
 export type PanelTab = "problems" | "output" | "terminal";
-
-/** Drag payload for moving the terminal between panel and editor. */
-export const TERMINAL_DRAG_TYPE = "application/x-velora-terminal";
 
 export function CursorCapsule() {
   const cursor = useCursor();
@@ -155,6 +156,7 @@ export function BottomPanel({
   terminal,
   output,
   onDropTerminal,
+  terminalControls,
 }: {
   open: boolean;
   tab: PanelTab;
@@ -168,7 +170,21 @@ export function BottomPanel({
   output: React.ReactNode;
   /** A dragged terminal tab landed here - bring it back to the panel. */
   onDropTerminal?: () => void;
+  /** Session controls shown in this same header row while the
+   *  Terminal tab is active - one row, like VS Code, never a second
+   *  pill row underneath. */
+  terminalControls?: React.ReactNode;
 }) {
+  const panelRef = useRef<HTMLElement>(null);
+  const dropRef = useRef(onDropTerminal);
+  dropRef.current = onDropTerminal;
+  useEffect(() => {
+    const element = panelRef.current;
+    if (!element) return;
+    return registerTerminalDropZone(element, "panel", () =>
+      dropRef.current?.(),
+    );
+  }, []);
   const [height, setHeight] = useState(() => {
     const saved = Number(
       localStorage.getItem("velora.bottomPanelHeight") ??
@@ -212,13 +228,9 @@ export function BottomPanel({
           ? `Problems, ${problemCounts.errors} errors, ${problemCounts.warnings} warnings`
           : label
       }
-      draggable={value === "terminal"}
-      onDragStart={
+      onPointerDown={
         value === "terminal"
-          ? (event) => {
-              event.dataTransfer.setData(TERMINAL_DRAG_TYPE, "terminal");
-              event.dataTransfer.effectAllowed = "move";
-            }
+          ? (event) => beginTerminalDrag(event, "panel")
           : undefined
       }
       title={value === "terminal" ? "Terminal - drag into the editor area" : undefined}
@@ -262,21 +274,10 @@ export function BottomPanel({
 
   return (
     <section
+      ref={panelRef}
       className="glass-card anim-sheet relative flex flex-none flex-col overflow-hidden"
       style={{ height, display: open ? undefined : "none" }}
       aria-label="Bottom panel"
-      onDragOver={(event) => {
-        if (event.dataTransfer.types.includes(TERMINAL_DRAG_TYPE)) {
-          event.preventDefault();
-          event.dataTransfer.dropEffect = "move";
-        }
-      }}
-      onDrop={(event) => {
-        if (event.dataTransfer.types.includes(TERMINAL_DRAG_TYPE)) {
-          event.preventDefault();
-          onDropTerminal?.();
-        }
-      }}
     >
       <div
         role="separator"
@@ -300,9 +301,14 @@ export function BottomPanel({
             </button>
           </>
         )}
+        {tab === "terminal" && terminalControls && (
+          <span className="ml-auto flex flex-none items-center gap-1">
+            {terminalControls}
+          </span>
+        )}
         <button
           type="button"
-          className="icon-btn ml-auto !h-7 !w-7"
+          className={`icon-btn !h-7 !w-7 ${tab === "terminal" && terminalControls ? "" : "ml-auto"}`}
           title="Hide panel (Ctrl+J)"
           aria-label="Hide bottom panel"
           onClick={onClose}
