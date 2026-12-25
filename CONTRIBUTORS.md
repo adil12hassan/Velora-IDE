@@ -10,7 +10,6 @@ this page.
 | | Contributor | Role | Contributions |
 | --- | --- | --- | --- |
 | <img src="https://github.com/adil12hassan.png?size=80" width="48" alt="Syed Adil Hassan" /> | **[Syed Adil Hassan](https://github.com/adil12hassan)** | Founder, ARQYON Tech · Creator and maintainer | The idea, the direction, and every product decision: an original design that refuses to copy VS Code, a Rust core for speed, VS Code-style file creation, the terminal, run-current-file, working Git, previews, and the rule that nothing in Velora is faked. Repository owner, release publisher, and the person who tests it on Windows. |
-| <img src="https://github.com/hasheramin5-cyber.png?size=80" width="48" alt="Hasher Amin" /> | **[Hasher Amin](https://github.com/hasheramin5-cyber)** | Early tester; author of TermTint | Early testing and feedback on Velora and its website while the IDE was still taking shape. Author of [TermTint](https://github.com/hasheramin5-cyber/TermTint), the Python library for coloured and styled terminal output whose core Velora ported to Rust for its own terminal lines, with credit under TermTint's MIT licence. See [docs/termtint.md](docs/termtint.md). |
 
 ## AI assistance
 
@@ -59,4 +58,4 @@ decision. Open an issue or a pull request and we'll fix it.
 
 ---
 
-*Velora is MIT licensed. See [LICENSE](LICENSE).*
+*Velora is licensed under the Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).*

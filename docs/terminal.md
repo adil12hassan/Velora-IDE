@@ -11,8 +11,10 @@ when you want the full height.
 | **Ctrl+Shift+`** | Open a brand-new terminal, every press. |
 | **F5** | Run the current file. |
 
-Multiple terminals run side by side. One terminal shows as a pill in
-the header; with two or more, a stack appears down the right side of
+Multiple terminals run side by side. The bottom panel has one
+header row only - Problems, Output and Terminal, with the new
+terminal, move and close controls in that same row, never a second
+session pill row underneath. With two or more terminals, a stack appears down the right side of
 the terminal - one row per session, the active one highlighted,
 click to switch, the cross on a row closes just that session, and
 the plus at the top of the stack starts another. The stack works the
@@ -28,9 +30,16 @@ Output and Terminal as tabs in the same header line, and a fresh
 shell already running. Opening Problems or Output on its own does
 not start a shell. **Ctrl+Shift+M** opens Problems directly.
 
-**Move to editor** in the terminal header puts the terminal in the editor
-sheet as a Terminal pill, full height, like a file. **Move to panel**
-brings it back. The command palette has the same move. Sessions, running
+Drag the Terminal tab, or a session pill or stack row, into the
+editor area to move the terminal up there, full height, like a file;
+the editor sheet lights up while you drag over it. Drag it back onto
+the bottom panel to return - if the panel is hidden, a drop strip
+appears along the bottom edge. While it is open in the editor there
+is one header row - the session pill with its close cross,
+new-terminal and move buttons - not a Terminal row above a session
+row. **Move to
+editor** and **Move to panel** in the terminal header do the same
+without dragging, and the command palette has the same move. Sessions, running
 processes and scrollback survive both moves - nothing restarts - and the
 placement is remembered across restarts. While the terminal is in the
 editor, the bottom panel keeps its Problems and Output tabs, and its
@@ -45,13 +54,12 @@ so you can see what the HTML preview actually requested.
 The terminal starts in your project folder. It is a real shell, PowerShell
 on Windows, with no command filtering and no fake output.
 
-## Colours (TermTint)
+## Colours
 
-Terminal colours are on by default, using the TermTint styling
-core ported to Rust (see [termtint.md](termtint.md)). New
-terminals show a coloured welcome line and palette, F5 shows a
-styled run banner, and shell exit lines are green or red by exit
-code. Programs you run keep their own colours; Velora never
-rewrites shell input or program output. Turn Velora's colours
-off in Preferences with **Terminal colours (TermTint)**.
-`NO_COLOR` is respected for new terminals.
+The terminal is a simple, standard terminal. Velora's own lines -
+the welcome line, the F5 run banner, shell exit lines - are plain
+text. Programs you run keep their own colours, exactly as in
+VS Code: npm, git and cargo colour their output because Velora
+sets the standard TERM, COLORTERM and CLICOLOR environment, and
+an inherited NO_COLOR is respected. Velora never rewrites shell
+input or program output.

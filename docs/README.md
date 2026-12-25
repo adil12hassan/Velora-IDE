@@ -2,7 +2,7 @@
 
 Velora is a personal, premium desktop code editor by ARQYON Tech, designed
 from scratch rather than borrowed from another editor. These pages describe
-Velora 0.3.5 in development, as it really is. Anything not built yet is labelled *coming*,
+Velora 0.3.6 in development, as it really is. Anything not built yet is labelled *coming*,
 never drawn as if it works.
 
 ![Velora's welcome screen](screenshots/welcome.png)
@@ -44,7 +44,8 @@ never drawn as if it works.
   example.
 - [Icon licences](icon-licences.md) - the VS Icons extension artwork,
   its vscode-icons source, and the CC BY-SA 4.0 credit.
-- [TermTint in Velora](termtint.md) - the Rust port of Hasher Amin's
-  TermTint, what it does here, and its MIT licence.
 - [GitHub sign-in internals](github-sign-in.md) - how device flow works in
   Velora, including the one-time OAuth App setup for the maintainer.
+
+Velora is licensed under the Apache License 2.0; see
+[LICENSE](../LICENSE) and [NOTICE](../NOTICE).

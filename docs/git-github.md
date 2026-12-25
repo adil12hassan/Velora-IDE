@@ -10,17 +10,22 @@ No password is typed into Velora, and there is no client secret in the app.
 Your token lives in the operating system's credential store: Windows
 Credential Manager, macOS Keychain, or Linux Secret Service. It is never
 written to a file, browser storage, `.git/config`, a remote URL, or a log.
-Signing out deletes it.
+Signing out deletes it, together with the cached public profile
+(login, name, avatar) kept beside it so reopening Velora offline still
+shows who is signed in.
 
 If the GitHub CLI is installed and signed in (`gh auth login`), Velora
 recognises that sign-in too, without reading gh's token.
 
 ## What needs sign-in
 
-Commit, push, pull, fetch, merge, rebase, force-push, and changing remotes
-wait for sign-in. Viewing status, diffs, and history, staging files,
-switching branches, and stashing work signed out. Editing, the terminal,
-and previews are never gated.
+Only network actions wait for sign-in: push, pull, fetch, force-push, and
+GitHub features. Everything local works signed out and offline, the way
+git itself does: init, status, diffs, history, staging, committing,
+branch create, switch and delete, merge, rebase, continuing or aborting a
+paused operation, stash, discard, and adding or removing remotes (that
+only edits local config). Editing, the terminal, and previews are never
+gated.
 
 Push, pull, and fetch travel through your system git's own credentials.
 Velora never hands its token to git, where it could leak into a config or

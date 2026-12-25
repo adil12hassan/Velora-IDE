@@ -304,7 +304,7 @@ export function GitPanel({
   const changes = status.entries.filter(
     (entry) => !isConflict(entry) && entry.worktreeStatus !== " ",
   );
-  const canCommit = signedIn && staged.length > 0 && message.trim().length > 0 && !busy;
+  const canCommit = staged.length > 0 && message.trim().length > 0 && !busy;
 
   const commit = async () => {
     if (!canCommit) return;
@@ -658,9 +658,7 @@ export function GitPanel({
           disabled={!canCommit}
           style={!canCommit ? { opacity: 0.45, pointerEvents: "none" } : undefined}
           title={
-            !signedIn
-              ? "Sign in to GitHub before committing"
-              : staged.length === 0
+            staged.length === 0
               ? "Nothing is staged yet"
               : !message.trim()
                 ? "A commit deserves a message"
@@ -737,7 +735,7 @@ export function GitPanel({
               Open each conflicted file, fix it, stage it, then continue. Abort returns everything to how it was before the {status.operation} started.
             </p>
             <div className="mt-2.5 flex gap-2">
-              <button type="button" className="btn-primary flex-1 justify-center !py-2 !text-[12px]" disabled={busy !== null || !signedIn} title={!signedIn ? "Sign in to GitHub before continuing" : undefined}
+              <button type="button" className="btn-primary flex-1 justify-center !py-2 !text-[12px]" disabled={busy !== null}
                 onClick={() => void act("op-continue", () => gitOperation(root, "continue"), { treeToo: true, done: `Continued the ${status.operation}.` })}>
                 Continue
               </button>
@@ -764,11 +762,11 @@ export function GitPanel({
               {status.branches.filter((b) => b !== status.branch).map((b) => <option key={b} value={b}>{b}</option>)}
             </select>
             <div className="mt-2 flex gap-2">
-              <button type="button" className="btn-quiet min-w-0 flex-1 justify-center !px-2 !py-2 !text-[12px]" disabled={busy !== null || !signedIn || !integrateBranch} title={!signedIn ? "Sign in to GitHub before merging" : undefined}
+              <button type="button" className="btn-quiet min-w-0 flex-1 justify-center !px-2 !py-2 !text-[12px]" disabled={busy !== null || !integrateBranch}
                 onClick={() => void act("merge", () => gitMerge(root, integrateBranch), { treeToo: true, done: `Merged ${integrateBranch}.` })}>
                 Merge into {status.branch ?? "HEAD"}
               </button>
-              <button type="button" className="btn-quiet min-w-0 flex-1 justify-center !px-2 !py-2 !text-[12px]" disabled={busy !== null || !signedIn || !integrateBranch} title={!signedIn ? "Sign in to GitHub before rebasing" : undefined}
+              <button type="button" className="btn-quiet min-w-0 flex-1 justify-center !px-2 !py-2 !text-[12px]" disabled={busy !== null || !integrateBranch}
                 onClick={() => onConfirm({
                   title: `Rebase onto ${integrateBranch}?`,
                   body: "Rebase rewrites this branch's commits on top of the other branch. It is the right tool before merging your own work, and the wrong one for a branch other people have pulled.",
@@ -808,7 +806,7 @@ export function GitPanel({
             <div key={remote.name} className="mt-1.5 flex items-center gap-2 text-[11.5px]">
               <span className="font-[620] text-ink">{remote.name}</span>
               <span className="min-w-0 flex-1 truncate text-ink3" title={remote.url}>{remote.url}</span>
-              <button type="button" className="icon-btn flex-none !h-6 !w-6" title={!signedIn ? "Sign in to GitHub before changing remotes" : `Remove remote ${remote.name}`} disabled={busy !== null || !signedIn}
+              <button type="button" className="icon-btn flex-none !h-6 !w-6" title={`Remove remote ${remote.name}`} disabled={busy !== null}
                 onClick={() => onConfirm({
                   title: `Remove remote ${remote.name}?`,
                   body: "This only forgets the address locally. Nothing on the server is touched.",
@@ -828,7 +826,7 @@ export function GitPanel({
             <input aria-label="Remote URL" value={remoteUrl} onChange={(e) => setRemoteUrl(e.target.value)}
               onKeyDown={(e) => e.stopPropagation()} placeholder="https://github.com/you/repo.git"
               className="field min-w-[90px] flex-1 !rounded-full !px-3.5 !py-[6px] !text-[12px]" />
-            <button type="button" className="btn-primary flex-none !px-3.5 !py-[6px] !text-[12px]" disabled={busy !== null || !signedIn || !remoteUrl.trim()} title={!signedIn ? "Sign in to GitHub before changing remotes" : undefined}
+            <button type="button" className="btn-primary flex-none !px-3.5 !py-[6px] !text-[12px]" disabled={busy !== null || !remoteUrl.trim()}
               onClick={() => void act("remote-add", () => gitRemoteAdd(root, remoteName.trim(), remoteUrl.trim()), { done: `Added remote ${remoteName.trim()}.` }).then((ok) => ok && setRemoteUrl(""))}>
               Add
             </button>
@@ -875,7 +873,10 @@ export function GitPanel({
         </div>
 
         <p className="mx-1.5 mt-2 rounded-2xl border border-dashed border-line px-4 py-3 text-[11.5px] leading-relaxed text-ink3">
-          Pull requests and issues are coming, built on this sign-in. Push,
+          Local Git - commit, branch, merge, rebase, stash, remotes -
+          works signed out and offline. Sign-in is only for push, pull,
+          fetch and GitHub features; pull requests and issues are coming,
+          built on it. Push,
           pull and fetch travel through the credentials your own git trusts;
           Velora's token stays in the credential store and is never handed
           to git, where it could leak into a config or a log.
@@ -886,9 +887,9 @@ export function GitPanel({
 }
 
 /**
- * GitHub sign-in, like VS Code's: required before committing or any
- * GitHub action, with the reason stated plainly and the button right
- * here. The code flow means the password never touches Velora.
+ * GitHub sign-in. Local Git works without it, offline included;
+ * sign-in unlocks push, pull, fetch and GitHub features. The code
+ * flow means the password never touches Velora.
  */
 function AuthCard({
   auth,
@@ -919,7 +920,7 @@ function AuthCard({
   if (auth.signedIn && auth.profile) {
     const profile = auth.profile;
     return (
-      <div className="flex items-center gap-3 rounded-3xl border border-line bg-glass-soft px-4 py-3">
+      <div className="flex flex-wrap items-center gap-3 rounded-3xl border border-line bg-glass-soft px-4 py-3">
         {profile.avatarUrl ? (
           <img src={profile.avatarUrl} alt="" className="h-9 w-9 flex-none rounded-full border border-line" />
         ) : (
@@ -938,17 +939,22 @@ function AuthCard({
             Sign out
           </button>
         )}
+        {auth.note ? (
+          <p className="w-full text-[11px] leading-relaxed text-ink3">{auth.note}</p>
+        ) : null}
       </div>
     );
   }
   return (
     <div className="rounded-3xl border border-line bg-glass-soft px-4 py-3.5">
-      <p className="text-[13px] font-[620] text-ink">Sign in to GitHub</p>
+      <p className="text-[13px] font-[620] text-ink">Local Git works offline</p>
       <p className="mt-1 text-[11.5px] leading-relaxed text-ink3">
-        Committing and GitHub actions need sign-in, like VS Code. Velora
-        asks GitHub for repository access and your public profile only;
-        your password never touches the app, and the token lives in your
-        operating system's credential store.
+        Commit, branch, merge, rebase, stash and remotes all work
+        signed out, with no network. Sign in to GitHub only for push,
+        pull, fetch and GitHub features. Velora asks for repository
+        access and your public profile only; your password never
+        touches the app, and the token lives in your operating
+        system's credential store.
       </p>
       {auth.note && !device ? (
         <div className="mt-2.5 rounded-2xl border border-dashed border-line px-3.5 py-2.5 text-[11.5px] leading-relaxed text-ink3">

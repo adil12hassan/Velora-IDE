@@ -103,7 +103,7 @@ if (belowMonacoFloor(monacoPinned)) {
     "check-deps: package-lock.json pins monaco-editor " +
       `${monacoPinned ?? "unknown"}, but Velora needs 0.58.0. ` +
       "The lockfile was downgraded locally. Restore it from the branch, then reinstall:\n" +
-      "  git checkout origin/release/0.3.5 -- package.json package-lock.json vite.config.ts\n" +
+      "  git checkout origin/release/0.3.6 -- package.json package-lock.json vite.config.ts\n" +
       "  npm ci",
   );
   process.exit(1);

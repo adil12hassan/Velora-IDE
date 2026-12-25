@@ -1,6 +1,6 @@
 //! Planning how a file runs, without running it.
 //!
-//! [`plan_run_styled`] answers one question - "what single line, typed into
+//! [`plan_run`] answers one question - "what single line, typed into
 //! Velora's own terminal, runs this file?" - and the interface types
 //! that line where the person can see it, read it, and press Ctrl+C.
 //! Nothing here spawns a hidden process, which is why the output,
@@ -20,7 +20,6 @@
 #[cfg(not(windows))]
 use crate::core::hide_console;
 use crate::core::{SavedFile, find_on_path, resolve_inside};
-use crate::termtint::{self, ColorSupport};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 #[cfg(not(windows))]
@@ -36,9 +35,8 @@ pub struct RunPlan {
     pub label: String,
     /// Why not, when kind is "unsupported".
     pub message: Option<String>,
-    /// A styled line the terminal shows before the command runs,
-    /// produced by the TermTint Rust port. Display only - it is
-    /// never typed into the shell.
+    /// A plain line the terminal shows before the command runs.
+    /// Display only - it is never typed into the shell.
     pub banner: Option<String>,
 }
 
@@ -108,16 +106,16 @@ impl Shell {
     }
 }
 
-fn terminal_styled(
-    command: String,
-    label: String,
-    colors_enabled: bool,
-    accent_hex: Option<&str>,
-) -> RunPlan {
-    // The banner is Velora speaking in its own terminal, styled by
-    // the TermTint Rust port. It is written to the terminal display
-    // by the interface, never sent to the shell as input.
-    let banner = termtint::run_banner(&label, accent_hex, ColorSupport::for_velora(colors_enabled));
+fn terminal_plan(command: String, label: String) -> RunPlan {
+    // The banner is Velora speaking in its own terminal, in plain
+    // text. It is written to the terminal display by the interface,
+    // never sent to the shell as input. Control characters are
+    // stripped so a file name cannot inject terminal controls.
+    let clean: String = label.chars().filter(|ch| !ch.is_control()).collect();
+    let mut banner = format!("- Velora run: {clean} -");
+    if banner.chars().count() > 96 {
+        banner = format!("{}... -", banner.chars().take(91).collect::<String>());
+    }
     RunPlan {
         kind: "terminal".to_string(),
         command: Some(command),
@@ -223,13 +221,11 @@ struct Planner<'a> {
     shell: Shell,
     temp: &'a Path,
     which: &'a dyn Fn(&str) -> Option<PathBuf>,
-    colors_enabled: bool,
-    accent_hex: Option<&'a str>,
 }
 
 impl Planner<'_> {
     fn terminal_plan(&self, command: String, label: String) -> RunPlan {
-        terminal_styled(command, label, self.colors_enabled, self.accent_hex)
+        terminal_plan(command, label)
     }
 
     fn quoted_file(&self) -> String {
@@ -505,12 +501,7 @@ impl Planner<'_> {
     }
 }
 
-pub fn plan_run_styled(
-    root: &str,
-    path: &str,
-    colors_enabled: bool,
-    accent_hex: Option<&str>,
-) -> Result<RunPlan, String> {
+pub fn plan_run(root: &str, path: &str) -> Result<RunPlan, String> {
     let target = resolve_inside(root, path)?;
     if !target.is_file() {
         return Err("That is a folder. Open a file to run it.".to_string());
@@ -535,8 +526,6 @@ pub fn plan_run_styled(
         shell: Shell::current(),
         temp: &temp,
         which: &find_on_path,
-        colors_enabled,
-        accent_hex,
     };
     let extension = file
         .extension()
@@ -716,8 +705,6 @@ mod tests {
                 shell,
                 temp: &temp,
                 which: &which,
-                colors_enabled: true,
-                accent_hex: None,
             };
             let extension = file
                 .extension()
@@ -884,14 +871,14 @@ mod tests {
     }
 
     #[test]
-    fn plan_run_styled_proves_the_file_is_inside_first() {
+    fn plan_run_proves_the_file_is_inside_first() {
         let project = TempProject::new();
         let outside = TempProject::new();
         let secret = outside.write("a.js", b"x");
-        assert!(plan_run_styled(&project.root(), &secret.to_string_lossy(), true, None).is_err());
+        assert!(plan_run(&project.root(), &secret.to_string_lossy()).is_err());
         let inside = project.write("page.html", b"<p>hi");
         assert_eq!(
-            plan_run_styled(&project.root(), &inside.to_string_lossy(), true, None)
+            plan_run(&project.root(), &inside.to_string_lossy())
                 .unwrap()
                 .kind,
             "browser"

@@ -19,10 +19,10 @@ import {
   terminalClose,
   terminalCreate,
   terminalResize,
-  terminalStyleMessage,
   terminalWrite,
 } from "../lib/core";
-import { ACCENT_HEX, accentHex } from "../lib/theme";
+import { ACCENT_HEX } from "../lib/theme";
+import { beginTerminalDrag } from "../lib/terminal-drag";
 import { codeFontStack, loadSelectedCodeFont, onCodeFontLoaded } from "../lib/fonts";
 import {
   TerminalDataSchema,
@@ -36,7 +36,7 @@ export interface RunRequest {
   command: string;
   label: string;
   cwd: string;
-  /** Styled display line from the Rust core, shown before the
+  /** Plain display line from the Rust core, shown before the
    * command. Written to the terminal, never to the shell. */
   banner: string | null;
 }
@@ -193,19 +193,13 @@ export default function TerminalCard({
         const parsed = TerminalExitSchema.safeParse(event.payload);
         if (!parsed.success) return;
         const instance = instances.current.get(parsed.data.id);
-        const current = settingsRef.current;
-        void terminalStyleMessage(
-          parsed.data.code === null ? "exit-none" : "exit",
-          parsed.data.code === null ? "" : String(parsed.data.code),
-          current.terminalColors,
-          accentHex(current),
-        )
-          .catch(() =>
-            parsed.data.code === null
-              ? "- shell exited -"
-              : `Shell exited with code ${parsed.data.code}.`,
-          )
-          .then((line) => instance?.term.write(`\r\n${line}\r\n`));
+        const line =
+          parsed.data.code === null
+            ? "- shell exited -"
+            : `Shell exited with code ${parsed.data.code}.`;
+        instance?.term.write(`
+${line}
+`);
         setSessions((current) =>
           current.map((session) =>
             session.id === parsed.data.id ? { ...session, exited: true } : session,
@@ -230,14 +224,7 @@ export default function TerminalCard({
   const createSession = useCallback(
     async (kind: "shell" | "run", cwd: string | null): Promise<string | null> => {
       try {
-        const current = settingsRef.current;
-        const info = await terminalCreate(
-          cwd,
-          110,
-          28,
-          current.terminalColors,
-          accentHex(current),
-        );
+        const info = await terminalCreate(cwd, 110, 28);
         if (info.welcome) {
           const queue = pending.current.get(info.id) ?? [];
           queue.push(new TextEncoder().encode(`${info.welcome}\r\n`));
@@ -326,6 +313,17 @@ export default function TerminalCard({
     },
     [onLastSessionClosed],
   );
+
+  // The bottom panel header carries the session controls in its one
+  // row; its close button asks here to close the active session.
+  useEffect(() => {
+    const closeActive = () => {
+      if (activeRef.current) closeSession(activeRef.current);
+    };
+    window.addEventListener("velora:close-active-terminal", closeActive);
+    return () =>
+      window.removeEventListener("velora:close-active-terminal", closeActive);
+  }, [closeSession]);
 
   // --- Run requests --------------------------------------------------------
 
@@ -529,6 +527,7 @@ export default function TerminalCard({
       style={{ display: visible ? undefined : "none" }}
       aria-label="Terminal"
     >
+      {placement === "editor" && (
       <header className="flex flex-none items-center gap-2.5 px-3 pt-1.5 pb-2.5 sm:px-4.5">
         {showStack ? (
           <span className="min-w-0 flex-1 truncate text-[12px] text-ink3">
@@ -545,7 +544,11 @@ export default function TerminalCard({
             return (
               <div
                 key={session.id}
-                className="group flex flex-none items-center gap-1.5 rounded-full py-1 pr-1 pl-3 transition-all duration-200"
+                onPointerDown={(event) =>
+                  beginTerminalDrag(event, placement, session.title)
+                }
+                title="Drag to move the terminal between the panel and the editor area"
+                className="group flex flex-none cursor-grab items-center gap-1.5 rounded-full py-1 pr-1 pl-3 transition-all duration-200 active:cursor-grabbing"
                 style={{
                   background: on ? "var(--accent-soft)" : "var(--glass-soft)",
                   boxShadow: on
@@ -574,12 +577,13 @@ export default function TerminalCard({
                 </button>
                 <button
                   type="button"
+                  data-no-terminal-drag
                   aria-label={`Close ${session.title}`}
                   title="Close this session"
                   onClick={() => closeSession(session.id)}
                   className="flex h-5 w-5 flex-none items-center justify-center rounded-full text-ink3 transition-colors hover:bg-glass-hover hover:text-ink"
                 >
-                  <X size={11.5} className={on ? "opacity-70" : "opacity-0 transition-opacity group-hover:opacity-70"} />
+                  <X size={11.5} className="opacity-70" />
                 </button>
               </div>
             );
@@ -650,12 +654,36 @@ export default function TerminalCard({
           <X size={14} />
         </button>
       </header>
+      )}
+
+      {placement === "panel" && detected && (
+        <button
+          type="button"
+          onClick={() => {
+            onOpenBrowser(detected);
+            setDetected(null);
+          }}
+          className="anim-settle absolute top-2 right-4 z-10 flex items-center gap-2 rounded-full py-1.5 pr-3.5 pl-3 text-[12px] font-[600]"
+          style={{
+            background: "var(--accent-soft)",
+            color: "var(--ink)",
+            boxShadow: "inset 0 0 0 1px var(--line-strong), var(--shadow-lift)",
+          }}
+          title={`Open ${detected} in Velora's browser`}
+        >
+          <Globe size={13} className="text-accent" />
+          <span className="max-w-[160px] truncate">
+            {detected.replace(/^https?:\/\//, "")}
+          </span>
+          <ExternalLink size={11.5} className="text-ink3" />
+        </button>
+      )}
 
       <div
         className={
           placement === "editor"
             ? "mx-4 mb-4 flex min-h-0 flex-1 gap-2.5"
-            : "mx-3 mb-3 flex min-h-0 flex-1 gap-2.5"
+            : "mx-3 mt-2.5 mb-3 flex min-h-0 flex-1 gap-2.5"
         }
       >
       <div
@@ -732,7 +760,10 @@ export default function TerminalCard({
               return (
                 <div
                   key={session.id}
-                  className="group flex flex-none items-center gap-1 rounded-2xl py-1 pr-1 pl-2.5 transition-colors"
+                  onPointerDown={(event) =>
+                    beginTerminalDrag(event, placement, session.title)
+                  }
+                  className="group flex flex-none cursor-grab items-center gap-1 rounded-2xl py-1 pr-1 pl-2.5 transition-colors active:cursor-grabbing"
                   style={{
                     background: on ? "var(--accent-soft)" : "transparent",
                     boxShadow: on
@@ -762,7 +793,8 @@ export default function TerminalCard({
                   </button>
                   <button
                     type="button"
-                    aria-label={`Close ${session.title}`}
+                    data-no-terminal-drag
+                  aria-label={`Close ${session.title}`}
                     title="Close this session"
                     onClick={() => {
                       const wasActive = session.id === activeId;

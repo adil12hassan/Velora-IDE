@@ -15,7 +15,6 @@ import {
   CircleAlert,
   CodeXml,
   Columns2,
-  Eraser,
   ExternalLink,
   Eye,
   FilePlus2,
@@ -30,8 +29,10 @@ import {
   Moon,
   PanelLeftClose,
   PanelRight,
-  Play,
+  PanelTop,
   Plus,
+  Trash2,
+  Play,
   RefreshCw,
   Save,
   ScrollText,
@@ -94,7 +95,6 @@ import {
   replaceDocumentContent,
   moveDocumentText,
   setDocumentText,
-  useCursor,
 } from "./lib/documents";
 import {
   baseName,
@@ -140,7 +140,6 @@ import type {
   SideView,
   Workspace,
 } from "./lib/types";
-import { accentHex } from "./lib/theme";
 import { runSaveParticipants } from "./lib/save-participants";
 import {
   checkSummaryLine,
@@ -157,9 +156,18 @@ import {
   fileIconsEnabled,
   publishExtensions,
 } from "./lib/extensions";
-import { FileIcon } from "./components/FileIcon";
+import { DocumentPills } from "./components/DocumentPills";
+import { registerTerminalDropZone } from "./lib/terminal-drag";
 import { FileTree } from "./components/FileTree";
 import { VeloraMark, Wordmark } from "./components/Logo";
+import {
+  BottomPanel,
+  CursorCapsule,
+  DockButton,
+  OutputPane,
+  SheetLoading,
+  type PanelTab,
+} from "./components/StudioChrome";
 import {
   ConfirmSheet,
   NoticePill,
@@ -244,7 +252,6 @@ const LicensePreview = lazy(() =>
 type MarkdownMode = "source" | "split" | "preview";
 
 /** The bottom panel's three tabs, in header order. */
-type PanelTab = "problems" | "output" | "terminal";
 
 /** Legacy scratch backups are cleared once on launch; the note itself is gone. */
 const LEGACY_SCRATCH_ROOT = "velora://scratch";
@@ -345,6 +352,7 @@ export default function App() {
     host.className = "flex min-h-0 flex-1 flex-col";
     return host;
   });
+  const [editorSheet, setEditorSheet] = useState<HTMLElement | null>(null);
   const [panelTerminalSlot, setPanelTerminalSlot] = useState<HTMLDivElement | null>(null);
   const [editorTerminalSlot, setEditorTerminalSlot] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -1866,6 +1874,12 @@ export default function App() {
     setPanelOpen(false);
   }, []);
 
+  // The editor sheet is where a dragged terminal lands.
+  useEffect(() => {
+    if (!editorSheet) return;
+    return registerTerminalDropZone(editorSheet, "editor", moveTerminalToEditor);
+  }, [editorSheet, moveTerminalToEditor]);
+
   const moveTerminalToPanel = useCallback(() => {
     setTerminalMounted(true);
     setTerminalPlacement("panel");
@@ -2076,7 +2090,7 @@ export default function App() {
     if (doc.dirty && !(await saveDocument(doc, "unformatted"))) return;
     setRunBusy(true);
     try {
-      const plan = await planRun(workspace.path, doc.path, settings.terminalColors, accentHex(settings));
+      const plan = await planRun(workspace.path, doc.path);
       if (plan.kind === "terminal" && plan.command) {
         log("info", `Run: ${plan.label} - ${plan.command}`);
         showTerminalNow();
@@ -3320,207 +3334,45 @@ export default function App() {
 
           {/* The sheet */}
           <section
+            ref={setEditorSheet}
             className="editor-sheet anim-rise flex min-w-0 flex-1 flex-col overflow-hidden"
             style={{
               animationDelay: "40ms",
               display: showBrowser && browserMaximized ? "none" : undefined,
             }}
           >
-            {(documents.length > 0 || extensionTabs.length > 0 || terminalPlacement === "editor") && (
-              <div className="flex flex-none items-center gap-2 px-4 pt-3.5">
-                <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-1">
-                  {documents.map((doc) => {
-                    const isActive = !showingExtension && !terminalEditorOpen && doc.path === activePath;
-                    const dirty = doc.dirty;
-                    return (
-                      <div
-                        key={doc.path}
-                        className="group flex flex-none items-center gap-2 rounded-full py-1.5 pr-1.5 pl-3.5 transition-all duration-200"
-                        style={{
-                          background: isActive ? "var(--accent-soft)" : "var(--glass-soft)",
-                          boxShadow: isActive
-                            ? "inset 0 0 0 1px var(--line-strong), var(--shadow-lift)"
-                            : "inset 0 0 0 1px var(--line)",
-                        }}
-                        onAuxClick={(event) => {
-                          if (event.button === 1) closeDocument(doc);
-                        }}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDiffView(null);
-                            setTerminalEditorOpen(false);
-                            setActiveExtensionKey(null);
-                            setActivePath(doc.path);
-                          }}
-                          className="flex items-center gap-2"
-                          title={doc.path}
-                        >
-                          {iconsEnabled ? (
-                            <FileIcon name={doc.name} size={15} />
-                          ) : (
-                            <span
-                              aria-hidden
-                              className="h-[7px] w-[7px] flex-none rounded-full"
-                              style={{ background: dotColour(doc.name) }}
-                            />
-                          )}
-                          <span
-                            className="max-w-[170px] truncate text-[12.5px]"
-                            style={{
-                              color: isActive ? "var(--ink)" : "var(--ink-2)",
-                              fontWeight: isActive ? 620 : 500,
-                            }}
-                          >
-                            {doc.name}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`Close ${doc.name}`}
-                          title={dirty ? "Unsaved changes - close anyway?" : "Close"}
-                          onClick={() => closeDocument(doc)}
-                          className="relative flex h-5 w-5 flex-none items-center justify-center rounded-full text-ink3 transition-colors hover:bg-glass-hover hover:text-ink"
-                        >
-                          {dirty && (
-                            <span
-                              aria-hidden
-                              className="absolute h-[7px] w-[7px] rounded-full transition-opacity group-hover:opacity-0"
-                              style={{ background: "var(--amber)" }}
-                            />
-                          )}
-                          <X
-                            size={12}
-                            className={
-                              dirty
-                                ? "opacity-0 transition-opacity group-hover:opacity-100"
-                                : isActive
-                                  ? "opacity-70"
-                                  : "opacity-0 transition-opacity group-hover:opacity-70"
-                            }
-                          />
-                        </button>
-                      </div>
-                    );
-                  })}
-                  {extensionTabs.map((tab) => {
-                    const isActive = tab.key === activeExtensionKey && !terminalEditorOpen;
-                    return (
-                      <div
-                        key={tab.key}
-                        className="group flex flex-none items-center gap-2 rounded-full py-1.5 pr-1.5 pl-3.5 transition-all duration-200"
-                        style={{
-                          background: isActive ? "var(--accent-soft)" : "var(--glass-soft)",
-                          boxShadow: isActive
-                            ? "inset 0 0 0 1px var(--line-strong), var(--shadow-lift)"
-                            : "inset 0 0 0 1px var(--line)",
-                        }}
-                        onAuxClick={(event) => {
-                          if (event.button === 1) closeExtensionTab(tab.key);
-                        }}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDiffView(null);
-                            setTerminalEditorOpen(false);
-                            setActiveExtensionKey(tab.key);
-                          }}
-                          className="flex items-center gap-2"
-                          title={`${tab.name} extension`}
-                        >
-                          <Blocks size={13} className="flex-none text-accent" />
-                          <span
-                            className="max-w-[170px] truncate text-[12.5px]"
-                            style={{
-                              color: isActive ? "var(--ink)" : "var(--ink-2)",
-                              fontWeight: isActive ? 620 : 500,
-                            }}
-                          >
-                            {tab.name}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`Close ${tab.name} extension page`}
-                          title="Close"
-                          onClick={() => closeExtensionTab(tab.key)}
-                          className="relative flex h-5 w-5 flex-none items-center justify-center rounded-full text-ink3 transition-colors hover:bg-glass-hover hover:text-ink"
-                        >
-                          <X
-                            size={12}
-                            className={
-                              isActive
-                                ? "opacity-70"
-                                : "opacity-0 transition-opacity group-hover:opacity-70"
-                            }
-                          />
-                        </button>
-                      </div>
-                    );
-                  })}
-                  {terminalPlacement === "editor" && (
-                    <div
-                      className="group flex flex-none items-center gap-2 rounded-full py-1.5 pr-1.5 pl-3.5 transition-all duration-200"
-                      style={{
-                        background: terminalEditorOpen ? "var(--accent-soft)" : "var(--glass-soft)",
-                        boxShadow: terminalEditorOpen
-                          ? "inset 0 0 0 1px var(--line-strong), var(--shadow-lift)"
-                          : "inset 0 0 0 1px var(--line)",
-                      }}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDiffView(null);
-                          setActiveExtensionKey(null);
-                          setTerminalMounted(true);
-                          setTerminalEditorOpen(true);
-                        }}
-                        className="flex items-center gap-2"
-                        title="Terminal in the editor area - sessions keep running"
-                      >
-                        <SquareTerminal size={13} className="flex-none text-accent" />
-                        <span
-                          className="text-[12.5px]"
-                          style={{
-                            color: terminalEditorOpen ? "var(--ink)" : "var(--ink-2)",
-                            fontWeight: terminalEditorOpen ? 620 : 500,
-                          }}
-                        >
-                          Terminal
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Move terminal back to the bottom panel"
-                        title="Move back to the bottom panel - sessions keep running"
-                        onClick={() => moveTerminalToPanel()}
-                        className="relative flex h-5 w-5 flex-none items-center justify-center rounded-full text-ink3 transition-colors hover:bg-glass-hover hover:text-ink"
-                      >
-                        <X
-                          size={12}
-                          className={
-                            terminalEditorOpen
-                              ? "opacity-70"
-                              : "opacity-0 transition-opacity group-hover:opacity-70"
-                          }
-                        />
-                      </button>
-                    </div>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  className="icon-btn flex-none border border-line bg-glass-soft"
-                  title={workspace ? "Open a file (Ctrl+P)" : "Run a command (Ctrl+K)"}
-                  onClick={() => setPalette(workspace ? "files" : "commands")}
-                >
-                  <Plus size={15} />
-                </button>
-              </div>
-            )}
+            <DocumentPills
+              documents={documents}
+              extensionTabs={extensionTabs}
+              activePath={activePath}
+              activeExtensionKey={activeExtensionKey}
+              showingExtension={showingExtension}
+              terminalPlacement={terminalPlacement}
+              terminalEditorOpen={terminalEditorOpen}
+              iconsEnabled={iconsEnabled}
+              hasWorkspace={Boolean(workspace)}
+              onSelectDocument={(doc) => {
+                setDiffView(null);
+                setTerminalEditorOpen(false);
+                setActiveExtensionKey(null);
+                setActivePath(doc.path);
+              }}
+              onCloseDocument={closeDocument}
+              onSelectExtension={(key) => {
+                setDiffView(null);
+                setTerminalEditorOpen(false);
+                setActiveExtensionKey(key);
+              }}
+              onCloseExtension={closeExtensionTab}
+              onOpenTerminal={() => {
+                setDiffView(null);
+                setActiveExtensionKey(null);
+                setTerminalMounted(true);
+                setTerminalEditorOpen(true);
+              }}
+              onMoveTerminalToPanel={moveTerminalToPanel}
+              onPlus={() => setPalette(workspace ? "files" : "commands")}
+            />
 
             {active && !showingExtension && !terminalEditorOpen && (
               <div className="flex flex-none items-center gap-1.5 px-6 pt-2 pb-1 text-[11.5px] text-ink3">
@@ -3977,6 +3829,50 @@ export default function App() {
               )
             }
             output={<OutputPane logs={logs} />}
+            onDropTerminal={() => {
+              openPanel("terminal");
+              moveTerminalToPanel();
+            }}
+            terminalControls={
+              terminalPlacement === "panel" ? (
+                <>
+                  <button
+                    type="button"
+                    className="icon-btn !h-7 !w-7"
+                    title="New terminal"
+                    aria-label="New terminal"
+                    onClick={() => {
+                      setTerminalMounted(true);
+                      setNewTerminalNonce((value) => value + 1);
+                    }}
+                  >
+                    <Plus size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn !h-7 !w-7"
+                    title="Move the terminal into the editor area - or drag the Terminal tab there"
+                    aria-label="Move terminal to editor area"
+                    onClick={moveTerminalToEditor}
+                  >
+                    <PanelTop size={13.5} />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn !h-7 !w-7"
+                    title="Close the active terminal session"
+                    aria-label="Close active terminal session"
+                    onClick={() =>
+                      window.dispatchEvent(
+                        new Event("velora:close-active-terminal"),
+                      )
+                    }
+                  >
+                    <Trash2 size={13.5} />
+                  </button>
+                </>
+              ) : undefined
+            }
           />
         )}
 
@@ -4138,7 +4034,7 @@ export default function App() {
               </>
             ) : (
               <span className="text-ink3">
-                Velora {core?.version ?? "0.3.5"} · ARQYON Tech
+                Velora {core?.version ?? "0.3.6"} · ARQYON Tech
               </span>
             )}
           </div>
@@ -4219,275 +4115,3 @@ export default function App() {
  * The cursor's own capsule. It subscribes to the cursor store alone, so
  * moving through code re-renders eleven characters, not the studio.
  */
-function CursorCapsule() {
-  const cursor = useCursor();
-  return (
-    <span>
-      Line {cursor.line}, Column {cursor.column}
-    </span>
-  );
-}
-
-function SheetLoading({ label }: { label: string }) {
-  return (
-    <p className="flex h-full items-center justify-center gap-2 text-[12.5px] text-ink3">
-      <LoaderCircle size={15} className="animate-spin text-accent" />
-      {label}
-    </p>
-  );
-}
-
-function DockButton({
-  label,
-  on,
-  disabled,
-  badge,
-  onClick,
-  children,
-}: {
-  label: string;
-  on: boolean;
-  disabled?: boolean;
-  badge?: number;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      title={label}
-      aria-label={label}
-      aria-pressed={on}
-      disabled={disabled}
-      onClick={onClick}
-      className="group relative flex h-10 w-10 items-center justify-center rounded-full transition-all duration-200 enabled:hover:-translate-y-[3px] disabled:opacity-30"
-      style={{
-        background: on ? "var(--accent-soft)" : "transparent",
-        color: on ? "var(--accent)" : "var(--ink-2)",
-        boxShadow: on ? "inset 0 0 0 1px var(--line)" : "none",
-      }}
-    >
-      {children}
-      {/* The little light under a running app, borrowed from macOS. */}
-      <span
-        aria-hidden
-        className="absolute -bottom-[3px] h-[4px] w-[4px] rounded-full transition-opacity duration-200"
-        style={{ background: "var(--accent)", opacity: on ? 1 : 0 }}
-      />
-      {badge !== undefined && badge > 0 && (
-        <span
-          className="absolute -top-0.5 -right-0.5 flex h-[16px] min-w-[16px] items-center justify-center rounded-full px-1 text-[9.5px] font-bold"
-          style={{ background: "var(--accent-deep)", color: "#fff" }}
-        >
-          {badge > 99 ? "99+" : badge}
-        </span>
-      )}
-      <span className="glass-island pointer-events-none absolute -top-9 left-1/2 -translate-x-1/2 rounded-full px-2.5 py-1 text-[10.5px] font-[580] whitespace-nowrap text-ink opacity-0 transition-all duration-150 group-hover:-top-10 group-hover:opacity-100">
-        {label}
-      </span>
-    </button>
-  );
-}
-
-/**
- * Real output: what Velora has actually done this session, with times -
- * including git's own words when a push or a commit had something to say.
- * The terminal is its own card now, and this stays the honest log.
- */
-function OutputPane({ logs }: { logs: LogEntry[] }) {
-  const scrollRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const node = scrollRef.current;
-    if (node) node.scrollTop = node.scrollHeight;
-  }, [logs]);
-
-  const colours: Record<LogKind, string> = {
-    info: "var(--ink-3)",
-    success: "var(--jade)",
-    warn: "var(--amber)",
-    error: "var(--rose)",
-  };
-
-  return (
-    <div ref={scrollRef} className="soft-scroll min-h-0 flex-1 overflow-y-auto px-5 py-3">
-      {logs.length === 0 ? (
-        <p className="py-6 text-center text-[12px] text-ink3">
-          Quiet so far. Opening, saving and searching will leave a line here.
-        </p>
-      ) : (
-        logs.map((entry) => (
-          <p key={entry.id} className="flex gap-3 py-[3px] font-mono text-[11.5px] leading-relaxed">
-            <span className="flex-none text-ink3 tabular-nums">
-              {entry.at.toLocaleTimeString(undefined, { hour12: false })}
-            </span>
-            <span
-              aria-hidden
-              className="mt-[6px] h-[6px] w-[6px] flex-none rounded-full"
-              style={{ background: colours[entry.kind] }}
-            />
-            <span className="text-ink2 break-words whitespace-pre-wrap select-text">{entry.message}</span>
-          </p>
-        ))
-      )}
-    </div>
-  );
-}
-
-/**
- * The bottom panel: Problems, Output and Terminal as tabs on one
- * header line in one sheet, Ctrl+J to toggle, drag the top edge to
- * resize. The terminal stays mounted while hidden, so sessions and
- * scrollback survive; output is the honest session log; problems are
- * real Monaco markers from the open files, with the error and
- * warning counts on the tab itself.
- */
-function BottomPanel({
-  open,
-  tab,
-  onTab,
-  onClose,
-  outputCount,
-  onClearOutput,
-  problemCounts,
-  problems,
-  terminal,
-  output,
-}: {
-  open: boolean;
-  tab: PanelTab;
-  onTab: (tab: PanelTab) => void;
-  onClose: () => void;
-  outputCount: number;
-  onClearOutput: () => void;
-  problemCounts: { errors: number; warnings: number };
-  problems: React.ReactNode;
-  terminal: React.ReactNode;
-  output: React.ReactNode;
-}) {
-  const [height, setHeight] = useState(() => {
-    const saved = Number(
-      localStorage.getItem("velora.bottomPanelHeight") ??
-        localStorage.getItem("velora.terminalHeight"),
-    );
-    return saved >= 150 && saved <= 900 ? saved : 300;
-  });
-
-  const startDrag = (event: React.PointerEvent) => {
-    event.preventDefault();
-    const startY = event.clientY;
-    const startHeight = height;
-    const clamp = (value: number) =>
-      Math.max(150, Math.min(window.innerHeight * 0.75, value));
-    const move = (pointer: PointerEvent) =>
-      setHeight(clamp(startHeight + (startY - pointer.clientY)));
-    const up = (pointer: PointerEvent) => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      localStorage.setItem(
-        "velora.bottomPanelHeight",
-        String(Math.round(clamp(startHeight + (startY - pointer.clientY)))),
-      );
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-  };
-
-  const tabButton = (
-    value: PanelTab,
-    label: string,
-    icon: React.ReactNode,
-    badge?: React.ReactNode,
-  ) => (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={tab === value}
-      aria-label={
-        value === "problems"
-          ? `Problems, ${problemCounts.errors} errors, ${problemCounts.warnings} warnings`
-          : label
-      }
-      onClick={() => onTab(value)}
-      className="flex flex-none items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] whitespace-nowrap transition-colors sm:px-3.5"
-      style={{
-        background: tab === value ? "var(--accent-soft)" : "transparent",
-        color: tab === value ? "var(--ink)" : "var(--ink-2)",
-        fontWeight: tab === value ? 620 : 500,
-        boxShadow: tab === value ? "inset 0 0 0 1px var(--line-strong)" : undefined,
-      }}
-    >
-      {icon}
-      {label}
-      {badge}
-    </button>
-  );
-
-  // The counts ride on the Problems tab: a rose pill for errors, an
-  // amber one for warnings, each only when it has something to say.
-  const countPill = (count: number, colour: string) =>
-    count > 0 ? (
-      <span
-        className="flex h-[17px] min-w-[17px] items-center justify-center rounded-full px-1 text-[10px] font-bold tabular-nums"
-        style={{
-          background: "var(--glass-soft)",
-          color: colour,
-          boxShadow: "inset 0 0 0 1px var(--line-strong)",
-        }}
-      >
-        {count > 99 ? "99+" : count}
-      </span>
-    ) : null;
-  const problemsBadge =
-    problemCounts.errors + problemCounts.warnings > 0 ? (
-      <span className="flex items-center gap-1">
-        {countPill(problemCounts.errors, "var(--rose)")}
-        {countPill(problemCounts.warnings, "var(--amber)")}
-      </span>
-    ) : undefined;
-
-  return (
-    <section
-      className="glass-card anim-sheet relative flex flex-none flex-col overflow-hidden"
-      style={{ height, display: open ? undefined : "none" }}
-      aria-label="Bottom panel"
-    >
-      <div
-        role="separator"
-        aria-label="Resize bottom panel"
-        onPointerDown={startDrag}
-        className="group absolute inset-x-0 top-0 z-10 flex h-[14px] cursor-ns-resize items-start justify-center"
-      >
-        <span className="mt-[5px] h-[4px] w-11 rounded-full bg-line-strong transition-colors group-hover:bg-accent" />
-      </div>
-      <header className="flex flex-none items-center gap-1 px-3 pt-3.5 pb-1.5 sm:gap-1.5 sm:px-4.5" role="tablist" aria-label="Bottom panel tabs">
-        {tabButton("problems", "Problems", <CircleAlert size={13.5} className="text-accent" />, problemsBadge)}
-        {tabButton("output", "Output", <ScrollText size={13.5} className="text-accent" />)}
-        {tabButton("terminal", "Terminal", <SquareTerminal size={13.5} className="text-accent" />)}
-        {tab === "output" && (
-          <>
-            <span className="ml-2 hidden text-[11px] whitespace-nowrap text-ink3 md:inline">
-              {outputCount} event{outputCount === 1 ? "" : "s"} this session
-            </span>
-            <button type="button" className="icon-btn !h-7 !w-7" title="Clear output" onClick={onClearOutput}>
-              <Eraser size={13.5} />
-            </button>
-          </>
-        )}
-        <button
-          type="button"
-          className="icon-btn ml-auto !h-7 !w-7"
-          title="Hide panel (Ctrl+J)"
-          aria-label="Hide bottom panel"
-          onClick={onClose}
-        >
-          <X size={14} />
-        </button>
-      </header>
-      <div className="flex min-h-0 flex-1 flex-col" style={{ display: tab === "terminal" ? undefined : "none" }}>
-        {terminal}
-      </div>
-      {tab === "problems" && problems}
-      {tab === "output" && output}
-    </section>
-  );
-}

@@ -7,6 +7,58 @@ All notable changes to Velora are recorded here. The format follows
 Velora's first public release was v0.0.1. This changelog records the later
 development releases as well as the original release history.
 
+## [0.3.6] - 25 December 2026
+
+### Changed
+
+- Local Git works signed out and offline. Commit, branch create,
+  switch and delete, merge, rebase, continue or abort a paused
+  operation, stash, discard, and adding or removing remotes no
+  longer wait for GitHub sign-in, in the panel or in the Rust core.
+  Sign-in is only for push, pull, fetch, force-push, and GitHub
+  features. The signed-out card says so plainly.
+- A saved GitHub sign-in survives an offline reopen. The public
+  profile is cached in the credential store beside the token, so
+  when GitHub cannot be reached to confirm the token, Velora shows
+  who is signed in with a plain note instead of looking logged
+  out. The token and profile are deleted together, only on sign-out
+  or when GitHub itself rejects the token.
+- App.tsx split, step 1: studio chrome (dock buttons, cursor
+  capsule, Output log, bottom panel) moved to
+  src/components/StudioChrome.tsx unchanged. App.tsx goes from
+  4,493 to 4,226 lines; behaviour identical.
+- Terminal, VS Code style, one header row everywhere: the bottom
+  panel header holds Problems, Output and Terminal with the new
+  terminal, move and close controls in that same row - no second
+  session pill row underneath - and in the editor the terminal has
+  one header row, the session pill with its close cross always
+  visible. Drag the Terminal tab, a session pill or a stack row
+  between the panel and the editor area, with a drop highlight and
+  a bottom drop strip when the panel is hidden; the move buttons
+  stay as a fallback. Dragging is pointer-based and Tauri native
+  drag-drop is off, because it intercepted HTML5 drag in WebView2
+  and the drag never started on Windows. Every session close cross
+  is always visible, single terminal or stack. Sessions and
+  scrollback survive every move.
+- App.tsx split, step 2: the document pill row moved to
+  src/components/DocumentPills.tsx unchanged. App.tsx goes from
+  4,226 to 4,079 lines; behaviour identical. Further shrinking
+  toward 2,000 lines continues in later rounds, safely.
+- Licence changed from MIT to Apache License 2.0, with a NOTICE
+  file carrying the copyright attribution redistributors must
+  preserve. package.json and Cargo.toml now say Apache-2.0.
+  The VS Icons artwork stays CC BY-SA 4.0.
+
+### Removed
+
+- The TermTint styling core is removed completely: no coloured
+  welcome line, palette, run banner or exit lines, and no Terminal
+  colours preference. Velora's own terminal lines are plain text,
+  and programs keep their standard colours (npm, git, cargo)
+  through the usual TERM/COLORTERM environment, with NO_COLOR
+  respected, like VS Code. An old saved terminalColours setting is
+  ignored harmlessly.
+
 ## [0.3.5] - 24 December 2026
 
 ### Changed

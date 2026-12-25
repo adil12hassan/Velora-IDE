@@ -18,7 +18,6 @@
 
 #[cfg(windows)]
 use crate::core::find_on_path;
-use crate::termtint::{self, ColorSupport};
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -40,7 +39,7 @@ pub struct TerminalInfo {
     /// "PowerShell", "pwsh", "bash", "zsh"…
     pub shell: String,
     pub cwd: String,
-    /// TermTint welcome line, display only, never shell input.
+    /// Plain welcome line, display only, never shell input.
     pub welcome: String,
 }
 
@@ -50,8 +49,6 @@ pub struct TerminalOptions<'a> {
     pub cwd: Option<&'a str>,
     pub cols: u32,
     pub rows: u32,
-    pub colors_enabled: bool,
-    pub accent_hex: Option<&'a str>,
 }
 
 pub enum TerminalEvent {
@@ -178,13 +175,7 @@ impl Terminals {
         sink: EventSink,
         shell: &ShellChoice,
     ) -> Result<TerminalInfo, String> {
-        let TerminalOptions {
-            cwd,
-            cols,
-            rows,
-            colors_enabled,
-            accent_hex,
-        } = options;
+        let TerminalOptions { cwd, cols, rows } = options;
         let (program, args, name) = (&shell.program, &shell.args, &shell.name);
         let directory = starting_directory(cwd)?;
         {
@@ -207,19 +198,12 @@ impl Terminals {
         // check - git, cargo, npm - colour and page accordingly.
         command.env("TERM", "xterm-256color");
         command.env("TERM_PROGRAM", "Velora");
-        // Colours are on by default so git, cargo, npm and Python
-        // programs using TermTint can colour their own output.
-        // NO_COLOR in the inherited environment is respected, and
-        // the Preferences toggle sets it for new sessions.
-        if colors_enabled && std::env::var_os("NO_COLOR").is_none() {
+        // Standard colour environment, like VS Code: programs such
+        // as npm, git and cargo colour their own output. An
+        // inherited NO_COLOR is respected and left alone.
+        if std::env::var_os("NO_COLOR").is_none() {
             command.env("COLORTERM", "truecolor");
             command.env("CLICOLOR", "1");
-            command.env_remove("NO_COLOR");
-        } else {
-            command.env("NO_COLOR", "1");
-            command.env("CLICOLOR", "0");
-            command.env_remove("COLORTERM");
-            command.env_remove("FORCE_COLOR");
         }
 
         let mut child = pair
@@ -305,11 +289,7 @@ impl Terminals {
             id,
             shell: name.to_string(),
             cwd: directory.to_string_lossy().into_owned(),
-            welcome: termtint::welcome_line(
-                name,
-                accent_hex,
-                ColorSupport::for_velora(colors_enabled),
-            ),
+            welcome: format!("Velora terminal - {name}"),
         })
     }
 
@@ -426,8 +406,6 @@ mod tests {
                         cwd: Some("/velora/definitely/not/here"),
                         cols: 80,
                         rows: 24,
-                        colors_enabled: true,
-                        accent_hex: None,
                     },
                     sink,
                 )
@@ -451,8 +429,6 @@ mod tests {
                     cwd: None,
                     cols: 80,
                     rows: 24,
-                    colors_enabled: true,
-                    accent_hex: None,
                 },
                 sink,
                 &ShellChoice {
@@ -514,8 +490,6 @@ mod tests {
                     cwd: None,
                     cols: 80,
                     rows: 24,
-                    colors_enabled: true,
-                    accent_hex: None,
                 },
                 sink,
                 &ShellChoice {
