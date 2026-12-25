@@ -27,6 +27,22 @@ development releases as well as the original release history.
   capsule, Output log, bottom panel) moved to
   src/components/StudioChrome.tsx unchanged. App.tsx goes from
   4,493 to 4,226 lines; behaviour identical.
+- Terminal, VS Code style: drag the Terminal tab or a session pill
+  between the bottom panel and the editor area, with the move buttons
+  kept as a fallback. In the editor the terminal has one header row -
+  the session pill with its close cross always visible - instead of a
+  Terminal row above a session row. Every session close cross is
+  always visible, single terminal or stack. Sessions and scrollback
+  survive every move.
+- App.tsx split, step 2: the document pill row moved to
+  src/components/DocumentPills.tsx unchanged. App.tsx goes from
+  4,226 to 4,079 lines; behaviour identical. Further shrinking
+  toward 2,000 lines continues in later rounds, safely.
+- Licence changed from MIT to Apache License 2.0, with a NOTICE
+  file carrying the copyright attribution redistributors must
+  preserve. package.json and Cargo.toml now say Apache-2.0.
+  Third-party licences are unchanged: TermTint stays MIT under
+  Hasher Amin, VS Icons artwork stays CC BY-SA 4.0.
 
 ## [0.3.5] - 24 December 2026
 

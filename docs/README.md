@@ -48,3 +48,6 @@ never drawn as if it works.
   TermTint, what it does here, and its MIT licence.
 - [GitHub sign-in internals](github-sign-in.md) - how device flow works in
   Velora, including the one-time OAuth App setup for the maintainer.
+
+Velora is licensed under the Apache License 2.0; see
+[LICENSE](../LICENSE) and [NOTICE](../NOTICE).

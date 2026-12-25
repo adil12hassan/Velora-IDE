@@ -11,8 +11,8 @@ when you want the full height.
 | **Ctrl+Shift+`** | Open a brand-new terminal, every press. |
 | **F5** | Run the current file. |
 
-Multiple terminals run side by side. One terminal shows as a pill in
-the header; with two or more, a stack appears down the right side of
+Multiple terminals run side by side. One terminal shows as a single
+pill in one header row, its close cross always visible on the side; with two or more, a stack appears down the right side of
 the terminal - one row per session, the active one highlighted,
 click to switch, the cross on a row closes just that session, and
 the plus at the top of the stack starts another. The stack works the
@@ -28,9 +28,13 @@ Output and Terminal as tabs in the same header line, and a fresh
 shell already running. Opening Problems or Output on its own does
 not start a shell. **Ctrl+Shift+M** opens Problems directly.
 
-**Move to editor** in the terminal header puts the terminal in the editor
-sheet as a Terminal pill, full height, like a file. **Move to panel**
-brings it back. The command palette has the same move. Sessions, running
+Drag the Terminal tab, or a session pill, into the editor area to move
+the terminal up there, full height, like a file; drag it back onto the
+bottom panel to return. While it is open in the editor there is one
+header row - the session pill with its close cross, new-terminal and
+move buttons - not a Terminal row above a session row. **Move to
+editor** and **Move to panel** in the terminal header do the same
+without dragging, and the command palette has the same move. Sessions, running
 processes and scrollback survive both moves - nothing restarts - and the
 placement is remembered across restarts. While the terminal is in the
 editor, the bottom panel keeps its Problems and Output tabs, and its
