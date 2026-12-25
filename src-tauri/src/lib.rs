@@ -515,13 +515,8 @@ async fn git_discard(path: String, project: State<'_, ProjectRoot>) -> Result<Gi
 }
 
 #[tauri::command]
-async fn git_commit(
-    message: String,
-    auth: State<'_, std::sync::Arc<Auth>>,
-    project: State<'_, ProjectRoot>,
-) -> Result<GitOutput, String> {
+async fn git_commit(message: String, project: State<'_, ProjectRoot>) -> Result<GitOutput, String> {
     let root = project.root()?;
-    auth.require_signed_in("commit")?;
     git::git_commit(&root, &message)
 }
 
@@ -601,35 +596,21 @@ async fn git_branch_delete(
     git::git_branch_delete(&root, &name, force)
 }
 #[tauri::command]
-async fn git_merge(
-    branch: String,
-    auth: State<'_, std::sync::Arc<Auth>>,
-    project: State<'_, ProjectRoot>,
-) -> Result<GitOutput, String> {
+async fn git_merge(branch: String, project: State<'_, ProjectRoot>) -> Result<GitOutput, String> {
     let root = project.root()?;
-    auth.require_signed_in("merge")?;
     git::git_merge(&root, &branch)
 }
 #[tauri::command]
-async fn git_rebase(
-    branch: String,
-    auth: State<'_, std::sync::Arc<Auth>>,
-    project: State<'_, ProjectRoot>,
-) -> Result<GitOutput, String> {
+async fn git_rebase(branch: String, project: State<'_, ProjectRoot>) -> Result<GitOutput, String> {
     let root = project.root()?;
-    auth.require_signed_in("rebase")?;
     git::git_rebase(&root, &branch)
 }
 #[tauri::command]
 async fn git_operation(
     action: String,
-    auth: State<'_, std::sync::Arc<Auth>>,
     project: State<'_, ProjectRoot>,
 ) -> Result<GitOutput, String> {
     let root = project.root()?;
-    if action == "continue" {
-        auth.require_signed_in("continue this operation")?;
-    }
     git::git_operation(&root, &action)
 }
 #[tauri::command]
@@ -653,21 +634,17 @@ async fn git_log(
 async fn git_remote_add(
     name: String,
     url: String,
-    auth: State<'_, std::sync::Arc<Auth>>,
     project: State<'_, ProjectRoot>,
 ) -> Result<GitOutput, String> {
     let root = project.root()?;
-    auth.require_signed_in("change remotes")?;
     git::git_remote_add(&root, &name, &url)
 }
 #[tauri::command]
 async fn git_remote_remove(
     name: String,
-    auth: State<'_, std::sync::Arc<Auth>>,
     project: State<'_, ProjectRoot>,
 ) -> Result<GitOutput, String> {
     let root = project.root()?;
-    auth.require_signed_in("change remotes")?;
     git::git_remote_remove(&root, &name)
 }
 #[tauri::command]

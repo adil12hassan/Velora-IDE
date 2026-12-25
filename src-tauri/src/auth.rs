@@ -19,6 +19,13 @@
 //! doesn't. Sign-in gates the actions and powers the GitHub features;
 //! transport stays git's business, and the panel says so plainly.
 //!
+//! The public profile (login, name, avatar) is cached in a second
+//! credential-store entry next to the token. It is not a secret; it
+//! exists so reopening Velora offline still shows who is signed in
+//! instead of demanding a fresh sign-in whenever GitHub cannot be
+//! reached to confirm the token. Only a 401 from GitHub, or signing
+//! out, deletes token and profile together.
+//!
 //! If the GitHub CLI (`gh`) is installed and already signed in,
 //! Velora recognises that sign-in too. It asks `gh` who is signed in
 //! and never reads or copies gh's token.
@@ -48,9 +55,10 @@ pub const GITHUB_CLIENT_ID: &str = "Ov23liN4BSoir4z7zcqr";
 const SCOPES: &str = "repo read:user";
 const KEYRING_SERVICE: &str = "com.arqyon.velora";
 const KEYRING_USER: &str = "github-token";
+const KEYRING_PROFILE_USER: &str = "github-profile";
 const USER_AGENT: &str = "Velora-IDE";
 
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct GithubProfile {
     pub login: String,
@@ -157,6 +165,29 @@ impl TokenStore for KeyringStore {
                 "Velora could not remove the saved GitHub sign-in: {error}"
             )),
         }
+    }
+}
+
+/// The cached public profile, stored beside the token. Reading it
+/// never proves the token still works - it only says who signed in
+/// last time, which is exactly what an offline reopen needs.
+fn cached_profile() -> Option<GithubProfile> {
+    let entry = keyring::Entry::new(KEYRING_SERVICE, KEYRING_PROFILE_USER).ok()?;
+    let raw = entry.get_password().ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+fn save_cached_profile(profile: &GithubProfile) {
+    if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, KEYRING_PROFILE_USER)
+        && let Ok(raw) = serde_json::to_string(profile)
+    {
+        let _ = entry.set_password(&raw);
+    }
+}
+
+fn delete_cached_profile() {
+    if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, KEYRING_PROFILE_USER) {
+        let _ = entry.delete_credential();
     }
 }
 
@@ -419,17 +450,26 @@ impl Auth {
             Ok(Some(token)) => match fetch_profile(&token) {
                 Ok(profile) => {
                     self.set_note(None);
+                    save_cached_profile(&profile);
                     self.cache(profile.clone(), "velora");
                     return Some((profile, "velora".to_string()));
                 }
                 Err(ProfileError::Rejected) => {
                     let _ = KeyringStore.delete();
+                    delete_cached_profile();
                     self.set_note(Some(ProfileError::Rejected.message()));
                 }
                 Err(ProfileError::Transient(message)) => {
                     self.set_note(Some(format!(
-                        "Your saved GitHub sign-in is still here, but Velora could not confirm it just now: {message} Try again when the connection is back - no need to sign in again."
+                        "Signed in from your saved sign-in. Velora could not confirm it with GitHub just now: {message} Local Git works offline either way."
                     )));
+                    // The token is still here; only confirmation
+                    // failed. Show the saved profile as signed in
+                    // rather than pretending nobody is.
+                    if let Some(profile) = cached_profile() {
+                        self.cache(profile.clone(), "velora");
+                        return Some((profile, "velora".to_string()));
+                    }
                 }
             },
             Ok(None) => {}
@@ -458,9 +498,10 @@ impl Auth {
         }
     }
 
-    /// The gate. Commit and every GitHub action call this first, in
-    /// Rust as well as in the interface, so the rule holds even if a
-    /// button is reached some other way.
+    /// The gate, for network actions only: push, pull, fetch and
+    /// GitHub features. Local Git - commit, branch, merge, rebase,
+    /// stash, remotes - never calls this; it works signed out and
+    /// offline, the way git itself does.
     pub fn require_signed_in(&self, action: &str) -> Result<(), String> {
         if self.resolve().is_some() {
             return Ok(());
@@ -558,6 +599,7 @@ impl Auth {
             PollOutcome::Authorized(token) => {
                 let profile = fetch_profile(&token).map_err(|error| error.message())?;
                 KeyringStore.set(&token)?;
+                save_cached_profile(&profile);
                 self.cache(profile.clone(), "velora");
                 if let Ok(mut pending) = self.pending.lock() {
                     *pending = None;
@@ -590,6 +632,7 @@ impl Auth {
     /// one is left alone and the returned state still shows it.
     pub fn sign_out(&self) -> Result<AuthState, String> {
         KeyringStore.delete()?;
+        delete_cached_profile();
         self.clear_cache();
         self.set_note(None);
         self.device_cancel();
@@ -733,14 +776,28 @@ mod tests {
     }
 
     #[test]
+    fn cached_profile_round_trips_through_json() {
+        let profile = GithubProfile {
+            login: "adil12hassan".to_string(),
+            name: Some("Adil".to_string()),
+            avatar_url: None,
+            email: None,
+            noreply_email: "42+adil12hassan@users.noreply.github.com".to_string(),
+        };
+        let raw = serde_json::to_string(&profile).unwrap();
+        let back: GithubProfile = serde_json::from_str(&raw).unwrap();
+        assert_eq!(back, profile);
+    }
+
+    #[test]
     fn gate_refuses_when_nobody_is_signed_in() {
         // No cache, and this test machine has no Velora token or gh
         // sign-in to find. If it ever does, resolve() would succeed
         // and this assertion is the thing to revisit.
         let auth = Auth::default();
         if auth.resolve().is_none() {
-            let message = auth.require_signed_in("commit").unwrap_err();
-            assert!(message.contains("Sign in to GitHub before you commit"));
+            let message = auth.require_signed_in("push").unwrap_err();
+            assert!(message.contains("Sign in to GitHub before you push"));
         }
     }
 }
