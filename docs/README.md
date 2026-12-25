@@ -2,7 +2,7 @@
 
 Velora is a personal, premium desktop code editor by ARQYON Tech, designed
 from scratch rather than borrowed from another editor. These pages describe
-Velora 0.3.5 in development, as it really is. Anything not built yet is labelled *coming*,
+Velora 0.3.6 in development, as it really is. Anything not built yet is labelled *coming*,
 never drawn as if it works.
 
 ![Velora's welcome screen](screenshots/welcome.png)
