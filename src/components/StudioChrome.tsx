@@ -18,6 +18,9 @@ import type { LogEntry, LogKind } from "../lib/types";
 
 export type PanelTab = "problems" | "output" | "terminal";
 
+/** Drag payload for moving the terminal between panel and editor. */
+export const TERMINAL_DRAG_TYPE = "application/x-velora-terminal";
+
 export function CursorCapsule() {
   const cursor = useCursor();
   return (
@@ -151,6 +154,7 @@ export function BottomPanel({
   problems,
   terminal,
   output,
+  onDropTerminal,
 }: {
   open: boolean;
   tab: PanelTab;
@@ -162,6 +166,8 @@ export function BottomPanel({
   problems: React.ReactNode;
   terminal: React.ReactNode;
   output: React.ReactNode;
+  /** A dragged terminal tab landed here - bring it back to the panel. */
+  onDropTerminal?: () => void;
 }) {
   const [height, setHeight] = useState(() => {
     const saved = Number(
@@ -206,6 +212,16 @@ export function BottomPanel({
           ? `Problems, ${problemCounts.errors} errors, ${problemCounts.warnings} warnings`
           : label
       }
+      draggable={value === "terminal"}
+      onDragStart={
+        value === "terminal"
+          ? (event) => {
+              event.dataTransfer.setData(TERMINAL_DRAG_TYPE, "terminal");
+              event.dataTransfer.effectAllowed = "move";
+            }
+          : undefined
+      }
+      title={value === "terminal" ? "Terminal - drag into the editor area" : undefined}
       onClick={() => onTab(value)}
       className="flex flex-none items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] whitespace-nowrap transition-colors sm:px-3.5"
       style={{
@@ -249,6 +265,18 @@ export function BottomPanel({
       className="glass-card anim-sheet relative flex flex-none flex-col overflow-hidden"
       style={{ height, display: open ? undefined : "none" }}
       aria-label="Bottom panel"
+      onDragOver={(event) => {
+        if (event.dataTransfer.types.includes(TERMINAL_DRAG_TYPE)) {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+        }
+      }}
+      onDrop={(event) => {
+        if (event.dataTransfer.types.includes(TERMINAL_DRAG_TYPE)) {
+          event.preventDefault();
+          onDropTerminal?.();
+        }
+      }}
     >
       <div
         role="separator"

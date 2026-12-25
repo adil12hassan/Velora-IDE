@@ -23,6 +23,7 @@ import {
   terminalWrite,
 } from "../lib/core";
 import { ACCENT_HEX, accentHex } from "../lib/theme";
+import { TERMINAL_DRAG_TYPE } from "./StudioChrome";
 import { codeFontStack, loadSelectedCodeFont, onCodeFontLoaded } from "../lib/fonts";
 import {
   TerminalDataSchema,
@@ -545,7 +546,13 @@ export default function TerminalCard({
             return (
               <div
                 key={session.id}
-                className="group flex flex-none items-center gap-1.5 rounded-full py-1 pr-1 pl-3 transition-all duration-200"
+                draggable
+                onDragStart={(event) => {
+                  event.dataTransfer.setData(TERMINAL_DRAG_TYPE, "terminal");
+                  event.dataTransfer.effectAllowed = "move";
+                }}
+                title="Drag to move the terminal between the panel and the editor area"
+                className="group flex flex-none cursor-grab items-center gap-1.5 rounded-full py-1 pr-1 pl-3 transition-all duration-200 active:cursor-grabbing"
                 style={{
                   background: on ? "var(--accent-soft)" : "var(--glass-soft)",
                   boxShadow: on
@@ -579,7 +586,7 @@ export default function TerminalCard({
                   onClick={() => closeSession(session.id)}
                   className="flex h-5 w-5 flex-none items-center justify-center rounded-full text-ink3 transition-colors hover:bg-glass-hover hover:text-ink"
                 >
-                  <X size={11.5} className={on ? "opacity-70" : "opacity-0 transition-opacity group-hover:opacity-70"} />
+                  <X size={11.5} className="opacity-70" />
                 </button>
               </div>
             );
@@ -732,7 +739,12 @@ export default function TerminalCard({
               return (
                 <div
                   key={session.id}
-                  className="group flex flex-none items-center gap-1 rounded-2xl py-1 pr-1 pl-2.5 transition-colors"
+                  draggable
+                  onDragStart={(event) => {
+                    event.dataTransfer.setData(TERMINAL_DRAG_TYPE, "terminal");
+                    event.dataTransfer.effectAllowed = "move";
+                  }}
+                  className="group flex flex-none cursor-grab items-center gap-1 rounded-2xl py-1 pr-1 pl-2.5 transition-colors active:cursor-grabbing"
                   style={{
                     background: on ? "var(--accent-soft)" : "transparent",
                     boxShadow: on

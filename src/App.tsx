@@ -160,6 +160,7 @@ import { FileTree } from "./components/FileTree";
 import { VeloraMark, Wordmark } from "./components/Logo";
 import {
   BottomPanel,
+  TERMINAL_DRAG_TYPE,
   CursorCapsule,
   DockButton,
   OutputPane,
@@ -3326,6 +3327,18 @@ export default function App() {
           {/* The sheet */}
           <section
             className="editor-sheet anim-rise flex min-w-0 flex-1 flex-col overflow-hidden"
+            onDragOver={(event) => {
+              if (event.dataTransfer.types.includes(TERMINAL_DRAG_TYPE)) {
+                event.preventDefault();
+                event.dataTransfer.dropEffect = "move";
+              }
+            }}
+            onDrop={(event) => {
+              if (event.dataTransfer.types.includes(TERMINAL_DRAG_TYPE)) {
+                event.preventDefault();
+                moveTerminalToEditor();
+              }
+            }}
             style={{
               animationDelay: "40ms",
               display: showBrowser && browserMaximized ? "none" : undefined,
@@ -3465,7 +3478,7 @@ export default function App() {
                       </div>
                     );
                   })}
-                  {terminalPlacement === "editor" && (
+                  {terminalPlacement === "editor" && !terminalEditorOpen && (
                     <div
                       className="group flex flex-none items-center gap-2 rounded-full py-1.5 pr-1.5 pl-3.5 transition-all duration-200"
                       style={{
@@ -3982,6 +3995,10 @@ export default function App() {
               )
             }
             output={<OutputPane logs={logs} />}
+            onDropTerminal={() => {
+              openPanel("terminal");
+              moveTerminalToPanel();
+            }}
           />
         )}
 
