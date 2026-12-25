@@ -11,8 +11,10 @@ when you want the full height.
 | **Ctrl+Shift+`** | Open a brand-new terminal, every press. |
 | **F5** | Run the current file. |
 
-Multiple terminals run side by side. One terminal shows as a single
-pill in one header row, its close cross always visible on the side; with two or more, a stack appears down the right side of
+Multiple terminals run side by side. The bottom panel has one
+header row only - Problems, Output and Terminal, with the new
+terminal, move and close controls in that same row, never a second
+session pill row underneath. With two or more terminals, a stack appears down the right side of
 the terminal - one row per session, the active one highlighted,
 click to switch, the cross on a row closes just that session, and
 the plus at the top of the stack starts another. The stack works the
@@ -28,11 +30,14 @@ Output and Terminal as tabs in the same header line, and a fresh
 shell already running. Opening Problems or Output on its own does
 not start a shell. **Ctrl+Shift+M** opens Problems directly.
 
-Drag the Terminal tab, or a session pill, into the editor area to move
-the terminal up there, full height, like a file; drag it back onto the
-bottom panel to return. While it is open in the editor there is one
-header row - the session pill with its close cross, new-terminal and
-move buttons - not a Terminal row above a session row. **Move to
+Drag the Terminal tab, or a session pill or stack row, into the
+editor area to move the terminal up there, full height, like a file;
+the editor sheet lights up while you drag over it. Drag it back onto
+the bottom panel to return - if the panel is hidden, a drop strip
+appears along the bottom edge. While it is open in the editor there
+is one header row - the session pill with its close cross,
+new-terminal and move buttons - not a Terminal row above a session
+row. **Move to
 editor** and **Move to panel** in the terminal header do the same
 without dragging, and the command palette has the same move. Sessions, running
 processes and scrollback survive both moves - nothing restarts - and the

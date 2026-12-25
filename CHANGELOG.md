@@ -27,13 +27,19 @@ development releases as well as the original release history.
   capsule, Output log, bottom panel) moved to
   src/components/StudioChrome.tsx unchanged. App.tsx goes from
   4,493 to 4,226 lines; behaviour identical.
-- Terminal, VS Code style: drag the Terminal tab or a session pill
-  between the bottom panel and the editor area, with the move buttons
-  kept as a fallback. In the editor the terminal has one header row -
-  the session pill with its close cross always visible - instead of a
-  Terminal row above a session row. Every session close cross is
-  always visible, single terminal or stack. Sessions and scrollback
-  survive every move.
+- Terminal, VS Code style, one header row everywhere: the bottom
+  panel header holds Problems, Output and Terminal with the new
+  terminal, move and close controls in that same row - no second
+  session pill row underneath - and in the editor the terminal has
+  one header row, the session pill with its close cross always
+  visible. Drag the Terminal tab, a session pill or a stack row
+  between the panel and the editor area, with a drop highlight and
+  a bottom drop strip when the panel is hidden; the move buttons
+  stay as a fallback. Dragging is pointer-based and Tauri native
+  drag-drop is off, because it intercepted HTML5 drag in WebView2
+  and the drag never started on Windows. Every session close cross
+  is always visible, single terminal or stack. Sessions and
+  scrollback survive every move.
 - App.tsx split, step 2: the document pill row moved to
   src/components/DocumentPills.tsx unchanged. App.tsx goes from
   4,226 to 4,079 lines; behaviour identical. Further shrinking
