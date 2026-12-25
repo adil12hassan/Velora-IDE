@@ -59,4 +59,4 @@ decision. Open an issue or a pull request and we'll fix it.
 
 ---
 
-*Velora is MIT licensed. See [LICENSE](LICENSE).*
+*Velora is licensed under the Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).*

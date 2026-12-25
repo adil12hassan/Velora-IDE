@@ -4,7 +4,7 @@
   "version": "0.3.6",
   "description": "Velora - a personal, premium code editor with a Rust core, by ARQYON Tech",
   "author": "Syed Adil Hassan (ARQYON Tech)",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "type": "module",
   "engines": {
     "node": ">=22.12"

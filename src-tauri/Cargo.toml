@@ -4,7 +4,7 @@ version = "0.3.6"
 description = "Velora - a personal, premium code editor with a Rust core, by ARQYON Tech"
 authors = ["Syed Adil Hassan"]
 edition = "2024"
-license = "MIT"
+license = "Apache-2.0"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 

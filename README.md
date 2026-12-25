@@ -358,7 +358,9 @@ troubleshooting, and the honest roadmap.
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE). Taking part in the project means
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Redistributions must preserve the copyright and NOTICE attribution.
+Taking part in the project means
 following the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 <div align="center">
