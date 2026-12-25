@@ -3,6 +3,13 @@
 What Velora does not do yet, said plainly. Nothing on this page is
 labelled as working in the app until it works.
 
+## Done in 0.3.6
+
+- **Offline local Git.** Commit, branch, merge, rebase, stash, discard
+  and remotes work signed out with no network; sign-in is only for
+  push, pull, fetch and GitHub features. A saved sign-in also survives
+  an offline reopen instead of looking logged out.
+
 ## Coming next
 
 - **Code extensions.** Declarative extensions exist today: themes,

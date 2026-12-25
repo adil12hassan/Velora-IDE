@@ -9,6 +9,25 @@ development releases as well as the original release history.
 
 ## [Unreleased] - 0.3.6 in development
 
+### Changed
+
+- Local Git works signed out and offline. Commit, branch create,
+  switch and delete, merge, rebase, continue or abort a paused
+  operation, stash, discard, and adding or removing remotes no
+  longer wait for GitHub sign-in, in the panel or in the Rust core.
+  Sign-in is only for push, pull, fetch, force-push, and GitHub
+  features. The signed-out card says so plainly.
+- A saved GitHub sign-in survives an offline reopen. The public
+  profile is cached in the credential store beside the token, so
+  when GitHub cannot be reached to confirm the token, Velora shows
+  who is signed in with a plain note instead of looking logged
+  out. The token and profile are deleted together, only on sign-out
+  or when GitHub itself rejects the token.
+- App.tsx split, step 1: studio chrome (dock buttons, cursor
+  capsule, Output log, bottom panel) moved to
+  src/components/StudioChrome.tsx unchanged. App.tsx goes from
+  4,493 to 4,226 lines; behaviour identical.
+
 ## [0.3.5] - 24 December 2026
 
 ### Changed

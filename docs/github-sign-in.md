@@ -6,19 +6,21 @@ Velora signs in to GitHub the way VS Code does, using GitHub's OAuth
 approve, and GitHub hands Velora a token. Your password never touches
 Velora, and there is no client secret in the app.
 
-Sign-in is required before committing or any GitHub action (push,
-pull, fetch, merge, rebase, force-push, changing remotes). Viewing
-status, diffs and history, and staging files, work signed-out.
-Editing, the terminal and previews are never gated.
+Sign-in is required only for network actions: push, pull, fetch,
+force-push, and GitHub features. Local Git - committing, branching,
+merging, rebasing, stashing, discarding, managing remotes, viewing
+status, diffs and history - works signed out and offline. Editing,
+the terminal and previews are never gated.
 
 The token lives in the operating system's credential store (Windows
 Credential Manager, macOS Keychain, Linux Secret Service). It is
 never written to a file, `.git/config`, a remote URL or a log, and
 signing out deletes it. Reopening Velora keeps the sign-in: the
 saved token is removed only if GitHub itself rejects it, never
-because the network was not ready or GitHub was briefly unreachable
-- in that case the Git panel says the sign-in could not be
-confirmed yet and offers Try again. Push/pull/fetch still travel through the
+because the network was not ready or GitHub was briefly unreachable.
+The public profile is cached beside the token, so an offline reopen
+still shows who is signed in, with a plain note that GitHub could
+not confirm it just now. Push/pull/fetch still travel through the
 system git's own credentials - Velora does not hand its token to git,
 where it could leak into a config or a log.
 
