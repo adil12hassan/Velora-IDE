@@ -84,12 +84,63 @@ export function moveDocumentText(from: string, to: string): void {
   const entry = texts.get(from);
   if (!entry) return;
   texts.delete(from);
+  countsCache.delete(from);
   texts.set(to, entry);
   emit();
 }
 
 export function forgetDocument(path: string): void {
+  countsCache.delete(path);
   if (texts.delete(path)) emit();
+}
+
+export interface DocumentCounts {
+  lines: number;
+  words: number;
+}
+
+const countsCache = new Map<string, { version: number; counts: DocumentCounts }>();
+
+/**
+ * Lines and words for the status capsule, counted in one pass and
+ * cached by document version, so cursor moves never recount and a
+ * keystroke costs one scan of the buffer, nothing more. Lines follow
+ * the editor: a trailing newline starts a new line. A word is a run
+ * of non-whitespace, the way word processors count.
+ */
+export function documentCounts(path: string): DocumentCounts {
+  const entry = texts.get(path);
+  if (!entry) return { lines: 0, words: 0 };
+  const cached = countsCache.get(path);
+  if (cached && cached.version === entry.version) return cached.counts;
+  const text = entry.content;
+  let lines = 1;
+  let words = 0;
+  let inWord = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code === 10) lines += 1;
+    const space =
+      code === 32 || code === 9 || code === 10 || code === 13 ||
+      code === 11 || code === 12 || code === 160;
+    if (space) inWord = false;
+    else if (!inWord) {
+      inWord = true;
+      words += 1;
+    }
+  }
+  const counts = { lines: text.length === 0 ? 0 : lines, words };
+  countsCache.set(path, { version: entry.version, counts });
+  return counts;
+}
+
+const EMPTY_COUNTS: DocumentCounts = { lines: 0, words: 0 };
+
+/** Re-renders the caller when this one document's counts change. */
+export function useDocumentCounts(path: string | null): DocumentCounts {
+  return useSyncExternalStore(subscribeDocuments, () =>
+    path ? documentCounts(path) : EMPTY_COUNTS,
+  );
 }
 
 /** Re-renders the caller when this one document's text changes. */

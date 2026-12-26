@@ -13,7 +13,7 @@ import {
   SquareTerminal,
   X,
 } from "lucide-react";
-import { useCursor } from "../lib/documents";
+import { useCursor, useDocumentCounts } from "../lib/documents";
 import {
   beginTerminalDrag,
   registerTerminalDropZone,
@@ -27,6 +27,23 @@ export function CursorCapsule() {
   return (
     <span>
       Line {cursor.line}, Column {cursor.column}
+    </span>
+  );
+}
+
+/**
+ * Words and lines for the active document, beside the cursor capsule.
+ * Subscribes to the document store alone, so typing re-renders this
+ * span and nothing else in the studio.
+ */
+export function DocumentCountsCapsule({ path }: { path: string }) {
+  const counts = useDocumentCounts(path);
+  return (
+    <span
+      className="hidden whitespace-nowrap lg:inline"
+      title={`${counts.words.toLocaleString()} words, ${counts.lines.toLocaleString()} lines`}
+    >
+      {counts.words.toLocaleString()} words · {counts.lines.toLocaleString()} lines
     </span>
   );
 }

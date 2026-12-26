@@ -163,6 +163,7 @@ import { VeloraMark, Wordmark } from "./components/Logo";
 import {
   BottomPanel,
   CursorCapsule,
+  DocumentCountsCapsule,
   DockButton,
   OutputPane,
   SheetLoading,
@@ -4027,6 +4028,12 @@ export default function App() {
             {active ? (
               <>
                 <CursorCapsule />
+                {active.kind !== "image" && (
+                  <>
+                    <span className="hidden h-3.5 w-px bg-line lg:block" aria-hidden />
+                    <DocumentCountsCapsule path={active.path} />
+                  </>
+                )}
                 <span className="h-3.5 w-px bg-line" aria-hidden />
                 <button
                   type="button"
