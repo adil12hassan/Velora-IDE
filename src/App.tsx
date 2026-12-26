@@ -1690,6 +1690,30 @@ export default function App() {
     });
   }, []);
 
+  /**
+   * Ctrl+W and the palette's Close editor: one path for whatever is
+   * actually showing in the editor - a diff, the terminal living in
+   * the editor area, an extension page, or the active document.
+   * Documents go through closeDocument, so unsaved work always asks
+   * first (Save and close / Discard / Cancel) and is never lost
+   * quietly. The terminal itself is only hidden, never killed.
+   */
+  const closeActiveEditor = useCallback(() => {
+    if (diffView) setDiffView(null);
+    else if (terminalPlacement === "editor" && terminalEditorOpen)
+      setTerminalEditorOpen(false);
+    else if (activeExtensionKey) closeExtensionTab(activeExtensionKey);
+    else if (active) closeDocument(active);
+  }, [
+    diffView,
+    terminalPlacement,
+    terminalEditorOpen,
+    activeExtensionKey,
+    active,
+    closeExtensionTab,
+    closeDocument,
+  ]);
+
   // --- Files that change shape -----------------------------------------
   // The tree decides where and asks in place; these do the disk work and
   // keep every open document honest about what just happened to it.
@@ -2349,13 +2373,7 @@ export default function App() {
     else if (key === "g" && !event.shiftKey) take(() => goToLine());
     else if (key === "m" && event.shiftKey) take(() => toggleProblems());
     else if (key === ",") take(() => setShowSettings(true));
-    else if (key === "w")
-      take(() => {
-        if (terminalPlacement === "editor" && terminalEditorOpen)
-          setTerminalEditorOpen(false);
-        else if (activeExtensionKey) closeExtensionTab(activeExtensionKey);
-        else if (active) closeDocument(active);
-      });
+    else if (key === "w" && !event.shiftKey) take(() => closeActiveEditor());
     else if (key === "o") take(() => void openFolder());
   };
 
@@ -2596,18 +2614,26 @@ export default function App() {
     },
     {
       id: "close",
-      label: showingExtension
-        ? "Close extension page"
-        : active
-          ? `Close ${active.name}`
-          : "Close document",
+      label: diffView
+        ? "Close editor: diff"
+        : terminalPlacement === "editor" && terminalEditorOpen
+          ? "Close editor: terminal"
+          : showingExtension
+            ? "Close editor: extension page"
+            : active
+              ? `Close editor: ${active.name}`
+              : "Close editor",
+      hint: active?.dirty
+        ? "Unsaved changes - Velora will ask before closing"
+        : "Closes whatever is showing in the editor",
       keys: ["Ctrl", "W"],
       icon: <X size={15} />,
-      disabled: !active && !showingExtension,
-      run: () => {
-        if (activeExtensionKey) closeExtensionTab(activeExtensionKey);
-        else if (active) closeDocument(active);
-      },
+      disabled:
+        !active &&
+        !showingExtension &&
+        !diffView &&
+        !(terminalPlacement === "editor" && terminalEditorOpen),
+      run: () => closeActiveEditor(),
     },
     {
       id: "project-card",
