@@ -6,8 +6,18 @@ typefaces shipped inside Velora. Nothing is fetched from a CDN.
 ## Files and tabs
 
 Open files from the tree, with **Ctrl+P** by name, or from search results.
-Open files appear as document pills. **Ctrl+W** closes the current file;
-middle-clicking a pill closes it too. New files and folders are created
+Open files appear as document pills. **Ctrl+W** closes whatever the
+editor is showing - the current file, a diff, an extension page, or the
+terminal when it lives in the editor area (hidden, never killed); the
+command palette's Close editor does the same. A file with unsaved
+changes always asks first: Save and close, Discard, or Cancel.
+Middle-clicking a pill closes it too. Inside the terminal Ctrl+W
+deletes a word instead, because the shell owns the keyboard there.
+
+The status capsule at the bottom right shows the cursor line and
+column, the active document's word and line counts, problem counts,
+and the language. The counts update as you type and hide on narrow
+windows. New files and folders are created
 beside whatever is selected in the tree, and nested paths work.
 
 ## Find and replace

@@ -9,7 +9,7 @@ On macOS, read Ctrl as Cmd where the app uses the platform modifier.
 | Ctrl+Shift+P | Command palette |
 | Ctrl+O | Open a project folder |
 | Ctrl+S | Save |
-| Ctrl+W | Close current file |
+| Ctrl+W | Close editor (file, diff, extension page, or editor terminal; unsaved files ask first) |
 | Ctrl+B | Collapse or show the sidebar |
 | Ctrl+F | Find in this file |
 | Ctrl+H | Find and replace in this file |
@@ -29,6 +29,7 @@ On macOS, read Ctrl as Cmd where the app uses the platform modifier.
 | Esc | Close palette or panel |
 
 Inside the command palette, arrow keys move, Enter opens, Tab switches
-between Commands and Files, and Esc closes. Format selection lives in
-the palette too. Inside the terminal the shell owns the keyboard, so
-these editor shortcuts do not fire there.
+between Commands and Files, and Esc closes. Format selection and Close
+editor live in the palette too. Inside the terminal the shell owns the
+keyboard, so these editor shortcuts do not fire there - Ctrl+W deletes
+a word in the shell, it does not close your file.

@@ -9,6 +9,26 @@ development releases as well as the original release history.
 
 ## [Unreleased] - 0.3.7
 
+### Added
+
+- The status capsule now shows the active document's word and line
+  counts beside the cursor position, updating live as you type. The
+  counts hide on narrow windows so the capsule never crowds the dock,
+  and images do not pretend to have words.
+
+### Changed
+
+- Ctrl+W and the palette's Close editor now share one path: they close
+  whatever the editor is showing - a diff, the terminal living in the
+  editor area (hidden, never killed), an extension page, or the active
+  document. Unsaved documents still ask first, with Save and close,
+  Discard, or Cancel; work is never lost quietly. Inside the terminal
+  Ctrl+W still deletes a word, because the shell owns the keyboard
+  there, and Ctrl+Shift+W no longer closes anything by accident.
+- App.tsx split, step 3: the studio footer (core capsule, dock, status
+  capsule) moved to src/components/StudioFooter.tsx unchanged. App.tsx
+  goes from 4,150 to 4,035 lines; behaviour identical.
+
 ## [0.3.6] - 25 December 2026
 
 ### Changed

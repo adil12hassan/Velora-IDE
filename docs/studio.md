@@ -11,7 +11,7 @@ of square tabs, and no thin status bar.
 | The sheet | Code sits on a sheet over the canvas. The editor background matches it exactly, so there is no seam where editing begins. |
 | Document pills | Open files are pills, not tabs. A file icon identifies the file (a coloured dot when VS Icons is off), an amber dot means unsaved, middle-click closes. |
 | Context card | Appears on the right when it has something to say: real facts about the open file and an outline you can jump through. |
-| Dock | Panels and preferences, centred at the bottom, with a light under whatever is open. Quiet capsules on either side carry core status and cursor position. |
+| Dock | Panels and preferences, centred at the bottom, with a light under whatever is open. Quiet capsules on either side carry core status, cursor position, and the active document's word and line counts. |
 | Bottom panel | Problems, Output and Terminal as tabs on one header line in one sheet. **Ctrl+J** shows and hides it, **Ctrl+Shift+M** opens Problems. See [Terminal and output](terminal.md). |
 
 ## The file tree

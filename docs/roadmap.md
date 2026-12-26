@@ -3,6 +3,19 @@
 What Velora does not do yet, said plainly. Nothing on this page is
 labelled as working in the app until it works.
 
+## In 0.3.7 so far
+
+- **Ctrl+W completed.** One close path for file, diff, extension page
+  and editor terminal, unsaved work always asking first, and the
+  palette's Close editor matching the shortcut exactly.
+- **Status counts.** Words and lines for the active document beside
+  the cursor position in the status capsule.
+- **App.tsx split, step 3.** The studio footer is its own component.
+
+Still coming in 0.3.7: a real browser inside Velora, for web search
+and dev-server preview without leaving the IDE, in its own isolated
+webview with no access to your files or GitHub token.
+
 ## Done in 0.3.6
 
 - **Offline local Git.** Commit, branch, merge, rebase, stash, discard
@@ -50,10 +63,10 @@ developed on its own branch; nothing here is promised by a date.
 - **0.3.6 - Speed and stability.** Offline local Git, sign-in that
   survives reopen, terminal drag between panel and editor, App.tsx
   split, Apache 2.0 licence.
-- **0.3.7 - Editor completeness.** Ctrl+W, status line, split
-  editing, file watching.
+- **0.3.7 - Editor completeness.** Ctrl+W, status counts, a real
+  in-IDE browser, App.tsx split step 3.
 - **0.3.8 - Git and GitHub complete.** Pull requests and issues in
-  the app, OAuth scope review.
+  the app, OAuth scope review, split editing, file watching.
 - **0.3.9 - Polish.** In-app updates, fresh screenshots and share
   images, documentation pass.
 - **0.4.0 - Language intelligence.** Language servers, TypeScript and
