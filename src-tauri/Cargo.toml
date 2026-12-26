@@ -1,6 +1,6 @@
 [package]
 name = "velora-ide"
-version = "0.3.6"
+version = "0.3.7"
 description = "Velora - a personal, premium code editor with a Rust core, by ARQYON Tech"
 authors = ["Syed Adil Hassan"]
 edition = "2024"
