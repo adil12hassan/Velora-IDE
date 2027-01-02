@@ -61,9 +61,9 @@ or acting as an appointed representative at an online or offline event.
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may
 be reported to the project maintainer through this repository: open a
-[GitHub issue](https://github.com/adil12hassan/velora-ide/issues/new)
+[GitHub issue](https://github.com/syedadilhassan/velora-ide/issues/new)
 describing what happened, or contact the maintainer,
-[Adil](https://github.com/adil12hassan), through GitHub. Velora does not
+[Adil](https://github.com/syedadilhassan), through GitHub. Velora does not
 publish a separate enforcement email address, so please use one of
 those routes rather than guessing an address. If a report involves a
 security vulnerability, follow the private route in

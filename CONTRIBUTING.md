@@ -11,7 +11,7 @@ Everyone taking part is expected to follow the
 ## Something went wrong
 
 Then you're exactly who this file is for, and
-[an issue](https://github.com/adil12hassan/velora-ide/issues/new) is the right
+[an issue](https://github.com/syedadilhassan/velora-ide/issues/new) is the right
 place. Don't worry about whether it's important enough or whether you've
 diagnosed it correctly - "Velora wouldn't close" turned out to be a real bug
 with a one-line fix, and nobody would have found it by reading code.
@@ -73,7 +73,7 @@ development with C++" workload. WebView2 ships with Windows 11, and git should
 be on your PATH if you want the git card to have anything to say.
 
 ```powershell
-git clone https://github.com/adil12hassan/velora-ide.git
+git clone https://github.com/syedadilhassan/velora-ide.git
 cd velora-ide
 npm install
 npm run tauri dev
@@ -171,7 +171,7 @@ you say otherwise in writing. You keep the copyright in your own work; the
 itself.
 
 Finally, a note on pace, so nobody reads silence wrongly. Velora has one
-maintainer, [Adil](https://github.com/adil12hassan), and he's an IT undergraduate
+maintainer, [Adil](https://github.com/syedadilhassan), and he's an IT undergraduate
 who also has classes, other projects and a company he's building. A review that
 takes a week isn't a no, and a question in an issue is never an imposition. If
 something's been sitting long enough that you're wondering, a friendly bump is

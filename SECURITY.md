@@ -8,7 +8,7 @@ hear about it - privately first, so it can be fixed before it's described.
 ## Reporting something
 
 **Please use GitHub's private reporting.** Go to the
-[Security tab](https://github.com/adil12hassan/velora-ide/security) of this
+[Security tab](https://github.com/syedadilhassan/velora-ide/security) of this
 repository and choose **Report a vulnerability**. That opens a private advisory
 that only you and the maintainer can see, and it's where the conversation and
 the fix can happen together.
@@ -102,7 +102,7 @@ to you, updating is the fix.
 
 ## What to expect
 
-Velora is maintained by one person, [Adil](https://github.com/adil12hassan),
+Velora is maintained by one person, [Adil](https://github.com/syedadilhassan),
 who's also an IT undergraduate with classes to attend. So the honest expectation
 is an acknowledgement within a few days rather than a few hours, and no promise
 about how long a particular fix will take until he's seen it. You'll get a reply

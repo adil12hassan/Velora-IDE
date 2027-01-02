@@ -45,7 +45,7 @@ command palette (**Change font**, **Change theme**).
 There is no online marketplace yet, no download counts and no
 ratings. Only ARQYON Tech publishes official Velora extensions. If
 you have built one and want it published, request it through a
-[GitHub issue](https://github.com/adil12hassan/velora-ide/issues/new)
+[GitHub issue](https://github.com/syedadilhassan/velora-ide/issues/new)
 and it will be reviewed before anything ships. There is no
 self-serve publishing.
 

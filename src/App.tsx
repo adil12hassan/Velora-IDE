@@ -3235,7 +3235,7 @@ export default function App() {
                         .catch((cause: unknown) => setExtensionsError(describeError(cause)));
                     }}
                     onPublishRequest={() => {
-                      void openExternalUrl("https://github.com/adil12hassan/velora-ide/issues/new").catch((cause: unknown) =>
+                      void openExternalUrl("https://github.com/syedadilhassan/velora-ide/issues/new").catch((cause: unknown) =>
                         setExtensionsError(describeError(cause)),
                       );
                     }}

@@ -3,7 +3,7 @@
 ## Install
 
 Velora is Windows-first. Download from the
-[latest GitHub release](https://github.com/adil12hassan/velora-ide/releases):
+[latest GitHub release](https://github.com/syedadilhassan/velora-ide/releases):
 
 - **MSI installer** - the recommended download, like most Windows apps.
 - **Setup exe** - the same app, a smaller installer.
@@ -17,7 +17,7 @@ yet.
 You can also build from source:
 
 ```powershell
-git clone https://github.com/adil12hassan/velora-ide.git
+git clone https://github.com/syedadilhassan/velora-ide.git
 cd velora-ide
 npm install
 npm run tauri dev

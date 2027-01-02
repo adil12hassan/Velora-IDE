@@ -1468,12 +1468,12 @@ mod tests {
         git_remote_add(
             &project.root(),
             "origin",
-            "git@github.com:adil12hassan/velora-ide.git",
+            "git@github.com:syedadilhassan/velora-ide.git",
         )
         .expect("remote add");
         assert_eq!(
             git_github_url(&project.root(), None).unwrap().as_deref(),
-            Some("https://github.com/adil12hassan/velora-ide")
+            Some("https://github.com/syedadilhassan/velora-ide")
         );
         assert!(
             git_github_url(&project.root(), Some("a.txt"))

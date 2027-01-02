@@ -231,7 +231,7 @@ Tauri's own prerequisite page is the reference if something looks off:
 In PowerShell, from wherever you keep your projects:
 
 ```powershell
-git clone https://github.com/adil12hassan/velora-ide.git
+git clone https://github.com/syedadilhassan/velora-ide.git
 cd velora-ide
 npm install
 npm run tauri dev

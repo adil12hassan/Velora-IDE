@@ -9,7 +9,7 @@ this page.
 
 | | Contributor | Role | Contributions |
 | --- | --- | --- | --- |
-| <img src="https://github.com/adil12hassan.png?size=80" width="48" alt="Syed Adil Hassan" /> | **[Syed Adil Hassan](https://github.com/adil12hassan)** | Founder, ARQYON Tech · Creator and maintainer | The idea, the direction, and every product decision: an original design that refuses to copy VS Code, a Rust core for speed, VS Code-style file creation, the terminal, run-current-file, working Git, previews, and the rule that nothing in Velora is faked. Repository owner, release publisher, and the person who tests it on Windows. |
+| <img src="https://github.com/syedadilhassan.png?size=80" width="48" alt="Syed Adil Hassan" /> | **[Syed Adil Hassan](https://github.com/syedadilhassan)** | Founder, ARQYON Tech · Creator and maintainer | The idea, the direction, and every product decision: an original design that refuses to copy VS Code, a Rust core for speed, VS Code-style file creation, the terminal, run-current-file, working Git, previews, and the rule that nothing in Velora is faked. Repository owner, release publisher, and the person who tests it on Windows. |
 
 ## AI assistance
 

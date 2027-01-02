@@ -762,7 +762,7 @@ mod tests {
     fn profile_derives_the_noreply_email() {
         let profile: GithubProfile = ProfileResponse {
             id: 42,
-            login: "adil12hassan".to_string(),
+            login: "syedadilhassan".to_string(),
             name: Some("  ".to_string()),
             avatar_url: None,
             email: None,
@@ -770,7 +770,7 @@ mod tests {
         .into();
         assert_eq!(
             profile.noreply_email,
-            "42+adil12hassan@users.noreply.github.com"
+            "42+syedadilhassan@users.noreply.github.com"
         );
         assert_eq!(profile.name, None);
     }
@@ -778,11 +778,11 @@ mod tests {
     #[test]
     fn cached_profile_round_trips_through_json() {
         let profile = GithubProfile {
-            login: "adil12hassan".to_string(),
+            login: "syedadilhassan".to_string(),
             name: Some("Adil".to_string()),
             avatar_url: None,
             email: None,
-            noreply_email: "42+adil12hassan@users.noreply.github.com".to_string(),
+            noreply_email: "42+syedadilhassan@users.noreply.github.com".to_string(),
         };
         let raw = serde_json::to_string(&profile).unwrap();
         let back: GithubProfile = serde_json::from_str(&raw).unwrap();
